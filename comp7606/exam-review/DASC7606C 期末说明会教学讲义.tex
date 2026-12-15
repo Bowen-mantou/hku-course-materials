@@ -1,0 +1,340 @@
+\documentclass[a4paper,11pt]{article}
+
+% Basic packages
+\usepackage[fontset=windows]{ctex}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% Highlight box palette: low-saturation and print-friendly.
+% Visual weight is ordered by teaching role, so a page mixing several boxes still
+% reads important > warning > knowledge > dialogue instead of competing for attention.
+% Title text is white on every title bar; contrast stays within WCAG AA (4.5:1--6.0:1).
+\definecolor{kbBack}{HTML}{F2F6FA}\definecolor{kbFrame}{HTML}{9DB4CC}\definecolor{kbTitle}{HTML}{52708F}
+\definecolor{ibBack}{HTML}{FBF5E7}\definecolor{ibFrame}{HTML}{C9A961}\definecolor{ibTitle}{HTML}{7D5F1E}
+\definecolor{wbBack}{HTML}{FCF2F0}\definecolor{wbFrame}{HTML}{D6A096}\definecolor{wbTitle}{HTML}{9E4F43}
+\definecolor{dbBack}{HTML}{F4F7F3}\definecolor{dbFrame}{HTML}{AEC2AC}\definecolor{dbTitle}{HTML}{5F7F64}
+
+\tcbset{softbox/.style={
+    enhanced, boxrule=0.8pt, arc=2pt, left=3mm, right=3mm, top=2mm, bottom=2mm,
+    coltitle=white, fonttitle=\bfseries, toptitle=0.6mm, bottomtitle=0.6mm
+}}
+
+% Highlight boxes
+\newtcolorbox{knowledgebox}[1]{
+    softbox, colback=kbBack, colframe=kbFrame, colbacktitle=kbTitle, title=#1
+}
+
+\newtcolorbox{importantbox}[1]{
+    softbox, colback=ibBack, colframe=ibFrame, colbacktitle=ibTitle, title=#1
+}
+
+\newtcolorbox{warningbox}[1]{
+    softbox, colback=wbBack, colframe=wbFrame, colbacktitle=wbTitle, title=#1
+}
+
+\newtcolorbox{dialoguebox}[1]{
+    softbox, breakable, colback=dbBack, colframe=dbFrame, colbacktitle=dbTitle, title=#1
+}
+
+% Listings
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+\usetikzlibrary{positioning}
+\hypersetup{colorlinks=true,urlcolor=kbTitle,pdftitle={DASC7606C 期末说明会教学讲义}}
+\newcommand{\videourl}{https://hku.zoom.us/rec/share/Iiesl8rCuKVQ-0ceRswlHQ_tCpwTBMdxe3whcQ78mEhiwpKrf_8pvTh83MyFvw5z.TC96wLGNofh9Cthr}
+\begin{document}
+\raggedbottom
+{\Large\color{ibTitle} DASC7606C Deep Learning\par}
+\vspace{4pt}
+{\huge\bfseries 期末说明会教学讲义\par}
+\vspace{8pt}
+2026 年 12 月 2 日\quad Zoom 录像全长 19 分 50 秒\par
+\href{\videourl}{观看说明会录像}\quad
+\href{https://exam.hku.hk/timetable/MSC-COMPSC.html}{港大考试时间表}
+
+\section{考试安排与回看索引}
+\begin{importantbox}{闭卷，四题全做，每题 15 分}
+期末于 \textbf{2026 年 12 月 11 日（周五）18:30--20:30} 举行，限时两小时，卷面 60 分。课程已取消课后论文。考试不能带书、笔记或电脑。使用获批准的计算器时，在卷面封面填写品牌和型号。
+\end{importantbox}
+
+\begin{center}
+\renewcommand{\arraystretch}{1.4}
+\begin{tabular}{@{}p{2.65cm}p{3.4cm}p{8.4cm}@{}}
+\toprule
+录像时间 & 主题 & 复习任务 \\
+\midrule
+05:48--07:17 & 考试要求 & 核对闭卷、题数和评分。 \\
+07:26--09:52 & 模型拟合 & 推导最小二乘，用交叉验证选正则化强度。 \\
+09:53--11:52 & 反向传播 & 从输出误差倒推各层权重和偏置梯度。 \\
+11:53--15:05 & CNN 与 ViT & 算单个卷积窗口、各层尺寸及参数量。 \\
+15:06--18:34 & 机器人策略适配 & 算 LoRA，理解 DAgger 与偏好优化。 \\
+18:35--19:37 & 会末提示 & 确认考试安排与后续答疑渠道。 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+考试规则以 07:01 投影片为准。该页明确写明每题 15 分，Zoom 自动转写在这一处有误。录像原例与补充算例在正文中分别标明。
+
+\subsection{本章小结}
+按时间表回看四段教学内容。做题时先写形状或目标函数，再代入数字，最后解释结果。
+
+\clearpage
+\section{模型拟合与线性回归}
+\textit{录像 07:26--09:52}
+
+\subsection{用训练误差和验证误差诊断拟合}
+容量不足时，训练和验证误差都可能偏高。随着模型变复杂，训练误差通常下降。验证误差先降后升时，模型可能已经开始学习训练样本的偶然波动。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=.95cm,y=.52cm,>=stealth]
+\draw[->] (0,0)--(10,0) node[right]{模型容量};
+\draw[->] (0,0)--(0,4.3) node[above]{误差};
+\draw[thick,blue!68!black] plot[smooth] coordinates{(.4,3.6)(2.1,2.4)(4.1,1.45)(6.5,.85)(8.45,.57)};
+\draw[thick,orange!75!black] plot[smooth] coordinates{(.4,3.9)(2.1,2.65)(4.7,1.76)(6.5,2.05)(8.45,3.25)};
+\draw[densely dashed,gray] (4.7,0)--(4.7,1.76);
+\node[blue!68!black,anchor=west] at (8.5,.58) {训练};
+\node[orange!75!black,anchor=west] at (8.5,3.23) {验证};
+\node[font=\small] at (1.5,-.48){欠拟合};
+\node[font=\small] at (4.7,-.48){验证误差最低};
+\node[font=\small] at (7.5,-.48){过拟合};
+\end{tikzpicture}
+\caption{不同模型容量下训练与验证误差的教学示意。}
+\end{figure}
+
+增加数据和合理增强可以改善覆盖。简化模型与 L2 正则化降低模型灵活性。Dropout 随机屏蔽部分激活，减少对个别单元的依赖。早停根据验证误差决定停止时点。
+
+\subsection{最小二乘与正规方程}
+先将预测误差平方求和，再对参数求梯度。
+$$
+J(w)=\|Xw-y\|_2^2,\qquad
+\nabla_w J=2X^\top(Xw-y).
+$$
+$X$ 是设计矩阵，$y$ 是标签列向量，$w$ 是参数列向量，$\top$ 表示转置。带截距时可在 $X$ 中增加全 1 列。令梯度为零，便得到正规方程。当 $X$ 列满秩、$X^\top X$ 可逆时，解为
+$$
+X^\top X\,\widehat w=X^\top y,\qquad
+\widehat w=(X^\top X)^{-1}X^\top y.
+$$
+$\widehat w$ 是最小二乘参数。不可逆时可以用伪逆求最小范数解。
+
+\subsection{L2 惩罚与 K 折交叉验证}
+\textbf{补充算例。} 用直线 $wx+b$ 拟合 $x=(-1,0,1)$、$y=(0,1,4)$，加入 $\lambda w^2$，截距不受惩罚。因 $\bar x=0$，有 $b=\bar y=5/3$。斜率满足 $(2+\lambda)w=4$，因此 $\lambda=0$ 时 $w=2$，$\lambda=2$ 时 $w=1$。
+
+每个候选 $\lambda$ 都轮流用一折验证、用其余 $K-1$ 折训练。选平均验证误差最低的 $\lambda$，再用全部训练数据重拟合。
+
+\subsection{本章小结}
+最小二乘从损失和梯度推导。正则化强度通过验证误差选择。较大的 $\lambda$ 压缩系数，过大时可能欠拟合。
+
+\clearpage
+\section{神经网络与反向传播}
+\textit{录像 09:53--11:52}
+
+\subsection{卷面提供的前向计算}
+先计算隐藏层预激活，再逐元素应用 ReLU。线性输出接收各隐藏激活，平方损失衡量输出误差。
+$$
+z=Wu+b,\quad h=\operatorname{ReLU}(z),\quad
+\hat y=v^\top h+c,\quad L=\tfrac12(\hat y-y)^2.
+$$
+$u\in\mathbb R^d$ 是输入，$W\in\mathbb R^{m\times d}$ 是隐藏权重。$b,z,h,v\in\mathbb R^m$ 分别是隐藏偏置、预激活、隐藏激活与输出权重。$c$ 是输出偏置，$y$ 是标签，$L$ 是损失。ReLU 为逐元素的 $\max(0,z_i)$。
+
+\subsection{要掌握的反向路径}
+从输出误差开始，用链式法则将梯度传过输出层与 ReLU。
+$$
+\begin{aligned}
+e &= \frac{\partial L}{\partial\hat y}=\hat y-y,
+& \nabla_v L &= eh,
+& \frac{\partial L}{\partial c} &= e,\\
+\delta &= (ev)\odot\mathbf{1}_{z>0},
+& \nabla_W L &= \delta u^\top,
+& \nabla_b L &= \delta .
+\end{aligned}
+$$
+$e$ 是标量的输出误差，$\delta=\nabla_z L$ 是隐藏层误差，$\odot$ 是逐元素乘法，$\mathbf{1}_{z>0}$ 是逐元素的 ReLU 掩码。外积 $\delta u^\top$ 的形状为 $m\times d$，每行对应一个隐藏神经元的全部输入权重。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=9mm,>=stealth,stage/.style={draw=kbFrame,fill=kbBack,rounded corners=2pt,minimum height=8mm,inner xsep=6pt,font=\small}]
+\node[stage] (a) {$e=\hat y-y$};
+\node[stage,right=of a] (b) {$ev$};
+\node[stage,right=of b] (c) {$\delta=(ev)\odot\mathbf{1}_{z>0}$};
+\node[stage,right=of c] (d) {$\nabla_WL=\delta u^\top$};
+\draw[->] (a)--(b);\draw[->] (b)--(c);\draw[->] (c)--(d);
+\end{tikzpicture}
+\caption[梯度传递路径]{按说明会投影片重绘的梯度传递路径。\protect\footnotemark}
+\end{figure}
+\footnotetext{投影片对应录像 10:06--10:52。}
+
+\subsection{老师演示的单神经元算例}
+取 $u=2,w=3,b=-4,v=2,c=0,y=3$。前向算得 $z=2,h=2,\hat y=4,L=1/2$。于是 $e=1$，输出层的 $\partial L/\partial v=2$、$\partial L/\partial c=1$。因为 $z>0$，ReLU 斜率为 1，所以 $\delta=2$，隐藏层的 $\partial L/\partial w=4$、$\partial L/\partial b=2$。老师说明这些数字用于演示计算过程。
+
+\begin{warningbox}{检查负预激活和外积形状}
+当 $z_i<0$，该样本的 $\delta_i=0$，对应权重梯度整行与偏置梯度同时为零。输出误差 $e$ 和隐藏层误差 $\delta$ 的维度不同。
+\end{warningbox}
+
+\subsection{本章小结}
+说明会口径下，深度计入所有可训练层，含输出层。宽度取最大隐藏层神经元数。先求输出误差，再逐元素应用 ReLU 掩码，最后检查每个梯度的形状。
+
+\clearpage
+\section{CNN 与 ViT}
+\textit{录像 11:53--15:05}
+
+\subsection{手算一个卷积窗口}
+CNN 将同一滤波器滑过图像。每到一个位置，把窗口与核逐元素相乘，跨空间和输入通道求和，再加上该滤波器的偏置。按老师的算例保持核方向。
+
+\noindent\textbf{补充算例。} 输入窗口 $P$ 和滤波器 $K$ 如下，偏置取 $-1$。
+$$
+P=\begin{bmatrix}1&2&0\\0&1&3\\2&1&1\end{bmatrix},\qquad
+K=\begin{bmatrix}1&0&-1\\0&2&0\\-1&1&0\end{bmatrix}.
+$$
+三行乘积和为 $1,2,-1$，加偏置后为 $1+2-1-1=1$，经过 ReLU 仍为 1。
+
+\subsection{分别计算尺寸和参数量}
+沿一个空间轴，输出尺寸就是可以放置的有效窗口起点数。
+$$
+N_{\mathrm{out}}=\left\lfloor\frac{N+2P_{\mathrm{pad}}-K_{\mathrm{size}}}{S}\right\rfloor+1.
+$$
+$N$ 是输入长度，$P_{\mathrm{pad}}$ 是单侧补零数，$K_{\mathrm{size}}$ 是核大小，$S$ 是步幅。分别对高度与宽度计算。向下取整后加 1，把第一个有效起点计入输出。
+
+带偏置的卷积层和全连接层分别按下式计数。
+$$
+N_{\mathrm{conv}}=(K_hK_wC_{\mathrm{in}}+1)C_{\mathrm{out}},\qquad
+N_{\mathrm{dense}}=(d_{\mathrm{in}}+1)d_{\mathrm{out}}.
+$$
+$K_h,K_w$ 是核高宽，$C_{\mathrm{in}},C_{\mathrm{out}}$ 是输入与输出通道数。$d_{\mathrm{in}},d_{\mathrm{out}}$ 是全连接层输入和输出维度。位置之间共享卷积参数，同一个核只计一次。
+
+\subsection{老师举例的 29 个参数从哪里来}
+例题用 $8\times8\times1$ 灰度图、两个 $3\times3$ 滤波器与三分类器。卷积层有 $(3\cdot3\cdot1+1)\cdot2=20$ 个参数。全局平均池化把每个通道压成一个数，分类器收到两个输入。每类两个权重和一个偏置，共 9 个参数。总计 \textbf{29}。
+
+\noindent\textbf{补充尺寸练习。} 令卷积步幅为 1、无补零，最大池化窗口为 $2\times2$、步幅为 2。整条路径如下。
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=6mm,>=stealth,stage/.style={draw=kbFrame,fill=kbBack,rounded corners=2pt,align=center,minimum height=10mm,inner xsep=5pt,font=\small}]
+\node[stage] (a) {输入\\$8\times8\times1$};
+\node[stage,right=of a] (b) {Conv + ReLU\\$6\times6\times2$};
+\node[stage,right=of b] (c) {MaxPool\\$3\times3\times2$};
+\node[stage,right=of c] (d) {GAP\\$2$};
+\node[stage,right=of d] (e) {分类得分\\$3$};
+\draw[->] (a)--(b);\draw[->] (b)--(c);\draw[->] (c)--(d);\draw[->] (d)--(e);
+\end{tikzpicture}
+\caption{在说明会参数量例题上补充尺寸设置。}
+\end{figure}
+
+\subsection{本章小结}
+CNN 的局部连接和位置间的权重共享有助于在少量标注数据上学习检测器。ViT 将 patch 转成 token，用全局注意力连接远距离位置。讨论泛化时要带上少量标注、无预训练的条件。说明会要求记住本节尺寸与参数量公式。
+
+\clearpage
+\section{机器人策略适配}
+\textit{录像 15:06--18:34}
+
+\subsection{动作块与 LoRA}
+策略以相机画面、机器人状态和语言指令为条件，预测接下来若干步的动作。LoRA 将线性层的权重改变量分解成两个低秩矩阵。
+$$
+W=W_0+BA,\quad B\in\mathbb R^{d_{\mathrm{out}}\times r},\quad
+A\in\mathbb R^{r\times d_{\mathrm{in}}},\quad
+N_{\mathrm{train}}=r(d_{\mathrm{out}}+d_{\mathrm{in}}).
+$$
+$W_0$ 是冻结的原权重，$W$ 是适配后的权重，$r$ 是 rank，$d_{\mathrm{out}},d_{\mathrm{in}}$ 是原矩阵的高和宽。省略的比例因子不影响形状与参数量。
+
+\noindent\textbf{补充算例。} $W_0$ 为 $12\times8$，选 $r=2$，所以 $B$ 为 $12\times2$，$A$ 为 $2\times8$。共训练 $24+16=40$ 个权重，直接更新整个 $W_0$ 则有 96 个权重。
+
+\subsection{行为克隆与 DAgger}
+行为克隆用专家示范学习状态到动作的映射。执行时一次小失误就可能把机器人带入示范里少见的状态，后续错误随之累积。DAgger 让当前策略运行，专家为实际访问的状态标注动作，把纠正样本并入示范数据再训练。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=8mm,>=stealth,stage/.style={draw=kbFrame,fill=kbBack,rounded corners=2pt,minimum height=8mm,inner xsep=5pt,font=\small}]
+\node[stage] (a) {当前策略运行};
+\node[stage,right=of a] (b) {专家标注已访问状态};
+\node[stage,right=of b] (c) {并入示范集};
+\node[stage,right=of c] (d) {重新训练};
+\draw[->] (a)--(b);\draw[->] (b)--(c);\draw[->] (c)--(d);
+\draw[->,rounded corners=4pt] (d.south)--++(0,-.4)-|(a.south);
+\end{tikzpicture}
+\caption{DAgger 数据闭环。真实机器人反复执行与专家标注都需要成本。}
+\end{figure}
+
+\subsection{人类偏好怎样提供训练信号}
+\begin{center}
+\renewcommand{\arraystretch}{1.24}
+\begin{tabular}{@{}p{2.25cm}p{12cm}@{}}
+\toprule
+方法 & 说明会强调的机制 \\
+\midrule
+RLHF & 用人类排序训练奖励模型，再让策略优化该奖励。说明会以模拟机器人为例。 \\
+TRPO & 在提高目标值时约束新旧策略的平均 KL 散度。 \\
+PPO & 用裁剪后的概率比构造代理目标，再与原项比较并取较小值。 \\
+DPO & 从偏好动作块与被拒动作块成对学习，参考策略提供相对对数概率的基准。 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{knowledgebox}{区分数据来源与更新规则}
+DAgger 的监督来自专家动作标签。RLHF 使用人类排序拟合奖励。TRPO 和 PPO 约束策略更新。DPO 直接优化偏好对。
+\end{knowledgebox}
+
+\clearpage
+\subsection{算一次 PPO 裁剪}
+比较原概率比与裁剪后的概率比对应的两项。
+$$
+r_t=\frac{\pi_\theta(a_t\mid s_t)}{\pi_{\mathrm{old}}(a_t\mid s_t)},\qquad
+\ell_t=\min\!\left(r_t\widehat A_t,\ 
+\operatorname{clip}(r_t,1-\epsilon,1+\epsilon)\widehat A_t\right).
+$$
+$s_t,a_t$ 是状态与动作，$\pi_\theta,\pi_{\mathrm{old}}$ 分别是新旧策略，$\widehat A_t$ 是优势估计，$\epsilon$ 是裁剪阈值，$\ell_t$ 是单样本代理目标项。
+
+\noindent\textbf{补充算例。} $\epsilon=0.2$ 时区间为 $[0.8,1.2]$。若 $r_t=1.35,\widehat A_t=2$，在 $2.70$ 与 $2.40$ 中取 $2.40$。若 $r_t=0.70,\widehat A_t=-2$，在 $-1.40$ 与 $-1.60$ 中取 $-1.60$。优势为负时乘法改变顺序，两个分支都要算。
+
+\subsection{算一次 DPO 偏好损失}
+先算每个策略对偏好动作块与被拒动作块的对数概率差，再比较当前策略与参考策略。
+$$
+\begin{aligned}
+g_\pi &=\log\pi(a^+\mid x)-\log\pi(a^-\mid x),\\
+z_{\mathrm{pref}}&=\beta(g_{\pi_\theta}-g_{\pi_{\mathrm{ref}}}),\qquad
+L_{\mathrm{DPO}}=-\log\sigma(z_{\mathrm{pref}}).
+\end{aligned}
+$$
+$x$ 是相同的策略输入，$a^+$、$a^-$ 分别为偏好和被拒动作块，$\pi_\theta$ 是训练中的策略，$\pi_{\mathrm{ref}}$ 是参考策略。$\beta$ 缩放比较量，$\sigma$ 是 sigmoid 函数。
+
+\noindent\textbf{补充算例。} 当前策略的差为 $1.0$，参考策略的差为 $-0.4$，取 $\beta=0.5$，得 $z_{\mathrm{pref}}=0.7$，损失 $\log(1+e^{-0.7})\approx0.403$。说明会特别提到固定偏好对可能缺少偏离轨迹后的恢复状态。
+
+\subsection{本章小结}
+从权重矩阵的形状检查 LoRA 计数。从一次抓取失误解释 DAgger。分别练习 PPO 的正负优势与 DPO 的参考策略基准。
+
+\section{总结与考前自检}
+说明会结尾提示留意考试办公室邮件，上海班为线下考试。录像中没有额外现场答疑，后续可通过微信或邮件联系讲者或 Bangjun。
+
+\begin{enumerate}
+\item \textbf{拟合。} 能否从平方损失推到正规方程，并说明交叉验证和最终重拟合各使用什么数据？
+\item \textbf{梯度。} 给出一个负预激活，能否判断哪些权重和偏置梯度归零？
+\item \textbf{卷积。} 修改步幅或输入通道数后，能否分别更新输出形状和参数量？
+\item \textbf{策略。} 能否说明训练数据由谁提供、信号是什么、更新受何种约束？
+\end{enumerate}
+\subsection{本章小结}
+回归先写目标，反传先标形状，CNN 逐层计算，机器人策略先明确数据来源和训练信号。每道题做完后回到对应的录像段核对。
+
+\end{document}
