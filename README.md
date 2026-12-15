@@ -13,7 +13,7 @@ Personal study notes, review materials, and assignments for courses I took at **
 | 目录 | 课程 | 内容 |
 |---|---|---|
 | [comp7409](./comp7409/) | **COMP7409A Machine Learning and Financial Trading**(机器学习与金融交易) | 课程讲义(补课版)、课堂录像精读、**考前复习资料**(速成讲义/考场小抄/模拟卷/真题复核)、3 次作业(欺诈检测、股价预测、RL 交易) |
-| [comp7606](./comp7606/) | **DASC7606C Deep Learning**(2026 Fall) | 期末复习精读站(离线 HTML)、12 小时速成讲义、双语小抄、Assignment 1 讲解、T3 项目(ManiSkill × Diffusion Policy) |
+| [comp7606](./comp7606/) | **DASC7606C / COMP7606 Deep Learning**(2026 Fall) | 期末复习精读站(离线 HTML)、12 小时速成讲义、双语小抄、Assignment 1 讲解、T3 项目(ManiSkill × Diffusion Policy) |
 | [comp7610](./comp7610/) | **COMP7610 Introduction to Web3 and Blockchain** | Lab 1 交易追踪(UTXO/ETH 分析)、Lab 3 链上系统(ClubToken + CampusMemo Hardhat 项目、报告、截图) |
 | [python-workshop](./python-workshop/) | Python Workshop Exercises (2026) | 3 道练习题解答 |
 
