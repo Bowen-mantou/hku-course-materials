@@ -1,0 +1,2540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 1 章 · 深度学习导论、机器学习基础与模仿学习 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="DASC7606C 深度学习期末复习讲义中文精读：AI 与深度学习历史脉络、监督学习全流程、分类与回归、无监督学习、模仿学习与 DAgger，含公式推导、自制插图与可运行 numpy 代码。">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="chapter-page" data-chapter="ch01">
+
+<header class="chapter-hero" data-no="01">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Chapter 01</p>
+    <h1>深度学习导论、机器学习基础与模仿学习</h1>
+    <p class="subtitle">Lecture 1: Introduction to Deep Learning · 对应讲义 190 页 · 全课“地图”与大量概念题、计算题的来源</p>
+    <ul class="hero-tags">
+      <li><strong>对应讲义</strong> Lecture 1: Introduction to Deep Learning</li>
+      <li><strong>考点权重</strong> ★★★★☆</li>
+      <li><strong>核心内容</strong> AI 历史 / 监督学习 / 分类回归 / 无监督 / 模仿学习</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">第 1 章是全课程的地图与地基。前半部分（讲义 p13–p58）沿着“生命演化 → 第一次 AI 浪潮 → 联结主义 → 深度学习复兴 → 基础模型”的脉络，交代这门学科从哪里来、现在在哪里、往哪里去；后半部分（p59–p190）系统建立机器学习的基本框架：监督学习的 i.i.d. 假设与标准流程、损失函数与随机梯度下降、过拟合与正则化、分类（logistic 回归 / 朴素贝叶斯 / kNN / 决策树）、回归（线性回归 / kNN 回归 / CART）、无监督学习（k-means / PCA），最后收束到模仿学习与 DAgger。考试中本章的特点是：<strong>概念辨析多、公式计算多、简答题多</strong>，而且后续第 2–9 章的所有术语都从这里出发。建议第一遍按顺序精读、把每张图自己重画一遍；第二遍只看每节末尾的“考点提示”和本章小结表格。</p>
+
+  <div class="callout note">
+    <div class="callout-label">本章覆盖说明</div>
+    <p>讲义前 12 页（p1–p12）为课程安排、评分政策、AI 工具使用政策、教材、课堂讨论与课程目标等事务性内容，不属于知识考点，本章不展开；正文从 p13 的“AI 历史”开始。全章覆盖 p13–p190 共 178 页的知识点（其中 p62–p66 为纯图片页，内容已并入 1.1 的范畴图讲解）。</p>
+  </div>
+
+  <!-- ============ 1.1 知识地图 ============ -->
+  <h2>1.1 本章知识地图：一张图看懂“AI ⊃ ML ⊃ DL”</h2>
+
+  <p>讲义 p61 先给出了一张“范畴图”，这是全章、甚至全课程最重要的概念框架，必须记牢：<strong>人工智能（Artificial Intelligence, AI）</strong>是最大的圈，目标是让机器表现出智能行为；<strong>机器学习（Machine Learning, ML）</strong>是实现 AI 的一类方法——不手工编写规则，而是从数据中自动学习规律；<strong>深度学习（Deep Learning, DL）</strong>是机器学习中使用多层神经网络的一类具体技术。三者是包含关系，不是并列关系。</p>
+
+  <p>在机器学习内部，按“数据有没有标签”和“学习目标是什么”，讲义把它分成三大范式：</p>
+
+  <div class="kv-grid">
+    <div class="kv-card">
+      <h4>监督学习（Supervised Learning）</h4>
+      <p>数据是 $(x, y)$ 成对出现的，学的是从输入到标签的映射 $f: x \mapsto y$。标签有限 ⇒ 分类；标签连续 ⇒ 回归。本章 1.3–1.5 节的主体。</p>
+    </div>
+    <div class="kv-card">
+      <h4>无监督学习（Unsupervised Learning）</h4>
+      <p>只有 $x$、没有 $y$，要发现数据内部的结构：聚类、降维、密度估计、流形学习。k-means 与 PCA 是本章两个代表（1.6 节）。</p>
+    </div>
+    <div class="kv-card">
+      <h4>强化学习（Reinforcement Learning）</h4>
+      <p>通过与环境交互、根据奖励信号学习策略，没有“标准答案”，只有“好不好”。本课程后续在第 5、7 章展开。</p>
+    </div>
+    <div class="kv-card">
+      <h4>模仿学习（Imitation Learning）</h4>
+      <p>强化学习的一种“监督化”替代：专家给出示范动作，把“状态 → 动作”当作监督学习问题来学（1.7 节）。</p>
+    </div>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/ml_map.png" alt="AI、机器学习、深度学习的关系图">
+    <figcaption><b>图 1-1</b>：AI、ML、DL 的包含关系与三大学习范式；模仿学习可视为监督学习在序贯决策上的特例（自制示意图，对应讲义第 61 页的范畴图）。</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>讲义页码</th><th>主题</th><th>考试中的典型题型</th><th>建议投入</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>p13–p58</td><td>AI 历史、智能演化、黑箱到白箱、AI 2.0、名言</td><td>选择题、名词解释、简答（“为什么需要白箱”）</td><td>理解脉络 + 记住关键年份和人物</td></tr>
+        <tr><td>p59–p97</td><td>监督学习总览：i.i.d.、损失、GD/SGD、学习率、验证集、过拟合、正则化、泛化界</td><td>计算（GD 更新）、简答（过拟合/正则化）、比较题</td><td><span class="pill orange">最高频</span></td></tr>
+        <tr><td>p98–p130</td><td>分类：交叉熵、logistic 回归、评估指标、softmax、朴素贝叶斯、kNN、决策树</td><td>计算（交叉熵梯度、信息增益、precision/recall/F1/AUC）、概念辨析</td><td><span class="pill orange">最高频</span></td></tr>
+        <tr><td>p131–p148</td><td>回归：线性回归正规方程、kNN 回归、CART</td><td>推导（正规方程）、比较题</td><td>掌握推导</td></tr>
+        <tr><td>p149–p174</td><td>无监督：k-means、PCA、维度灾难</td><td>算法步骤、局部最优、特征分解计算</td><td>掌握步骤与推导</td></tr>
+        <tr><td>p175–p189</td><td>模仿学习、分布漂移、DAgger、teacher-student</td><td>简答（为什么 i.i.d. 不成立、DAgger 流程）</td><td>必须能复述流程</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必背框架：</strong>AI ⊃ ML ⊃ DL；监督 / 无监督 / 强化 / 模仿学习四者的判据是“有无标签、是否与环境交互”。</li>
+      <li><strong>易错：</strong>“深度学习是机器学习的一个分支，而不是取代机器学习的新学科”；“分类与回归的区分标准是标签的取值是否有限/离散，不是模型形式”。</li>
+      <li><strong>复习策略：</strong>先建立这张地图，后面每一节学完都回来把新知识挂到地图的某个枝干上，考场上就不会把 kNN、k-means、PCA 混为一谈。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 1.2 AI 与深度学习历史 ============ -->
+  <h2>1.2 人工智能与深度学习的历史脉络</h2>
+
+  <p class="section-lead">这一部分讲义只有 46 页、信息密度很高，而且大量是图片与口号。考试不会让你背年份表，但会考“某个方法解决了什么问题”“两次寒冬为什么出现”“为什么现在要强调白箱与闭环”。下面按“生命演化 → 第一次浪潮 → 联结主义 → 复兴与基础模型 → 白箱与 AI 2.0”的顺序讲清楚前因后果。</p>
+
+  <h3>1.2.1 为什么用“历史”开场：三个问题</h3>
+
+  <p>讲义用 Yi Ma 教授的 HKU AI Literacy 讲座作为引子（p14–p15），一上来并不是讲算法，而是提出一个更根本的问题：<strong>能不能为“智能”找到科学的、理论的基础？</strong>引用的爱因斯坦名言是“一切都应该尽可能简单，但不能过于简单”（Everything should be made as simple as possible, but not any simpler）。</p>
+
+  <p>整段历史其实在回答三个递进的问题，这也是本章后半部分的暗线：</p>
+
+  <ol class="steps">
+    <li><strong>智能从哪里来？</strong>——从生命的演化中来，从“预测环境、纠正错误”的机制中来（1.2.2）。</li>
+    <li><strong>人类尝试过哪些造智能的路线？</strong>——符号主义与联结主义此消彼长，经历三次浪潮、两次寒冬（1.2.3–1.2.5）。</li>
+    <li><strong>今天的 AI 缺什么？</strong>——缺可解释、可优化、可持续学习的理论基础，所以要“黑箱变白箱”，要闭环（1.2.6–1.2.8）。</li>
+  </ol>
+
+  <h3>1.2.2 生命演化与智能：四个阶段</h3>
+
+  <p>讲义 p16–p19 用一条从 37 亿年前到今天的尺度说明：<strong>生命的出现与演化本身就是“智能机制”在运作</strong>。几个关键节点：</p>
+
+  <ul>
+    <li><strong>约 37 亿年前</strong>：生命出现，最早的“信息载体”是 DNA。讲义把 DNA 类比为“预训练好的大模型”——它存储了物种在演化中积累的知识，遗传（inheritance）就是“加载预训练权重”。</li>
+    <li><strong>约 5.5 亿年前</strong>：第一个“大脑”出现（线虫），这是个体第一次具备“自己学习”的能力，而不只是依赖基因。</li>
+    <li><strong>约 5 亿年前的寒武纪（Cambrian Period）</strong>：大脑与眼睛同时出现，个体能够感知环境、自主积累经验，生命形态出现“大爆发”。讲义强调：从 DNA 到第一个大脑花了约 36 亿年，而从第一个大脑到寒武纪大爆发只用了约 5000 万年——<strong>大脑与眼睛的出现让演化速度指数级加快</strong>。</li>
+  </ul>
+
+  <p>在此基础上，讲义把智能分成两类，这是考试容易出辨析题的地方：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>类型</th><th>载体</th><th>机制</th><th>对应机器学习</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>种系演化智能</strong>（Phylogenetic Intelligence）</td><td>DNA/RNA</td><td>遗传、随机突变、自然选择</td><td>强化学习式的“试错 + 选择”</td></tr>
+        <tr><td><strong>个体发育智能</strong>（Ontogenetic Intelligence）</td><td>大脑 / 记忆</td><td>感知、反馈、纠错、连续学习</td><td>连续学习 / 闭环系统</td></tr>
+        <tr><td><strong>社会智能</strong>（Societal Intelligence）</td><td>语言 / 文本</td><td>知识共享与积累</td><td>语言模型 / 知识表示</td></tr>
+        <tr><td><strong>人工智能</strong>（Artificial Intelligence）</td><td>数学 / 科学 / 机器</td><td>抽象、形式逻辑、因果推理</td><td>现代 AI（目标）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义 p19 把这条时间线继续拉长到人类文明：约 31 万年前尼安德特人使用工具、群体狩猎；约 7 万年前出现社会智能与语言；公元前 3500 年出现文字，知识可以跨代积累；公元前 600 年出现抽象、形式逻辑与数学；14–18 世纪文艺复兴带来科学与艺术的爆发；1940 年代出现计算机器、人工神经元、控制论、信息论、博弈论——机器智能正式登场。</p>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>把“智能”理解为<strong>在不确定世界里降低预测误差的能力</strong>：DNA 用几十亿年、以整个物种为代价来“训练”；大脑用几十年、以个体经验来“训练”；语言与文字把训练成果外化、共享；机器学习则试图在几小时到几个月内、用数据完成这一切。四者的本质都是“从经验中获得可预测性”。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/ai_timeline.png" alt="人工智能与深度学习里程碑时间线">
+    <figcaption><b>图 1-2</b>：按时代划分的 AI 里程碑阶梯（自制示意图）。考试重点是“每个方法解决了什么问题”，而不是精确年份。</figcaption>
+  </figure>
+
+  <h3>1.2.3 第一次 AI 浪潮：控制论、信息论与人工神经元</h3>
+
+  <p>1940 年代，人们开始尝试让机器模仿动物智能（p20）。这一时期的四块理论基石几乎同时出现：</p>
+
+  <ul>
+    <li><strong>1943 年，McCulloch–Pitts 人工神经元</strong>（M-P 神经元）：把生物神经元抽象为一个带阈值的线性单元——输入加权求和后过阶跃函数，输出 0/1。这是历史上第一个“人工神经元”模型，是今天一切神经网络的祖先。</li>
+    <li><strong>1944 年，von Neumann 博弈论</strong>；<strong>1948 年，Wiener 控制论（Cybernetics）</strong>：把“反馈—纠错”引入对智能系统的研究。</li>
+    <li><strong>1948 年，Shannon 信息论</strong>：用“熵”量化信息与不确定性，为决策树、交叉熵、压缩等一切提供度量工具。</li>
+    <li><strong>1940 年代，Turing 的图灵机与图灵测试</strong>：为“可计算性”和“机器能否思考”划定了边界。</li>
+  </ul>
+
+  <p>M-P 神经元的形式非常简单：</p>
+
+  <p>$$ y = \mathbb{1}\Big[\sum_{i=1}^{n} w_i x_i + b \ge 0\Big] $$</p>
+
+  <p>其中 $x_i$ 是第 $i$ 个输入，$w_i$ 是权重，$b$ 是偏置，$\mathbb{1}[\cdot]$ 是指示函数（条件成立取 1，否则取 0）。它的局限是<strong>权重需要人手工设定</strong>——还不能学习。</p>
+
+  <p>1956 年，达特茅斯会议（Dartmouth workshop）正式提出“Artificial Intelligence”这一名称。讲义 p54 引用其提案原文：</p>
+
+  <blockquote>
+    “An attempt will be made to find how to make machines use language, form abstractions and concepts, solve kinds of problems now reserved for humans, and improve themselves.”
+    <br>——1956 年达特茅斯提案
+  </blockquote>
+
+  <p>请注意提案里已经包含了四个层次的目标：<strong>使用语言、形成抽象与概念、解决人类专属问题、自我改进</strong>。讲义紧接着提醒（p54）：1940 年代的“人工动物智能”、1956 年之后“人类专属能力”的取向、以及今天的大模型，其实是三种不同的 AI 想象。今天的大模型到底更像动物还是更像人？这是一个开放问题。</p>
+
+  <h3>1.2.4 从感知机到 Neocognitron：起落与教训</h3>
+
+  <p><strong>1958 年 Rosenblatt 提出感知机（Perceptron）</strong>：在 M-P 神经元基础上加入“从数据中学习权重”的规则，并证明了感知机学习算法在线性可分数据上会收敛（感知机收敛定理）。这是第一次让“机器从数据中学习”成为可操作的算法，引发了第一次 AI 浪潮。</p>
+
+  <p><strong>1969 年 Minsky 与 Papert 出版《Perceptrons》</strong>，严格证明单层感知机无法表示 XOR 这类线性不可分函数。这一结论（以及随后对多层网络训练困难的悲观判断）直接导致神经网络研究进入第一次寒冬，符号主义方法重新占据主流。</p>
+
+  <p><strong>1980 年 Fukushima 提出 Neocognitron</strong>：受 Hubel 与 Wiesel（1959，1981 年诺贝尔生理学或医学奖）在猫视觉皮层发现“简单细胞 / 复杂细胞”的启发，Neocognitron 用交替的卷积层与下采样层逐级提取特征，对平移、形变具有不变性——这已经是现代卷积神经网络（CNN）的雏形，只是当时还缺少高效的学习算法。</p>
+
+  <p><strong>1986 年反向传播（Backpropagation, BP）被 Rumelhart、Hinton、Williams 系统化</strong>（更早的雏形可追溯到 1970 年代 Werbos 的工作）：用链式法则把误差从输出层逐层回传，从而计算每一层权重的梯度。多层网络的训练难题被解决，联结主义迎来第二次浪潮。1989 年 LeCun 用“卷积网络 + BP”识别手写数字（LeNet），并在 1998 年发展为 LeNet-5——这是第一个真正商用的深度学习系统（支票数字识别）。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>不要把这几个名字和贡献搞混：</p>
+    <ul>
+      <li><strong>McCulloch–Pitts（1943）</strong>：人工神经元模型（不能学习）。</li>
+      <li><strong>Rosenblatt（1958）</strong>：感知机 + 学习算法（单层，线性可分）。</li>
+      <li><strong>Fukushima（1980）</strong>：Neocognitron（卷积 + 池化的结构，无 BP 训练）。</li>
+      <li><strong>Rumelhart / Hinton / Williams（1986）</strong>：反向传播让多层网络可训练。</li>
+      <li><strong>LeCun（1989/1998）</strong>：卷积网络 + BP（LeNet/LeNet-5）。</li>
+    </ul>
+  </div>
+
+  <h3>1.2.5 深度学习复兴：2012 年之后</h3>
+
+  <p>讲义 p23–p24 给出“现代深度神经网络演进”的时间线，并问了一个问题：下一个是什么？这条线上每一个里程碑都用一句话就能说明贡献，考试常以“哪个模型首先使用了什么技术”的形式出现：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>年份</th><th>模型 / 工作</th><th>一句话贡献</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1989 / 1998</td><td>LeNet / LeNet-5（LeCun 等）</td><td>卷积 + 池化 + 反向传播，证明端到端训练 CNN 可行</td></tr>
+        <tr><td>2012</td><td>AlexNet（Krizhevsky 等）</td><td>在 ImageNet 上以巨大优势夺冠：ReLU、Dropout、GPU 训练、大数据，开启深度学习时代</td></tr>
+        <tr><td>2014</td><td>GoogLeNet / Inception（Szegedy 等）</td><td>多尺度 Inception 模块 + 全局平均池化，用更少参数做更深的网络</td></tr>
+        <tr><td>2014</td><td>GAN（Goodfellow 等）</td><td>生成器与判别器对抗训练，开启高质量图像生成</td></tr>
+        <tr><td>2015</td><td>ResNet（He 等）</td><td>残差连接解决深层网络退化问题，可训练 100 层以上</td></tr>
+        <tr><td>2017</td><td>Transformer（Vaswani 等）</td><td>纯注意力架构，长程依赖建模 + 高度并行，成为 LLM 基础</td></tr>
+        <tr><td>2020</td><td>GPT-3 / DDPM</td><td>规模化（scaling）与扩散生成（denoising diffusion）两条主线汇合</td></tr>
+        <tr><td>2024</td><td>诺贝尔奖</td><td>物理学奖授予 Hopfield 与 Hinton（神经网络基础）；化学奖授予 AlphaFold（蛋白质结构预测）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch01/p023.jpg" alt="讲义第 23 页：深度神经网络现代演进时间线">
+    <figcaption><b>图 1-3</b>：原讲义第 23 页：深度网络“现代演进”时间线，右侧三张图分别是语言模型（Transformer）、分割一切模型（SAM）与 AlphaFold——对应 2024 年化学奖（原讲义第 23 页）。</figcaption>
+  </figure>
+
+  <p>为什么 2012 年成为分水岭？讲义没有展开，但这是高频简答题，需要能自己总结出四个条件同时满足：<strong>①数据</strong>（ImageNet 百万级标注图像）；<strong>②算力</strong>（GPU 并行训练）；<strong>③算法</strong>（ReLU 缓解梯度消失、Dropout 抑制过拟合、BatchNorm 稳定训练）；<strong>④规模</strong>（模型容量足以吃掉大数据）。缺任何一个，2012 年前的网络都“不深也不行”。</p>
+
+  <h3>1.2.6 从感知到生成：AI 的两个阶段</h3>
+
+  <p>讲义把深度学习的发展分成两个阶段（p25–p28）：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th></th><th>第一阶段：感知 / 判别模型</th><th>第二阶段：生成 / 预测模型</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>代表任务</td><td>语音识别、物体识别、图像分割与剖析</td><td>图像/视频生成、文本生成、预测</td></tr>
+        <tr><td>代表模型</td><td>AlexNet、VGG、ResNet、检测与分割网络</td><td>GAN、扩散模型（Diffusion）、自编码与自回归模型</td></tr>
+        <tr><td>数学目标</td><td>学习条件分布 $p(y\mid x)$（或直接学习判别函数）</td><td>学习数据分布 $p(x)$（或 $p(x\mid \text{条件})$）</td></tr>
+        <tr><td>典型出口</td><td>“这张图里是什么/在哪里”</td><td>“请给我画一张/写一段”</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义特别提到：Midjourney、Stability.ai 这类图像生成系统，训练时用了至少“十亿级图像—文本对”，在数千块 GPU 上训练；而扩散与去噪（diffusion &amp; denoising）背后的数学（Laplace 方法、Langevin 动力学）分别有两百多年和一百多年历史——<strong>新突破常常是“老数学 + 新算力 + 大数据”的组合</strong>。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>“感知 → 生成”这条主线在 2022 年之后又被推进一步：以 GPT 系列为代表的自回归大模型，用“预测下一个 token”的统一目标同时完成判别与生成任务；判别与生成的边界正在消失。这也解释了为什么第 4 章要把 Transformer 与 LLM 放在深度学习的主线上讲。</p>
+  </div>
+
+  <h3>1.2.7 从黑箱到白箱：低维结构、去噪与信息增益</h3>
+
+  <p>这是讲义 p29–p45 的内容，也是全章最“哲学”、但最容易被出成简答题的部分。讲义的出发点是：</p>
+
+  <blockquote>
+    “Modern AI systems all based on deep networks designed empirically (alchemy?)” ——现代 AI 系统都建立在“凭经验设计”的深度网络上，这像不像炼金术？
+  </blockquote>
+
+  <p>黑箱的问题（p29）被归纳为四条：<strong>难以解释、难以优化、无法持续学习、容易被垄断和操纵</strong>。因此要“黑箱变白箱”。讲义用三个问题搭起整个理论框架：</p>
+
+  <div class="kv-grid">
+    <div class="kv-card">
+      <h4>What to Learn?（学什么）—— 简约性 Parsimony</h4>
+      <p>世界里可预测的信息，在数学上都编码为高维观测数据中的<strong>低维结构</strong>。学习的目标就是识别并变换出紧凑、结构化的表示。</p>
+    </div>
+    <div class="kv-card">
+      <h4>How to Learn?（怎么学）—— 压缩 Compression</h4>
+      <p>通过“去噪”来压缩，从而降低数据分布的熵；等价于最大化<strong>信息增益</strong>（information gain）或降低编码率（coding rate）。</p>
+    </div>
+    <div class="kv-card">
+      <h4>Why Correct?（为什么对）—— 一致性 Consistency</h4>
+      <p>编码与解码应该是双向一致的（识别 = 编码，生成 = 解码），自编码（autoencoding）给出这种一致性。</p>
+    </div>
+    <div class="kv-card">
+      <h4>统一机制</h4>
+      <p>每个网络层实现一次梯度下降（GD）算子；深度网络 = 把迭代优化“展开”（unroll）成层。</p>
+    </div>
+  </div>
+
+  <p><strong>（1）学什么：低维结构与它的三个可观测性质。</strong>如果数据确实来自低维结构，那么它一定表现出：</p>
+
+  <ul>
+    <li><strong>可补全（Completion）</strong>：缺失的部分可以被结构“推”出来（例如遮挡图像的人脸补全）；</li>
+    <li><strong>可去噪（Denoising）</strong>：少量噪声或损坏可以被投影回低维结构上；</li>
+    <li><strong>可纠错（Error Correction）</strong>：讲义 p34 给出像素被不同程度破坏时的恢复结果（30%、50%、70% 破坏下仍能保持相当高的识别/恢复准确率，分别约为 99.3%、90.7%、37.5%），说明网络确实学到了冗余的低维结构，而不是死记像素。</li>
+  </ul>
+
+  <p><strong>（2）怎么学：从压缩到信息增益。</strong>熵（entropy）度量分布的不确定性：</p>
+
+  <p>$$ H(Z) = \int -p(Z)\log p(Z)\,\mathrm{d}Z $$</p>
+
+  <p>去噪的目标就是降低数据的熵，把“相似的东西压到一起”；而“压缩相似、区分不相似”可以用编码率的变化量来统一描述：</p>
+
+  <p>$$ \Delta R(Z) = H_{\text{whole}}(Z) - H_{\text{part}}(Z) $$</p>
+
+  <p>其中 $H_{\text{whole}}(Z)$ 是把所有特征作为一个整体编码时的熵（率），$H_{\text{part}}(Z)$ 是把特征分组、分别编码时的熵（率）。$\Delta R(Z)$ 越大，说明“按类别分开编码”比“混在一起编码”省得越多——这正是<strong>信息增益 / 互信息</strong>的含义。讲义把它写成一句口号：“<strong>压缩相似的东西，对比不同的东西</strong>（Compress what is similar; contrast what is dissimilar）”。</p>
+
+  <p><strong>（3）怎么实现：把优化展开成网络。</strong>如果目标是最大化信息增益，那么可以写成</p>
+
+  <p>$$ \min_{\theta}\ \mathcal{L}(Z) = -\,\Delta R(Z) $$</p>
+
+  <p>用梯度下降求解，并且让网络的<strong>每一层 $f_\ell$ 实现一次 GD 算子</strong>：网络前向传播 = 迭代优化的一次“展开”。这样架构不再是拍脑袋设计，而是从目标函数推导出来的——讲义称之为“mathematically fully explainable”。代表工作是 CRATE（白盒 Transformer），以及后续在效率、紧凑性、线性复杂度上的改进（讲义提到 NeurIPS 2024 / CPAL 2025 / ICLR 2025 的后续工作）。</p>
+
+  <p><strong>（4）为什么对：编码—解码的自洽。</strong>如果编码器 $f$ 把 $x$ 映到 $z$，解码器 $g$ 能把 $z$ 还原成 $x$，两者就构成自编码（autoencoding）。识别与生成实际上是同一枚硬币的两面：识别是“从数据到表示”的编码，生成是“从表示到数据”的解码。讲义还指出这与神经科学中的发现相呼应：视觉皮层的<strong>稀疏编码</strong>（Olshausen &amp; Field, Nature 1996）、<strong>子空间嵌入</strong>（Tsao 等, Cell 2017 / Nature 2020）、<strong>预测编码</strong>（Rao &amp; Ballard, Nature Neuroscience 1999）。</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p class="paper-meta">arXiv:2210.16782 · 2022 · 关键词：closed-loop transcription, rate reduction, white-box</p>
+    <p>S. Tong, Y. LeCun, Y. Ma, “<em>Unsupervised Learning of Structured Representations via Closed-Loop Transcription</em>”（讲义 p47 脚注给出）。核心思想：把“编码—解码—再用解码结果重新编码”的闭环写成编码率的目标函数，用闭环转录（closed-loop transcription）学习结构化表示；讲义指出这种闭环系统<strong>不会灾难性遗忘</strong>（does not forget catastrophically）。</p>
+  </div>
+
+  <h3>1.2.8 AI 2.0：闭环智能</h3>
+
+  <p>讲义 p46 的核心论断是：<strong>“在自然界中，所有智能系统都是闭环系统！”</strong>（In nature, all intelligent systems are closed-loop systems.）地球的气候、大脑的感知—行动回路、控制论系统，都是“输出会反馈回来影响输入”的闭环。</p>
+
+  <p>用数学语言表述就是一对互逆的变换：编码器 $f(x,\theta)$ 把高维观测 $x\in\mathbb{R}^D$ 压到低维表示 $z$；解码器 $g(z,\eta)$ 再把 $z$ 还原为 $\hat{x}$；还原误差反馈回去，用于同时改进 $f$ 与 $g$。讲义把这种闭环反馈称为“自我纠正与自我学习”（self-correct and self-learn）的机制，并把这条路线称作“AI 2.0”或“Cybernetics / Embodied AI”。</p>
+
+  <p>由此引出讲义对“智能”的定义（p53）：</p>
+
+  <blockquote>
+    “An intelligent system is one that has the mechanisms for self-correcting and self-improving its existing knowledge.<br>
+    一个智能系统，是具备<strong>自我纠正</strong>与<strong>自我改进</strong>其已有知识之机制的系统。”
+  </blockquote>
+
+  <p>讲义强调：一个系统无论多大，如果没有这种机制，就<strong>不</strong>具备智能。这句话是理解“大模型 vs 真正智能”的关键——参数量与知识量不等于智能，闭环的自我改进机制才是。</p>
+
+  <p>讲义 p56 又把机器智能的演化分成三个阶段：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>阶段</th><th>能力</th><th>类比</th></tr></thead>
+      <tbody>
+        <tr><td>Phase 1</td><td>预训练大模型、记忆知识（pretrain big models to memorize knowledge）</td><td>像 DNA（种系遗传的知识库）</td></tr>
+        <tr><td>Phase 2</td><td>每个系统能自主地学习新知识（autonomously learn new knowledge）</td><td>像动物的大脑（个体学习）</td></tr>
+        <tr><td>Phase 3</td><td>抽象、逻辑与因果推理、数学</td><td>像人类的大脑</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义的判断是：<strong>今天的 AI 技术总体上处于从第一阶段向第二阶段过渡的时期</strong>。这句话非常适合做简答题的“总起句”。</p>
+
+  <p>讲义 p51 还用一个“计算复杂性阶梯”串起整条历史：</p>
+
+  <p>$$ \text{incomputable} \;\longrightarrow\; \text{computable} \;\longrightarrow\; \text{tractable} \;\longrightarrow\; \text{scalable} \;\longrightarrow\; \text{nature} $$</p>
+
+  <p>不可计算（Kolmogorov、Solomonoff 的复杂度理论）→ 可计算（Turing、Shannon）→ 可有效计算（P vs NP）→ 可规模化（深度网络 + BP）→ 像自然界一样规模化地拥有智能（闭环反馈）。每一级跨越都对应一次理论或工程革命。</p>
+
+  <h3>1.2.9 三句名言与“压缩就是一切”</h3>
+
+  <p>讲义 p57 列出了一串“XX is all you need”式的口号，其中最具代表性的是三句：</p>
+
+  <div class="kv-grid">
+    <div class="kv-card">
+      <h4>“Attention is all you need.”</h4>
+      <p>出自 Vaswani 等 2017 年的 Transformer 论文。含义：序列建模不必依赖循环或卷积，<strong>纯注意力</strong>就能建模长程依赖并高度并行。</p>
+    </div>
+    <div class="kv-card">
+      <h4>“Reward is all you need.”</h4>
+      <p>强化学习视角：只要定义好奖励函数，智能体就能通过试错学到策略（也与 RLHF 中“用奖励模型对齐人类偏好”的思路相关）。</p>
+    </div>
+    <div class="kv-card">
+      <h4>“Deep network is all you need.”</h4>
+      <p>联结主义视角：足够深、足够大的网络 + 足够多的数据 + 梯度下降，就能逼近任意复杂函数，无需手工设计特征。</p>
+    </div>
+    <div class="kv-card">
+      <h4>还有更激进的口号</h4>
+      <p>“Scaling law is all you need.”、“Foundation model is all you need.”，以及“大模型已经拥有意识”“AI 会毁灭人类”等媒体叙事。</p>
+    </div>
+  </div>
+
+  <p>讲义的立场非常鲜明：在没有严格理论的情况下，这些口号就像“盲人摸象”（blind men with an elephant）——每个人都摸到了真象的一部分，但没人看到整头象。讲义最后给出自己的答案：</p>
+
+  <blockquote>
+    “In fact, so far, compression is all there is!”<br>
+    事实上，到目前为止，<strong>压缩就是一切</strong>。
+  </blockquote>
+
+  <p>也就是说，从信息论的角度看，所谓“智能”“理解”“生成”，目前能被严格刻画的部分都是<strong>对数据中低维结构的压缩</strong>。讲义以 Feynman 的名言收尾（p58）：</p>
+
+  <blockquote>
+    “What I cannot create, I do not understand.” ——我不能创造的东西，我就没有真正理解。<br>——Richard Feynman
+  </blockquote>
+
+  <figure class="fig">
+    <img src="assets/slides/ch01/p057.jpg" alt="讲义第 57 页：需要理论基础，盲人摸象与口号">
+    <figcaption><b>图 1-4</b>：原讲义第 57 页：“盲人摸象”式的口号与讲义的结论——到目前为止，压缩就是一切（原讲义第 57 页）。</figcaption>
+  </figure>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>高频简答：</strong>“为什么要把深度网络从黑箱变成白箱？”——答：黑箱难以解释、难以优化、无法持续学习、易被垄断操纵；白箱可以给出可解释、可控制、可规模化的架构设计依据。</li>
+      <li><strong>必背三问三答：</strong>学什么——低维结构（简约性）；怎么学——去噪压缩 / 最大化信息增益；为什么对——编码解码的一致性（自编码）。</li>
+      <li><strong>智能的定义：</strong>具备自我纠正与自我改进已有知识之机制的系统。注意“参数量大 ≠ 智能”。</li>
+      <li><strong>易错：</strong>AI 2.0 的关键词是“<strong>闭环</strong>”（closed-loop），不是“更大的模型”；机器智能三阶段中，今天是 Phase 1 → Phase 2 的过渡期。</li>
+      <li><strong>名言归属：</strong>“Attention is all you need”出自 Transformer 论文（2017）；“What I cannot create, I do not understand”出自 Feynman。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 1.3 监督学习总览 ============ -->
+  <h2>1.3 机器学习基础（一）：监督学习总览</h2>
+
+  <p class="section-lead">讲义从 p59 开始进入机器学习基础，这也是第 2 章之后所有内容的公共语言。本节要解决五个问题：监督学习在学什么（i.i.d. 假设与映射）、怎么训练（损失函数与梯度下降）、怎么调（学习率、优化器、批大小）、怎么选模型（验证集与交叉验证）、怎么防过拟合（正则化与泛化误差）。</p>
+
+  <h3>1.3.1 监督学习的定义：i.i.d. 假设与映射</h3>
+
+  <p>讲义 p67 给的定义非常精炼：<strong>给定由独立同分布（independent and identically distributed, i.i.d.）的（数据，标签）对组成的训练集，模型需要学习一个从数据到标签的映射</strong>。形式化地，训练集是</p>
+
+  <p>$$ \mathcal{D} = \{(x_i, y_i)\}_{i=1}^{N}, \qquad (x_i,y_i) \overset{\text{i.i.d.}}{\sim} p(x,y) $$</p>
+
+  <p>其中 $x_i \in \mathcal{X}$ 是第 $i$ 个样本的输入（如图像的像素向量），$y_i \in \mathcal{Y}$ 是标签，$p(x,y)$ 是真实但未知的数据联合分布。监督学习的目标是找一个参数为 $\theta$ 的函数 $f_\theta: \mathcal{X}\to\mathcal{Y}$，使它在<strong>未来同样从 $p(x,y)$ 抽出的新样本</strong>上表现好。讲义特别强调：“学习”在这里指的是<strong>更新参数 $\theta$</strong>；模型结构（几层、什么算子）通常是人预先指定的，称为<strong>超参数</strong>。</p>
+
+  <p>两个定义上的判据必须记住：</p>
+
+  <ul>
+    <li><strong>标签有限 / 离散 ⇒ 分类（classification）</strong>。例如 $y\in\{0,1,\dots,9\}$。</li>
+    <li><strong>标签无限 / 连续 ⇒ 回归（regression）</strong>。例如 $y\in\mathbb{R}$ 表示明天气温。</li>
+  </ul>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><strong>i.i.d. 假设：</strong>训练样本之间相互独立，且都服从同一个分布 $p(x,y)$；测试样本也来自同一分布。这个假设是整个监督学习理论（包括泛化误差界）的地基：只有训练分布 = 测试分布时，“训练误差小”才能推出“测试误差小”。<strong>第 1.7 节的模仿学习之所以会失败，正是因为序贯决策打破了 i.i.d. 假设。</strong></p>
+  </div>
+
+  <h3>1.3.2 两个例子：手写数字识别与天气预测</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>分类例子：手写数字识别（p68）</th><th>回归例子：天气预测（p69）</th></tr></thead>
+      <tbody>
+        <tr><td>输入 $x$</td><td>一张手写数字图像（如 $28\times28$ 灰度图，展平成 784 维向量）</td><td>前几天的天气信息（温度、湿度、气压、风速……）</td></tr>
+        <tr><td>输出 $y$</td><td>数字 0–9，共 10 个类别</td><td>未来几天的天气信息（连续值向量）</td></tr>
+        <tr><td>学到的 $f$</td><td>把像素映射到类别（或 10 个类别的概率）</td><td>把历史气象序列映射到未来气象值</td></tr>
+        <tr><td>典型损失</td><td>交叉熵（cross-entropy）</td><td>均方误差（squared / MSE loss）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>这两个例子看起来不同，但在数学上是同一件事：都是“在给定 $x$ 时对 $y$ 做预测”，只是 $y$ 的取值空间不同、因此损失函数不同。这也是为什么后面的分类与回归两节可以共享同一套“模型 → 损失 → 优化 → 评估”的流程。</p>
+
+  <h3>1.3.3 标准监督学习流程</h3>
+
+  <p>讲义 p70 把流程概括为三个核心问题：<strong>怎么训练模型？怎么评估模型？怎么选择合适的算法？</strong>展开成可操作的五步，再加上数据划分这一步，就得到下面这张流程图。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/supervised_workflow.png" alt="监督学习标准流程流程图">
+    <figcaption><b>图 1-5</b>：监督学习的标准工作流：数据划分 → 模型 → 损失 → 优化 → 验证选超参数 → 测试评估（自制示意图，对应讲义 p70–p82 的内容）。</figcaption>
+  </figure>
+
+  <ol class="steps">
+    <li><strong>数据准备与划分</strong>：收集 $(x,y)$ 对，清洗、归一化，然后划分为<strong>训练集（train）/ 验证集（validation）/ 测试集（test）</strong>。常见比例 60/20/20 或 80/10/10；数据少时用交叉验证（1.3.8）。</li>
+    <li><strong>选择模型族</strong>：线性模型、kNN、决策树、神经网络……决定假设空间 $\mathcal{F}=\{f_\theta\}$ 的大小。</li>
+    <li><strong>定义损失函数</strong>：用 $\mathcal{L}(y, f_\theta(x))$ 度量预测与标签的差距（1.3.4）。</li>
+    <li><strong>优化参数</strong>：用梯度下降或 mini-batch SGD 最小化训练集上的平均损失（1.3.5–1.3.7）。</li>
+    <li><strong>验证与选超参数</strong>：在验证集上评估，调整学习率、正则化强度、模型规模；必要时早停（early stopping）。</li>
+    <li><strong>测试</strong>：用从未参与任何选择的测试集估计<strong>泛化误差</strong>；测试集只能用一次。</li>
+  </ol>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>用测试集调超参数，等于把测试集的信息“泄露”进模型选择过程，得到的测试误差会系统性偏乐观——这是<strong>变相的过拟合</strong>。正确做法是：验证集负责“选”，测试集只负责“报”。</p>
+  </div>
+
+  <h3>1.3.4 损失函数与经验风险最小化</h3>
+
+  <p>讲义 p71–p72 引入损失函数（loss function）：训练的目标是让预测尽量接近标签，用 $\mathcal{L}$ 度量两者差距，并希望随着参数 $\theta$ 更新，损失逐渐下降。最常用的例子是<strong>平方损失（squared loss）</strong>：</p>
+
+  <p>$$ \mathcal{L}\big(y, f_\theta(x)\big) = \big(y - f_\theta(x)\big)^2 $$</p>
+
+  <p>讲义给出选择它的两个理由：<strong>①对距离大的误差惩罚更重</strong>（误差翻倍，损失变四倍）；<strong>②能容忍小的距离/噪声</strong>（误差很小时损失很小，不会为噪声大动干戈）。把整个训练集的损失平均起来，就得到训练目标（经验风险）：</p>
+
+  <p>$$ \hat{\theta} = \arg\min_{\theta}\ \frac{1}{N}\sum_{i=1}^{N}\mathcal{L}\big(y_i, f_\theta(x_i)\big) \;+\; \lambda\,\Omega(\theta) $$</p>
+
+  <p>其中第一项叫<strong>经验风险（empirical risk）</strong>，是我们能在训练集上算出来的平均损失；第二项 $\lambda\Omega(\theta)$ 是正则项（1.3.10 节），$\lambda\ge 0$ 控制其强度。只最小化第一项的方法称为<strong>经验风险最小化（Empirical Risk Minimization, ERM）</strong>。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>常见损失函数对照（$y\in\{0,1\}$ 为二分类标签，$\hat p=f_\theta(x)\in(0,1)$ 为预测概率）：</p>
+    <p>$$ \text{平方损失：}\ \mathcal{L}=(y-\hat y)^2 \qquad \text{交叉熵：}\ \mathcal{L}= -y\log \hat p-(1-y)\log(1-\hat p) $$</p>
+    <p>平方损失对大误差敏感、适合回归；交叉熵直接惩罚“概率分配错误”，且梯度形式更稳定（见 1.4.2），适合分类。</p>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>从最大似然（maximum likelihood）角度看：若假设 $y = f_\theta(x)+\epsilon$、$\epsilon\sim\mathcal{N}(0,\sigma^2)$，则最大化似然等价于最小化平方损失；若 $y\sim\text{Bernoulli}(\hat p)$，则最大化似然等价于最小化二元交叉熵。也就是说，<strong>损失函数的选择本质上是在选择“噪声/标签的生成模型”</strong>。</p>
+  </div>
+
+  <h3>1.3.5 梯度下降与 mini-batch SGD</h3>
+
+  <p>参数没有解析解时，最基本也最重要的优化方法是<strong>梯度下降（Gradient Descent, GD）</strong>：沿负梯度方向更新参数，因为负梯度是函数局部下降最快的方向。</p>
+
+  <p>$$ \theta \leftarrow \theta - \eta\,\nabla_\theta \frac{1}{N}\sum_{i\in\mathcal{D}_{\text{train}}}\mathcal{L}\big(y_i, f_\theta(x_i)\big) $$</p>
+
+  <p>其中 $\eta>0$ 是学习率（learning rate），控制每一步走多远。GD 的问题是：<strong>每一步都要遍历整个训练集</strong>，当 $N$ 很大（百万、十亿级）时单步代价高得不可接受（讲义原话：prohibitively expensive if the training dataset is large）。解决方案是<strong>小批量随机梯度下降（mini-batch SGD）</strong>：每次只用一小批样本估计梯度。</p>
+
+  <p>$$ \theta \leftarrow \theta - \eta\,\nabla_\theta \sum_{i\in\mathcal{B}}\mathcal{L}\big(y_i, f_\theta(x_i)\big), \qquad \mathcal{B}\subset\mathcal{D}_{\text{train}},\ |\mathcal{B}|=B $$</p>
+
+  <p>（讲义公式中用的是批内求和，若改写成批内平均，只是把学习率乘了一个常数 $1/B$，本质等价。）批大小 $B$ 通常取 32–1024，是一个重要的超参数：$B$ 太大接近 GD（准但慢、内存高），$B$ 太小噪声大（快但抖动）。</p>
+
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/img/ch01/gd_vs_sgd.png" alt="GD 与 mini-batch SGD 的参数空间轨迹与损失曲线">
+      <figcaption><b>图 1-6</b>：在条件数 12 的二次目标上，GD（蓝色）沿峡谷平滑下降，mini-batch SGD（橙色）因梯度噪声而抖动（真实计算，自制图）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/slides/ch01/p076.jpg" alt="讲义第 76 页：Batch GD 与 SGD 的对比表">
+      <figcaption><b>图 1-7</b>：原讲义第 76 页：Batch GD 与 SGD 的七项对比（原讲义第 76 页）。</figcaption>
+    </figure>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>批量梯度下降（Batch GD）</th><th>随机梯度下降（SGD / mini-batch）</th></tr></thead>
+      <tbody>
+        <tr><td>每步用多少数据</td><td>全部训练集</td><td>一个（小）批量</td></tr>
+        <tr><td>收敛速度</td><td>慢，每步计算量大</td><td>快，更新频繁</td></tr>
+        <tr><td>梯度质量</td><td>精确梯度</td><td>带噪估计</td></tr>
+        <tr><td>计算/内存</td><td>需求高</td><td>需求低</td></tr>
+        <tr><td>非凸目标</td><td>容易卡在局部极小</td><td>噪声有助于逃离局部极小</td></tr>
+        <tr><td>大数据适用性</td><td>不适合</td><td>适合</td></tr>
+        <tr><td>确定性</td><td>确定性：同样初值给同样结果</td><td>随机性：结果受初值与采样影响</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>为什么带噪声的 SGD 反而能“逃离局部极小”？把优化想象成下山：GD 每步精确测量坡度，遇到一个小坑就停住了；SGD 的每步都有一点点随机推力，小坑困不住它。噪声是缺点也是优点——这也是后面 Momentum、Adam 等“带惯性”的优化器要保留并利用的性质。</p>
+  </div>
+
+  <h3>1.3.6 学习率：三种典型行为与调参策略</h3>
+
+  <p>讲义 p77 用三张图说明了学习率 $\eta$ 的决定性作用：</p>
+
+  <ul>
+    <li><strong>$\eta$ 太小</strong>：每步走得太短，<strong>收敛极慢</strong>，训练时间不可接受；</li>
+    <li><strong>$\eta$ 太大</strong>：在最优解附近<strong>来回振荡</strong>，甚至<strong>发散</strong>（损失越跑越大）；</li>
+    <li><strong>$\eta$ 合适</strong>：既能快速接近最优，又能稳定收敛。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/learning_rate.png" alt="三种学习率下的迭代轨迹">
+    <figcaption><b>图 1-8</b>：在一维二次目标 $L(\theta)=\theta^2$ 上，不同学习率的迭代轨迹：太小收敛慢、太大振荡/发散、合适则快速收敛（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <p>为什么会有这几种行为？对二次目标 $L(\theta)=\frac{1}{2}a\theta^2$，梯度下降的更新是 $\theta_{t+1}=(1-\eta a)\theta_t$。收敛要求 $|1-\eta a|<1$，即 $0<\eta<2/a$：超过 $2/a$ 就发散，接近 $2/a$ 就振荡。对于多维问题，收敛速度由<strong>条件数</strong> $\kappa=\lambda_{\max}/\lambda_{\min}$ 决定：$\eta$ 必须小于 $2/\lambda_{\max}$ 才稳定，而沿 $\lambda_{\min}$ 方向每步只收缩 $1-\eta\lambda_{\min}$，$\kappa$ 越大收敛越慢——这就是“峡谷形”损失面上 GD 会来回震荡、进展缓慢的原因（图 1-6 左）。</p>
+
+  <p>讲义 p78 给出三条非常实用的调参经验，几乎一定会考：</p>
+
+  <ol class="steps">
+    <li><strong>理想情况下，学习率应取“不导致发散的最大值”</strong>（as large as possible without diverging）。</li>
+    <li><strong>每当验证误差不再下降，就把步长减半</strong>：$\eta \leftarrow \eta/2$。</li>
+    <li><strong>当验证误差不再有进展时停止训练</strong>（early stopping，早停）。</li>
+  </ol>
+
+  <div class="callout note">
+    <div class="callout-label">提示</div>
+    <p>下面 1.3.7 的代码会把三种优化器放在同一目标上对比。注意：<strong>“学习率”必须与优化器绑定来看</strong>——Adam 的有效步长是逐参数归一化后的，因此它常用的 $\eta$ 比 SGD 大得多（本例中 SGD 用 0.03、Adam 用 0.15），直接比较两者的 $\eta$ 数值没有意义。</p>
+  </div>
+
+  <h3>1.3.7 SGD 之后：Momentum、学习率调度与 Adam</h3>
+
+  <p>讲义 p79 列出“Beyond SGD”的三类改进：<strong>热启动（warm-start）</strong>、<strong>学习率调度（learning-rate scheduling）</strong>、以及<strong>更先进的优化器（Adam、AdamW 等）</strong>。其中考试最常考的是 Momentum 与 Adam 的公式与直觉。</p>
+
+  <p><strong>（1）Momentum（动量）</strong>：给参数更新加一个“惯性”，把历史梯度累积成速度 $v$，从而在梯度方向一致的方向上加速、在来回震荡的方向上相互抵消：</p>
+
+  <p>$$ v \leftarrow \beta v - \eta \nabla_\theta \mathcal{L}, \qquad \theta \leftarrow \theta + v $$</p>
+
+  <p>其中 $\beta\in[0,1)$ 是动量系数（常用 0.9）。它的效果类似“下坡时越滚越快”，可以缓解峡谷地形的震荡、加速沿平坦方向的移动。</p>
+
+  <p><strong>（2）Adam（Adaptive Moment Estimation）</strong>：同时估计梯度的一阶矩（均值）与二阶矩（未中心化方差），并对每个参数分别做归一化，相当于给每个参数配一个自适应的学习率：</p>
+
+  <p>$$ m_t = \beta_1 m_{t-1} + (1-\beta_1) g_t, \qquad s_t = \beta_2 s_{t-1} + (1-\beta_2) g_t^2 $$</p>
+
+  <p>$$ \hat m_t = \frac{m_t}{1-\beta_1^t}, \qquad \hat s_t = \frac{s_t}{1-\beta_2^t}, \qquad \theta_t = \theta_{t-1} - \eta\,\frac{\hat m_t}{\sqrt{\hat s_t}+\epsilon} $$</p>
+
+  <p>其中 $g_t$ 是第 $t$ 步的梯度，$\beta_1=0.9,\beta_2=0.999,\epsilon=10^{-8}$ 是默认超参数，$1-\beta_i^t$ 是<strong>偏差修正</strong>（因为 $m_0=s_0=0$，初期估计会偏向 0）。直觉：梯度大且稳定的参数会自动减小步长，梯度稀疏、量级小的参数会获得更大的相对步长。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/optimizers.png" alt="SGD、Momentum、Adam 的收敛曲线与轨迹">
+    <figcaption><b>图 1-9</b>：条件数 25 的病态二次目标上三种优化器的表现：Momentum 在陡峭方向会振荡（学习率相对曲率偏大），Adam 的逐参数自适应缩放更平滑（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <p>本章代码可直接复制运行；如果对 Python/NumPy 不熟，先看 <a href="python-basics.html"><b>Python / NumPy 速成与代码导读</b></a>。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# 病态二次目标：条件数 25，便于观察优化器的差异
+def f(w):
+    return 0.5 * (w[0] ** 2 + 25.0 * w[1] ** 2)
+
+def grad(w):
+    return np.array([w[0], 25.0 * w[1]])
+
+def run(optimizer, w0=(-4.0, 3.2), lr=0.03, steps=60):
+    """optimizer: 'sgd' | 'momentum' | 'adam'；返回每一步的损失"""
+    w = np.array(w0, dtype=float)
+    v = np.zeros(2)                      # Momentum 的速度
+    m, s = np.zeros(2), np.zeros(2)      # Adam 的一阶 / 二阶矩
+    b1, b2, eps = 0.9, 0.999, 1e-8
+    losses = [f(w)]
+    for t in range(1, steps + 1):
+        g = grad(w)
+        if optimizer == 'sgd':
+            w = w - lr * g
+        elif optimizer == 'momentum':
+            v = 0.9 * v - lr * g         # v <- beta*v - eta*g
+            w = w + v
+        elif optimizer == 'adam':
+            m = b1 * m + (1 - b1) * g
+            s = b2 * s + (1 - b2) * g ** 2
+            m_hat = m / (1 - b1 ** t)    # 偏差修正
+            s_hat = s / (1 - b2 ** t)
+            w = w - lr * m_hat / (np.sqrt(s_hat) + eps)
+        losses.append(f(w))
+    return w, np.array(losses)
+
+for name, lr in [('sgd', 0.03), ('momentum', 0.012), ('adam', 0.15)]:
+    w, losses = run(name, lr=lr)
+    print('%8s  final w = %-22s  loss: %.3e -> %.3e'
+          % (name, np.round(w, 4), losses[0], losses[-1]))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 1.3.7 节</span></p>
+    <p><b>这段在做什么：</b>在同一个二次目标上分别跑 SGD、Momentum、Adam，看三条“下山路线”谁快、谁抖。</p>
+    <p><b>输入/输出：</b><code>w</code> 是 (2,) 参数；<code>run(...)</code> 返回最终参数 (2,) 和 61 个 loss 组成的数组。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>w = w - lr * g</code> 就是 $\theta\leftarrow\theta-\eta\nabla L$；<code>g = grad(w)</code> 是梯度 (2,)。</li>
+      <li><b>关键行 2（Momentum）：</b><code>v = 0.9*v - lr*g; w = w + v</code>，<code>v</code> 累积历史梯度，对应 $v\leftarrow\beta v-\eta g$。</li>
+      <li><b>关键行 3（Adam）：</b>先算一阶矩 <code>m</code>、二阶矩 <code>s</code>，再做偏差修正 <code>m/(1-b1**t)</code>，最后逐元素除以 <code>sqrt(s)</code>。</li>
+      <li><b>其余行：</b><code>for t in range(...)</code> 只是循环 60 步；<code>np.sqrt</code> 对数组每个元素分别开方。</li>
+    </ul>
+    <p><b>预期输出：</b>三行 final w/loss，loss 从 136 降到 0.2 左右（Adam 能到 0.02）；Momentum 的 loss 会上下跳，这是学习率相对曲率偏大的真实现象，不是 bug。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#py-func">函数定义 def</a>、<a href="python-basics.html#idioms">惯用法 §3</a>、<a href="python-basics.html#add-mul">逐元素乘 vs 矩阵乘</a>。</p>
+  </div>
+
+  <h3>1.3.8 模型选择：验证集与 K 折交叉验证</h3>
+
+  <p>优化完成之后，面临的问题是“<strong>选哪个模型/哪组超参数</strong>”。讲义 p81–p82 给出标准做法：用<strong>验证集（validation set）</strong>做模型选择，用<strong>测试集（test set）</strong>报告最终性能。当数据量不足以单独切出验证集时，用 <strong>K 折交叉验证（K-fold cross validation）</strong>，步骤如下：</p>
+
+  <ol class="steps">
+    <li><strong>设定要比较的超参数</strong>（例如多项式阶数、正则化强度、$k$ 的取值）。</li>
+    <li><strong>把原始训练数据随机分成 K 份</strong>（常用 K=5 或 10）。</li>
+    <li><strong>重复 K 次</strong>：每次取其中 1 份作验证集、其余 K−1 份作训练集，训练模型并在验证集上算一个分数。</li>
+    <li><strong>对 K 个分数取平均</strong>，作为该组超参数的性能估计。</li>
+    <li><strong>选择平均验证性能最好的超参数</strong>，最后在整个训练集上重新训练，用测试集评估。</li>
+  </ol>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>设第 $k$ 折的验证分数为 $s_k$（如负的均方误差），则交叉验证得分为</p>
+    <p>$$ \bar{s} = \frac{1}{K}\sum_{k=1}^{K} s_k, \qquad k^\star = \arg\max_{k}\ \bar{s}_k $$</p>
+    <p>更严格的评估还会报告标准差 $\mathrm{std}(s_k)$：平均值相同的情况下，方差小的超参数更稳健。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# 玩具数据：真实函数 y = sin(2*pi*x) + 噪声
+rng = np.random.default_rng(0)
+x = np.sort(rng.uniform(0, 1, 60))
+y = np.sin(2 * np.pi * x) + 0.25 * rng.standard_normal(60)
+
+def poly_features(x, deg):
+    """返回 [1, x, x^2, ..., x^deg] 的范德蒙矩阵，形状 (n, deg+1)"""
+    return np.vander(x, deg + 1, increasing=True)
+
+def fit_poly(x_tr, y_tr, deg, lam=0.0):
+    """最小二乘 / 岭回归闭式解：w = (X^T X + lam*I)^{-1} X^T y"""
+    X = poly_features(x_tr, deg)
+    A = X.T @ X + lam * np.eye(deg + 1)
+    return np.linalg.solve(A, X.T @ y_tr)
+
+def mse(y_true, y_pred):
+    return float(np.mean((y_true - y_pred) ** 2))
+
+def kfold_indices(n, k, seed=0):
+    """返回 K 折的 (训练索引, 验证索引) 列表"""
+    idx = np.random.default_rng(seed).permutation(n)
+    folds = np.array_split(idx, k)
+    for i in range(k):
+        val = folds[i]
+        tr = np.concatenate([folds[j] for j in range(k) if j != i])
+        yield tr, val
+
+K = 5
+for deg in range(1, 10):
+    scores = []
+    for tr_idx, va_idx in kfold_indices(len(x), K, seed=42):
+        w = fit_poly(x[tr_idx], y[tr_idx], deg)
+        pred = poly_features(x[va_idx], deg) @ w
+        scores.append(mse(y[va_idx], pred))
+    print('deg=%2d  CV-MSE=%.4f  (std=%.4f)' % (deg, np.mean(scores), np.std(scores)))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 1.3.8 节</span></p>
+    <p><b>这段在做什么：</b>用 5 折交叉验证给多项式阶数（模型复杂度）打分，挑出泛化最好的一档。</p>
+    <p><b>输入/输出：</b><code>x:(60,)</code>、<code>y:(60,)</code>；每个阶数输出 5 折平均的 <code>CV-MSE</code>（标量）和标准差。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>np.vander(x, deg+1, increasing=True)</code> 生成特征矩阵 $(n,\,\text{deg}+1)$，第 $i$ 列是 $x^i$。</li>
+      <li><b>关键行 2：</b><code>np.linalg.solve(X.T@X + lam*np.eye(deg+1), X.T@y)</code> 是岭回归闭式解 $(X^{\top}X+\lambda I)^{-1}X^{\top}y$。</li>
+      <li><b>关键行 3：</b><code>for tr_idx, va_idx in kfold_indices(...)</code> 是 K 折循环：每一折换一批样本当验证集。</li>
+      <li><b>其余行：</b>两层循环只是“对每个阶数、每一折都训练一次再取平均”。</li>
+    </ul>
+    <p><b>预期输出：</b>9 行 <code>deg=1 CV-MSE=0.3215</code> 到 <code>deg=9</code>；最小的一行（这里 deg=3）就是交叉验证选出的复杂度。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#py-func">函数与 yield</a>、<a href="python-basics.html#numpy">NumPy 数组运算</a>、<a href="python-basics.html#axis">axis</a>。</p>
+  </div>
+
+  <h3>1.3.9 过拟合与欠拟合</h3>
+
+  <p>讲义 p80 给出两个定义，必须能一字不差地区分：</p>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><strong>欠拟合（underfitting）</strong>：模型<strong>过于简单</strong>，无法捕捉数据背后的真实趋势，训练误差与验证误差都高。<br>
+    <strong>过拟合（overfitting）</strong>：模型<strong>过于复杂</strong>，把训练数据中的随机噪声也当成规律学了进去，训练误差很低但验证误差很高。</p>
+  </div>
+
+  <p>判断方法很直接：<strong>训练误差与验证误差一起看</strong>。两者都高 ⇒ 欠拟合（加容量、加特征、减正则）；训练误差低、验证误差高且差距大 ⇒ 过拟合（加正则、减容量、加数据）。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/overfitting.png" alt="过拟合与欠拟合曲线">
+    <figcaption><b>图 1-10</b>：左：训练/验证误差随多项式阶数的变化，验证误差先降后升（U 形）；右：1 阶欠拟合、5 阶合适、15 阶过拟合的真实拟合曲线（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <p>为什么会出现过拟合？讲义 p83 给出两个原因：<strong>①模型描述了训练数据中的统计偶然性（statistical peculiarities）</strong>，即把噪声当信号；<strong>②在没有训练样本的区域，模型完全不受约束</strong>，想怎么弯就怎么弯。第二个原因常被忽略，但很重要——高次多项式在数据稀疏区间的疯狂振荡（图 1-10 右红线两端）就是典型表现。</p>
+
+  <h3>1.3.10 正则化：缩小泛化差距的五类武器</h3>
+
+  <p>讲义把正则化定义为“<strong>减小泛化差距的方法</strong>”，技术上通常表现为在损失函数中加一项。显式正则化的标准形式是：</p>
+
+  <p>$$ \mathcal{L}_{\text{reg}}(\theta) = \mathcal{L}(\theta) + \lambda\,\Omega(\theta), \qquad \lambda > 0 $$</p>
+
+  <p>其中 $\lambda$ 控制正则化强度：$\lambda$ 越大，模型越“保守”。讲义还指出一个重要视角（p86）：<strong>正则化等价于在参数上加一个先验分布</strong>。具体地，最大后验估计（MAP）为：</p>
+
+  <p>$$ \hat\theta_{\text{MAP}} = \arg\min_\theta\ \big[-\log p(\mathcal{D}\mid\theta) - \log p(\theta)\big] $$</p>
+
+  <p>若先验 $p(\theta)=\mathcal{N}(0,\tau^2 I)$，则 $-\log p(\theta)\propto\|\theta\|_2^2$，对应 <strong>L2 正则</strong>；若先验为 Laplace 分布，则对应 <strong>L1 正则</strong>。这就是“L2 正则 = 高斯先验、L1 正则 = 拉普拉斯先验”的由来。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>正则化方法</th><th>做法</th><th>直觉 / 为什么有效</th></tr></thead>
+      <tbody>
+        <tr><td><strong>L2 正则</strong>（权重衰减 weight decay）</td><td>$\Omega(\theta)=\|\theta\|_2^2=\sum_j\theta_j^2$，梯度多出 $2\lambda\theta$</td><td>让权重尽量小，函数更平滑；在数据稀疏处不会剧烈摆动。神经网络中主要对<strong>权重</strong>做 L2，故称权重衰减</td></tr>
+        <tr><td><strong>L1 正则</strong></td><td>$\Omega(\theta)=\|\theta\|_1=\sum_j|\theta_j|$</td><td>倾向产生<strong>稀疏解</strong>（很多权重恰为 0），可用于特征选择；解不唯一时不如 L2 稳定</td></tr>
+        <tr><td><strong>集成</strong>（Ensembling）</td><td>训练多个模型（不同初始化 / 不同模型族 / 不同数据子集），取平均或中位数</td><td>独立误差相互抵消，方差下降；相当于“多个专家的投票”</td></tr>
+        <tr><td><strong>Dropout</strong></td><td>训练时以概率 $p$ 随机“关闭”神经单元，测试时用全部单元（并缩放）</td><td>迫使网络不依赖单个单元、学到冗余表示；可消除远离数据区间的“kink/离群点”</td></tr>
+        <tr><td><strong>加噪</strong>（applying noise）</td><td>在输入、权重或标签上加噪声</td><td>数据增强的一种形式，迫使模型对扰动鲁棒；与“去噪即学习”的白箱视角呼应</td></tr>
+        <tr><td><strong>数据增强</strong>（data augmentation）</td><td>对图像做翻转、裁剪、旋转、颜色抖动等</td><td>不增加新标注就扩大有效数据量，是视觉任务最有效的正则化之一</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/l2_regularization.png" alt="L2 正则化对拟合曲线的影响">
+    <figcaption><b>图 1-11</b>：10 阶多项式回归：$\lambda=0$ 时曲线剧烈振荡（过拟合），$\lambda=10^{-5}$ 明显平滑，$\lambda=10^{-2}$ 过于平滑；右图显示 $\lambda\uparrow$ 时权重范数收缩、验证误差先降后升（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <ul>
+      <li><strong>L2 与 L1 的区别：</strong>L2 让权重“变小但通常不为 0”，L1 让权重“变稀疏（部分恰为 0）”。</li>
+      <li><strong>正则项不参与“对数据的拟合”，但参与参数更新：</strong>梯度里要加上 $\nabla_\theta\Omega$，否则等于没加。</li>
+      <li><strong>Dropout 只在训练时开启，测试时关闭</strong>（并把权重按保留概率缩放，或用 inverted dropout 在训练时缩放）。忘记切换 train/eval 模式是常见 bug。</li>
+      <li><strong>正则化不是越大越好：</strong>图 1-11 右显示验证误差是 U 形的，$\lambda$ 太大就变成欠拟合。</li>
+    </ul>
+  </div>
+
+  <h3>1.3.11 泛化误差与泛化界</h3>
+
+  <p>讲义 p95 把“泛化能力”定义为<strong>模型在未观测数据上的预测能力</strong>，并用泛化误差（generalization error / risk）来度量：</p>
+
+  <p>$$ R(f) = \mathbb{E}\big[\mathcal{L}(Y, f(X))\big] = \int_{\mathcal{X}\times\mathcal{Y}} \mathcal{L}(y, f(x))\,p(x,y)\,\mathrm{d}x\,\mathrm{d}y $$</p>
+
+  <p>其中 $p(x,y)$ 是真实但未知的联合分布。由于 $p(x,y)$ 未知，实际中只能用训练集上的<strong>经验误差</strong>来估计：</p>
+
+  <p>$$ \hat R(f) = \frac{1}{N}\sum_{i=1}^{N}\mathcal{L}\big(y_i, f(x_i)\big) $$</p>
+
+  <p>那么“经验误差”与“泛化误差”差多少？讲义 p96 给出有限假设集下的经典泛化界定理：设假设集 $\mathcal{F}=\{f_1,\dots,f_d\}$ 有 $d$ 个函数，则对任意 $f\in\mathcal{F}$，以至少 $1-\delta$ 的概率有</p>
+
+  <p>$$ R(f) \le \hat R(f) + \varepsilon(d,N,\delta), \qquad \varepsilon(d,N,\delta)=\sqrt{\frac{1}{2N}\Big(\log d + \log\frac{1}{\delta}\Big)} $$</p>
+
+  <p>逐项解释：$N$ 是训练样本数，$d$ 是假设集中函数的个数（代表<strong>模型容量</strong>），$\delta$ 是允许失败的置信度。这个不等式说明：</p>
+
+  <ul>
+    <li><strong>数据越多（$N\uparrow$）</strong>，泛化差距 $\varepsilon$ 越小——数据能“压住”模型容量；</li>
+    <li><strong>模型容量越大（$d\uparrow$）</strong>，泛化差距越大——这就是过拟合的理论来源；</li>
+    <li>泛化界是“最坏情况”的保证，通常很松（例如 $d$ 很大时 $\log d$ 增长很慢，所以现代过参数化网络的实际泛化远好于该界），但它给出的<strong>定性结论</strong>（数据量 ↑、容量 ↓、差距 ↓）是考试要答的。</li>
+  </ul>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>计算题：</strong>给定损失与梯度，写一步 GD/SGD 更新；给定 $f(x)=\theta_0+\theta_1x$ 与平方损失，算 $\nabla_\theta$。</li>
+      <li><strong>必背对比：</strong>GD vs mini-batch SGD（每步数据量、梯度质量、速度、内存、能否逃离局部极小、确定性）。</li>
+      <li><strong>学习率三问：</strong>太小/太大/合适分别发生什么？调参三条经验是什么（尽可能大、验证误差不降就减半、早停）？</li>
+      <li><strong>必背公式：</strong>L2 正则形式与梯度；泛化界 $R(f)\le\hat R(f)+\sqrt{\frac{1}{2N}(\log d+\log\frac1\delta)}$ 及每个符号含义。</li>
+      <li><strong>概念辨析：</strong>过拟合 vs 欠拟合的判据（看训练/验证误差的组合）；验证集与测试集的分工（“选” vs “报”）；K 折交叉验证的步骤。</li>
+      <li><strong>易错：</strong>Dropout 测试时要关闭；L1 产生稀疏、L2 产生平滑；$\lambda$ 不是越大越好。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 1.4 分类 ============ -->
+  <h2>1.4 机器学习基础（二）：分类</h2>
+
+  <p class="section-lead">分类是监督学习中最常见的问题，也是本章考点最密集的地方。讲义按“判别模型 → 交叉熵 → logistic 回归 → 评估指标 → softmax 多分类 → 朴素贝叶斯 → kNN → 决策树”的顺序展开。要特别注意：<strong>模型解决的是“怎么算概率”，评估指标解决的是“怎么判断好坏”，两者不能混</strong>；而不同模型（概率模型 / 惰性学习 / 规则模型）背后是三种完全不同的归纳偏好。</p>
+
+  <h3>1.4.1 判别模型与交叉熵损失</h3>
+
+  <p>讲义 p99 先形式化分类问题：给定固定的训练数据 $X$ 与固定的类别集合 $\mathcal{C}$，要确定新样本 $x$ 的类别，即学习一个<strong>分类函数</strong> $f: \mathcal{X}\to\mathcal{C}$。若 $|\mathcal{C}|=2$（如 $\{0,1\}$、$\{$假, 真$\}$、$\{$负, 正$\}$）称为<strong>二分类</strong>，否则称为<strong>多分类</strong>。</p>
+
+  <p>讲义 p100 定义<strong>判别模型（discriminative model）</strong>：直接对“未观测的标签如何依赖于已观测的数据”建模，也就是建模条件分布 $p(y\mid x)$ 或直接建模决策函数，因此也叫<strong>条件模型（conditional models）</strong>。它有两种形态：</p>
+
+  <ul>
+    <li><strong>确定性（deterministic）</strong>：$f(x)$ 直接输出类别，如 $f(x)=\arg\max_k p(y=k\mid x)$；</li>
+    <li><strong>概率性（probabilistic）</strong>：输出 $p(y\mid x)$，再用阈值/最大值决策。</li>
+  </ul>
+
+  <p>与之相对的是<strong>生成模型（generative model）</strong>，建模 $p(x,y)=p(x\mid y)p(y)$，再用贝叶斯公式转成 $p(y\mid x)$——1.4.5 的朴素贝叶斯就是生成模型。这个区分是高频考点，可以这样记：<strong>判别模型学“边界”，生成模型学“分布”</strong>。</p>
+
+  <p>分类问题的标准损失是<strong>交叉熵（cross-entropy）</strong>。讲义 p101 先给出两个分布 $p,q$ 之间的交叉熵：</p>
+
+  <p>$$ H(p,q) = -\sum_{x} p(x)\log q(x) \qquad (\text{离散}) \qquad H(p,q)=-\int_x p(x)\log q(x)\,\mathrm{d}x \quad (\text{连续}) $$</p>
+
+  <p>把它用到分类上：真实标签是 one-hot 分布 $p$（正确类别处为 1，其余为 0），模型预测是 $q=p_\theta(y\mid x)$。由于 $p$ 只在真实类别 $c_k$ 处为 1，求和只剩一项：</p>
+
+  <p>$$ \mathcal{L}(y,x,p_\theta) = -\sum_{k}\delta(y=c_k)\log p_\theta(y=c_k\mid x) = -\log p_\theta(y=c\mid x) $$</p>
+
+  <p>其中 $\delta(z)=1$ 当 $z$ 为真、否则为 0（指示函数）。二分类时，设 $p_\theta(y=1\mid x)=\hat y$，则 $p_\theta(y=0\mid x)=1-\hat y$，交叉熵写成：</p>
+
+  <p>$$ \mathcal{L}(y,\hat y) = -y\log\hat y - (1-y)\log(1-\hat y) $$</p>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>交叉熵只在“真实类别”那一项上惩罚模型：模型给真实类别的概率越接近 1，$-\log p$ 越接近 0；给得越接近 0，损失越接近 $+\infty$。它不是“算错了扣几分”，而是<strong>“你对正确答案有多不自信”</strong>。这也是为什么它适合概率输出，而平方损失在概率接近 0/1 时梯度过小、学习很慢。</p>
+  </div>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>交叉熵与“信息熵”的关系：$H(p,q)=H(p)+D_{\mathrm{KL}}(p\|q)$。因为真实标签的 $H(p)$ 是常数，最小化交叉熵等价于最小化 KL 散度，也等价于<strong>最大化似然</strong>。考试若问“交叉熵损失与最大似然的关系”，答“最小化交叉熵 = 最大化训练集的对数似然”。</p>
+  </div>
+
+  <h3>1.4.2 Logistic 回归：概率形式与梯度</h3>
+
+  <p>讲义 p103 定义：<strong>logistic 回归是一个二分类模型</strong>。它先用线性函数打分，再用 sigmoid 把打分压到 $(0,1)$ 区间解释为概率，最后用阈值 $h$ 决策：</p>
+
+  <p>$$ z = \theta^{\top}x, \qquad \sigma(z)=\frac{1}{1+e^{-z}}, \qquad \hat y = \sigma(\theta^{\top}x) \in (0,1) $$</p>
+
+  <p>$$ \text{预测类别} = \begin{cases} 1, & \sigma(\theta^{\top}x) \ge h \\ 0, & \sigma(\theta^{\top}x) < h \end{cases} \qquad (\text{常取 } h=0.5 \Leftrightarrow \theta^{\top}x=0) $$</p>
+
+  <p>在交叉熵损失下，把 $\hat y=\sigma(\theta^{\top}x)$ 代入二元交叉熵：</p>
+
+  <p>$$ \mathcal{L}(y,x,p_\theta) = -y\log\sigma(\theta^{\top}x) - (1-y)\log\big(1-\sigma(\theta^{\top}x)\big) $$</p>
+
+  <p>对 $\theta$ 求导需要用到 sigmoid 的导数公式（讲义 p104 右下角框出）：</p>
+
+  <p>$$ \frac{\partial \sigma(z)}{\partial z} = \sigma(z)\big(1-\sigma(z)\big) $$</p>
+
+  <p>由此可得一个极其干净的结果（讲义 p104）：</p>
+
+  <p>$$ \frac{\partial \mathcal{L}}{\partial \theta} = \big(\sigma(\theta^{\top}x) - y\big)\,x $$</p>
+
+  <p>对应的更新规则（梯度下降，注意讲义写的是 $\theta\leftarrow\theta+\eta(y-\sigma)x$，即对似然做梯度上升，两者符号等价）：</p>
+
+  <p>$$ \theta \leftarrow \theta - \eta\big(\sigma(\theta^{\top}x)-y\big)x $$</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p><strong>推导要点（考试常要求写出）：</strong>记 $\hat y=\sigma(z)$，$z=\theta^{\top}x$。</p>
+    <p>$$ \frac{\partial \mathcal{L}}{\partial z} = -y\frac{1}{\hat y}\hat y(1-\hat y) - (1-y)\frac{-1}{1-\hat y}\hat y(1-\hat y) = -y(1-\hat y)+(1-y)\hat y = \hat y - y $$</p>
+    <p>再乘 $\partial z/\partial\theta = x$，即得 $(\hat y-y)x$。<strong>这个“预测减标签乘输入”的形式与线性回归平方损失的梯度完全一致</strong>，是逻辑回归优雅之处。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>二分类 logistic 回归，某样本的线性打分 $z=\theta^{\top}x=1.2$，真实标签 $y=1$。求 $\sigma(z)$、二元交叉熵 $\mathcal{L}$ 与 $\partial\mathcal{L}/\partial z$；再对 $z=-0.5,\ y=0$ 重复一次。</p>
+    <ol class="steps">
+      <li><strong>第一样本的 sigmoid：</strong>$\sigma(1.2)=\dfrac{1}{1+e^{-1.2}}=\dfrac{1}{1+0.3012}\approx0.7685$。</li>
+      <li><strong>交叉熵：</strong>$\mathcal{L}=-y\ln\sigma(z)-(1-y)\ln\big(1-\sigma(z)\big)=-\ln 0.7685\approx0.2633$。</li>
+      <li><strong>梯度：</strong>$\partial\mathcal{L}/\partial z=\sigma(z)-y=0.7685-1=-0.2315$；更新 $\theta\leftarrow\theta-\eta(\sigma-y)x=\theta+0.2315\,\eta x$。</li>
+      <li><strong>第二样本：</strong>$\sigma(-0.5)=1/(1+e^{0.5})\approx0.3775$，$\mathcal{L}=-\ln(1-0.3775)\approx0.4741$，梯度 $=0.3775-0=0.3775$。</li>
+    </ol>
+    <p class="answer">答案：第一样本 $\sigma\approx0.7685$、$\mathcal{L}\approx0.2633$、梯度 $\approx-0.2315$；第二样本 $\sigma\approx0.3775$、$\mathcal{L}\approx0.4741$、梯度 $\approx0.3775$。</p>
+    <p>易错：$y$ 是 0/1 时 BCE 只有一项起作用（$y=1$ 时是 $-\ln\sigma$，$y=0$ 时是 $-\ln(1-\sigma)$）；$\sigma(-0.5)\approx0.3775$ 而不是 $0.6225$（后者是 $1-\sigma(-0.5)$）；梯度是 $\sigma-y$，若写成梯度上升则符号相反。</p>
+  </div>
+
+  <p>三个必须理解的点：</p>
+
+  <ul>
+    <li><strong>logistic 回归是线性分类器。</strong>sigmoid 只是把打分映射成概率，决策边界 $\theta^{\top}x=0$ 是一个超平面（二维时是一条直线）。想得到非线性边界，需要手工加多项式特征，或者换成 1.4.7 的决策树 / 神经网络。</li>
+    <li><strong>为什么用 sigmoid 而不是阶跃函数？</strong>阶跃函数不可微，无法做梯度下降；sigmoid 光滑可导，且导数形式简单、值域恰为概率。</li>
+    <li><strong>阈值 $h$ 可以调。</strong>$h$ 不是模型参数，而是<strong>决策时的超参数</strong>。改变 $h$ 不改变模型输出的概率，只改变“判为正类”的门槛——这正是 1.4.3 中 precision 与 recall 此消彼长的原因。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/sigmoid_softmax.png" alt="sigmoid 与 softmax 示意图">
+    <figcaption><b>图 1-12</b>：左：sigmoid 把线性打分 $z=\theta^{\top}x$ 压成概率，阈值 0.5 对应 $z=0$；右：softmax 把三个 logits 变成概率分布，温度 $T$ 控制分布的“尖锐程度”（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ---------- 1) 造两类二维高斯数据（线性可分性较好） ----------
+rng = np.random.default_rng(0)
+n = 200
+X_neg = rng.normal(loc=[-1.0, -1.0], scale=[1.0, 1.0], size=(n, 2))
+X_pos = rng.normal(loc=[ 1.2,  1.0], scale=[1.0, 1.0], size=(n, 2))
+X = np.vstack([X_neg, X_pos])                 # (400, 2)
+y = np.r_[np.zeros(n), np.ones(n)]            # (400,)  标签 0/1
+
+# ---------- 2) sigmoid 与交叉熵 ----------
+def sigmoid(z):
+    return 1.0 / (1.0 + np.exp(-z))
+
+def train_logistic(X, y, lr=0.1, steps=800):
+    Xb = np.c_[X, np.ones(len(X))]            # (N, 3)：最后一列是偏置
+    theta = np.zeros(Xb.shape[1])             # (3,)
+    losses = []
+    for _ in range(steps):
+        p = sigmoid(Xb @ theta)               # (N,) 预测概率
+        eps = 1e-12                           # 防止 log(0)
+        loss = -np.mean(y * np.log(p + eps) + (1 - y) * np.log(1 - p + eps))
+        # dL/dtheta = (1/N) * X^T (sigma(theta^T x) - y)
+        grad = Xb.T @ (p - y) / len(y)        # (3,)
+        theta -= lr * grad
+        losses.append(loss)
+    return theta, losses
+
+theta, losses = train_logistic(X, y)
+Xb = np.c_[X, np.ones(len(X))]
+p = sigmoid(Xb @ theta)
+acc = np.mean((p >= 0.5).astype(int) == y)
+
+print('theta (含偏置) =', np.round(theta, 3))
+print('交叉熵: %.4f -> %.4f' % (losses[0], losses[-1]))
+print('训练集 accuracy = %.3f' % acc)
+print('决策边界: %.3f*x1 + %.3f*x2 + %.3f = 0' % (theta[0], theta[1], theta[2]))
+print('前 5 个样本预测概率:', np.round(p[:5], 3), "真实标签:", y[:5])
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 1.4.2 节</span></p>
+    <p><b>这段在做什么：</b>用梯度下降训练 logistic 回归，把二维平面上的两类点分开。</p>
+    <p><b>输入/输出：</b><code>X:(400,2)</code>、<code>y:(400,)</code> → <code>theta:(3,)</code>（偏置+两个权重），<code>losses:(800,)</code> 是损失曲线。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>Xb = np.c_[X, np.ones(len(X))]</code> 在末尾补一列 1，把偏置“吸收”进矩阵。</li>
+      <li><b>关键行 2：</b><code>p = sigmoid(Xb @ theta)</code> 就是 $\sigma(\theta^{\top}x)$，输出“判为正类的概率”。</li>
+      <li><b>关键行 3：</b><code>grad = Xb.T @ (p - y) / len(y)</code> 正是公式 $\frac1N\sum_i(\hat y_i-y_i)x_i$ 的矩阵写法。</li>
+      <li><b>关键行 4：</b><code>theta -= lr * grad</code> 就是 $\theta\leftarrow\theta-\eta\nabla_\theta\mathcal{L}$；其余是造数据与打印。</li>
+    </ul>
+    <p><b>预期输出：</b><code>theta≈[2.006, 1.712, -0.084]</code>，交叉熵从 0.6931 降到 0.1807，训练 accuracy≈0.922。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#add-mul">矩阵乘 vs 逐元素乘</a>、<a href="python-basics.html#numpy">NumPy 数组</a>、<a href="python-basics.html#idioms">np.c_ 等惯用法</a>。</p>
+  </div>
+
+  <h3>1.4.3 评估指标：accuracy / precision / recall / F1 / 混淆矩阵 / ROC-AUC</h3>
+
+  <p>讲义 p105–p110 专门讲评估指标。先约定二分类的<strong>混淆矩阵（confusion matrix）</strong>四个量（记正类为 1）：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>预测为 1（正）</th><th>预测为 0（负）</th></tr></thead>
+      <tbody>
+        <tr><td><strong>真实为 1（正）</strong></td><td>TP（真正例，true positive）</td><td>FN（假负例，漏报）</td></tr>
+        <tr><td><strong>真实为 0（负）</strong></td><td>FP（假正例，误报）</td><td>TN（真负例）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>由这四个量可以定义全部常见指标：</p>
+
+  <p>$$ \text{Accuracy} = \frac{TP+TN}{TP+TN+FP+FN}, \qquad \text{Precision} = \frac{TP}{TP+FP}, \qquad \text{Recall} = \frac{TP}{TP+FN} $$</p>
+
+  <p>$$ F_1 = \frac{2\cdot\text{Precision}\cdot\text{Recall}}{\text{Precision}+\text{Recall}}, \qquad \text{TPR}=\text{Recall}, \qquad \text{FPR}=\frac{FP}{FP+TN} $$</p>
+
+  <p>讲义 p106–p110 的文字定义值得逐条对照：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>指标</th><th>讲义定义</th><th>回答的问题</th><th>什么时候用</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Accuracy</strong></td><td>预测 = 标签的比例</td><td>整体对了多少？</td><td>类别均衡、误报漏报代价相近时</td></tr>
+        <tr><td><strong>Precision</strong></td><td>预测为 1 的样本中真实为 1 的比例</td><td>“报警”里有多少是真的？</td><td><strong>误报（FP）代价高</strong>：垃圾邮件拦截、推荐系统、司法预警</td></tr>
+        <tr><td><strong>Recall</strong></td><td>真实为 1 的样本中被预测为 1 的比例</td><td>真的里面抓到了多少？</td><td><strong>漏报（FN）代价高</strong>：癌症筛查、故障检测、安全监控</td></tr>
+        <tr><td><strong>F1</strong></td><td>precision 与 recall 的调和平均</td><td>两者的折中如何？</td><td>类别不平衡，又需要一个单一数字</td></tr>
+        <tr><td><strong>ROC-AUC</strong></td><td>ROC 曲线下面积；= P(正样本得分 &gt; 负样本得分)</td><td>排序能力如何（与阈值无关）？</td><td>比较模型、输出是概率/得分、阈值尚未确定时</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>某二分类器在 200 个测试样本上的混淆矩阵为 $TP=40$、$FP=10$、$FN=20$、$TN=130$。求 accuracy、precision、recall、F1 与 FPR。</p>
+    <ol class="steps">
+      <li><strong>样本总数：</strong>$TP+FP+FN+TN=40+10+20+130=200$；$\text{Accuracy}=\dfrac{TP+TN}{200}=\dfrac{40+130}{200}=0.8500$。</li>
+      <li><strong>Precision：</strong>$\dfrac{TP}{TP+FP}=\dfrac{40}{50}=0.8000$（预测为正的样本中真正例的比例）。</li>
+      <li><strong>Recall：</strong>$\dfrac{TP}{TP+FN}=\dfrac{40}{60}\approx0.6667$（真实正例中被找出的比例）。</li>
+      <li><strong>F1：</strong>$\dfrac{2\times0.8000\times0.6667}{0.8000+0.6667}\approx\dfrac{1.0667}{1.4667}\approx0.7273$。</li>
+      <li><strong>FPR：</strong>$\dfrac{FP}{FP+TN}=\dfrac{10}{140}\approx0.0714$；同时 $TPR=\text{recall}\approx0.6667$。</li>
+    </ol>
+    <p class="answer">答案：accuracy $=0.8500$，precision $=0.8000$，recall $=0.6667$，F1 $\approx0.7273$，FPR $\approx0.0714$。</p>
+    <p>易错：accuracy 的分母是全部 200 个样本；precision 与 recall 的分母不同（$TP+FP$ 与 $TP+FN$）；F1 是<strong>调和平均</strong>（若取算术平均会得 0.7333，偏大）；仅凭一个阈值下的混淆矩阵算不出 AUC，需要所有阈值下的 (FPR, TPR)。</p>
+  </div>
+
+  <p><strong>阈值与 precision/recall 的权衡</strong>（讲义 p109）：阈值调高 ⇒ 只有非常有把握才判正 ⇒ precision 升高、recall 降低；阈值调低 ⇒ 宁可错杀不可放过 ⇒ precision 降低、recall 升高。F1 与准确率都依赖阈值，而 <strong>ROC 曲线把“所有阈值”下的 (FPR, TPR) 都画出来</strong>，其下面积 AUC 因此与阈值无关（讲义 p110 原话：AUC is threshold independent）。</p>
+
+  <p><strong>AUC 的概率解释</strong>（讲义 p110）：AUC 等于“随机取一个正样本与一个负样本，模型给正样本的分数高于负样本的概率”。所以 AUC = 0.5 相当于随机猜，AUC = 1 表示完全可分。它与分类器的具体阈值、甚至与正负样本比例都基本无关，是<strong>排序质量</strong>的度量。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/confusion_roc.png" alt="混淆矩阵与 ROC 曲线">
+    <figcaption><b>图 1-13</b>：左：阈值 0.5 时的混淆矩阵（TP/FP/FN/TN 计数）；右：三个模型的 ROC 曲线，AUC 越接近 1 越好，随机猜测的 AUC 约为 0.5（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <ul>
+      <li><strong>类别不平衡时 accuracy 会骗人：</strong>99% 样本是负类，模型全猜负类也能得 99% accuracy，但 recall = 0。这时要用 precision/recall/F1 或 AUC。</li>
+      <li><strong>precision 与 recall 的分子分母别记反：</strong>precision 的分母是“预测为正”的数量（TP+FP）；recall 的分母是“真实为正”的数量（TP+FN）。</li>
+      <li><strong>AUC 与 F1 的分工：</strong>AUC 衡量“排序/区分能力”，与阈值无关；F1 是某个具体阈值下的性能。模型上线时关心 F1，选模型/调参阶段更常用 AUC。</li>
+      <li><strong>多分类不能直接套二分类指标：</strong>需要 macro / micro / weighted 平均，或用多分类混淆矩阵（本课程只需知道基本概念）。</li>
+    </ul>
+  </div>
+
+  <h3>1.4.4 多分类与 softmax</h3>
+
+  <p>讲义 p111 把二分类推广到多分类。设类别集合为 $\mathcal{C}=\{c_1,\dots,c_m\}$，每个类别 $c_j$ 有自己的参数向量 $\theta_j$。用 <strong>softmax</strong> 把 $m$ 个线性打分变成概率分布：</p>
+
+  <p>$$ p_\theta(y=c_j\mid x) = \frac{\exp(\theta_j^{\top}x)}{\sum_{k=1}^{m}\exp(\theta_k^{\top}x)}, \qquad j=1,\dots,m $$</p>
+
+  <p>容易验证 $\sum_j p_\theta(y=c_j\mid x)=1$ 且每项为正，因此可以解释为概率。交叉熵损失为（$y$ 为 one-hot 向量）：</p>
+
+  <p>$$ \mathcal{L} = -\sum_{k=1}^{m} y_k \log p_\theta(y=c_k\mid x) = -\log p_\theta(y=c_j\mid x)\quad(\text{当真实类别为 }c_j) $$</p>
+
+  <p>讲义 p112 通过对数似然求导得到梯度（以真实类别 $j$ 为例）：</p>
+
+  <p>$$ \frac{\partial \log p_\theta(y=c_j\mid x)}{\partial \theta_j} = x - \frac{\exp(\theta_j^{\top}x)}{\sum_{k}\exp(\theta_k^{\top}x)}\,x = \big(1-p_j\big)x $$</p>
+
+  <p>更一般地，写成所有类别统一的紧凑形式是</p>
+
+  <p>$$ \frac{\partial \mathcal{L}}{\partial \theta_j} = \big(p_j - y_j\big)x $$</p>
+
+  <p>它与 logistic 回归的 $(\hat y-y)x$ 完全同构——这是 softmax 交叉熵在工程上被偏爱的重要原因：梯度形式简单、数值稳定。</p>
+
+  <div class="callout example">
+    <div class="callout-label">推导补全</div>
+    <p>为什么梯度是 $p-y$？考试若要求推导，按下面四步写（完整版见 <a href="ch02.html#softmax-ce-gradient">第 2 章 §2.6.3</a>）：</p>
+    <ol class="steps">
+      <li><b>CE 对概率：</b>$\dfrac{\partial\mathcal{L}}{\partial p_i}=-\dfrac{y_i}{p_i}$。</li>
+      <li><b>softmax Jacobian：</b>记 $S=\sum_k e^{z_k}$，$\dfrac{\partial p_i}{\partial z_j}=\dfrac{e^{z_i}(\delta_{ij}S-e^{z_j})}{S^2}=p_i(\delta_{ij}-p_j)$。对角项 $p_i(1-p_i)$，非对角项 $-p_ip_j$（不为零！）。</li>
+      <li><b>链式求和（易漏）：</b>$\dfrac{\partial\mathcal{L}}{\partial z_j}=\sum_i\left(-\dfrac{y_i}{p_i}\right)p_i(\delta_{ij}-p_j)=-y_j+p_j\sum_i y_i=p_j-y_j$。</li>
+      <li><b>链到参数：</b>$z_j=\theta_j^{\top}x$，故 $\dfrac{\partial\mathcal{L}}{\partial\theta_j}=(p_j-y_j)x$。</li>
+    </ol>
+    <p class="answer">答案：$\dfrac{\partial\mathcal{L}}{\partial z}=p-y$（对 logit），$\dfrac{\partial\mathcal{L}}{\partial\theta_j}=(p_j-y_j)x$。</p>
+    <p>易错：只算对角项会得到 $-y_j(1-p_j)$，漏掉非对角项；若损失用以 2 为底的对数，梯度还要除 $\ln2$。</p>
+  </div>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <ul>
+      <li><strong>参数冗余：</strong>softmax 的 $m$ 组参数中，给所有 $\theta_j$ 同时加上同一个向量 $v$，所有打分都加 $\theta_j^{\top}x+v^{\top}x$，分子分母同乘 $e^{v^{\top}x}$，概率完全不变。因此<b>可归一化为 $m-1$ 组独立参数</b>（讲义 p111 的原话），实践中通过权重衰减或固定一组参数来解决不可辨识问题。</li>
+      <li><strong>sigmoid vs softmax：</strong>二分类/多标签（各类不互斥）用 sigmoid 逐类独立判断；多分类（互斥，只能属于一类）用 softmax 归一化。二者在 $m=2$ 时等价。</li>
+      <li><strong>数值稳定：</strong>实现时先减去每行最大值再取 exp，否则 $e^{z}$ 容易溢出（见代码）。</li>
+    </ul>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>三分类问题，某个样本的 logits 为 $z=(2.0,\ 1.0,\ 0.1)$，one-hot 目标为第 2 类，即 $y=(0,1,0)$。求 softmax 概率、交叉熵损失、损失对 logits 的梯度；再设第二个样本的 logits 为 $z'=(0.3,\ 2.2,\ 0.5)$、目标为第 3 类，求 batch=2 的平均交叉熵。</p>
+    <ol class="steps">
+      <li><strong>算分母：</strong>$\sum_k e^{z_k}=e^{2.0}+e^{1.0}+e^{0.1}=7.3891+2.7183+1.1052=11.2125$。</li>
+      <li><strong>算各概率：</strong>$p_1=7.3891/11.2125\approx0.6590$，$p_2=2.7183/11.2125\approx0.2424$，$p_3=1.1052/11.2125\approx0.0986$，三者之和为 1。</li>
+      <li><strong>算交叉熵：</strong>$\mathcal{L}=-\sum_k y_k\log p_k=-\log p_2=-\ln 0.2424\approx1.4170$（自然对数，单位 nat）。</li>
+      <li><strong>算梯度：</strong>$\partial\mathcal{L}/\partial z_k=p_k-y_k$，得 $(0.6590,\ 0.2424-1,\ 0.0986)=(0.6590,\ -0.7576,\ 0.0986)$，三者之和为 0。</li>
+      <li><strong>batch=2 的平均交叉熵：</strong>第二个样本分母 $e^{0.3}+e^{2.2}+e^{0.5}=1.3499+9.0250+1.6487=12.0236$，$p'=(0.1123,\ 0.7506,\ 0.1371)$，$\mathcal{L}'=-\ln 0.1371\approx1.9869$；平均 $\mathcal{L}=(1.4170+1.9869)/2\approx1.7020$。</li>
+    </ol>
+    <p class="answer">答案：$p\approx(0.6590,\ 0.2424,\ 0.0986)$；单样本交叉熵 $\approx1.4170$ nat；梯度 $\approx(0.6590,\ -0.7576,\ 0.0986)$；batch=2 平均交叉熵 $\approx1.7020$。</p>
+    <p>易错：交叉熵只取“目标类”的那一项，即 $-\log p_2$ 而不是三项相加；梯度 $p_k-y_k$ 之和必为 0（只与相对大小有关）；自然对数与以 2 为底不要混用（差 $\ln 2$ 倍）；实现 softmax 时应先减去最大 logit 防溢出。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ---------- 1) 三类二维高斯数据 ----------
+rng = np.random.default_rng(1)
+n_per = 150
+centers = np.array([[-2.0, -1.0], [2.0, -1.5], [0.0, 2.2]])
+X = np.vstack([c + rng.normal(0, 0.8, (n_per, 2)) for c in centers])   # (450, 2)
+y = np.repeat(np.arange(3), n_per)                                      # (450,)
+
+# ---------- 2) softmax 与交叉熵梯度 ----------
+def softmax(Z):
+    Z = Z - Z.max(axis=1, keepdims=True)      # 数值稳定：先减去行最大值
+    E = np.exp(Z)
+    return E / E.sum(axis=1, keepdims=True)   # 每行和为 1
+
+def train_softmax(X, y, n_class=3, lr=0.1, steps=1000):
+    Xb = np.c_[X, np.ones(len(X))]            # (N, 3) 加偏置列
+    W = np.zeros((Xb.shape[1], n_class))      # (3, 3)：第 j 列是类别 j 的参数
+    Y = np.eye(n_class)[y]                    # one-hot 标签 (N, 3)
+    losses = []
+    for _ in range(steps):
+        P = softmax(Xb @ W)                   # (N, 3) 预测概率
+        loss = -np.mean(np.log(P[np.arange(len(y)), y] + 1e-12))  # 真实类别概率的负对数
+        grad = Xb.T @ (P - Y) / len(y)        # dL/dW = (1/N) X^T (P - Y)
+        W -= lr * grad
+        losses.append(loss)
+    return W, losses
+
+W, losses = train_softmax(X, y)
+Xb = np.c_[X, np.ones(len(X))]
+P = softmax(Xb @ W)
+pred = P.argmax(axis=1)
+
+print('交叉熵: %.4f -> %.4f' % (losses[0], losses[-1]))
+print('训练集 accuracy = %.3f' % np.mean(pred == y))
+print('样本 0 的概率分布:', np.round(P[0], 3), ' 真实类别:', y[0])
+print('样本 200 的概率分布:', np.round(P[200], 3), ' 真实类别:', y[200])
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 1.4.4 节</span></p>
+    <p><b>这段在做什么：</b>三分类 softmax 回归：把每个样本的 3 个得分变成 3 个概率，再用交叉熵梯度训练。</p>
+    <p><b>输入/输出：</b><code>X:(450,2)</code>、<code>y:(450,)</code>（取值 0/1/2）→ <code>W:(3,3)</code>；<code>P:(450,3)</code> 每行是一个样本的类别概率。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>P = softmax(Xb @ W)</code> 对应 $p_j=e^{z_j}/\sum_k e^{z_k}$，<code>Xb @ W</code> 一次算出所有类别的 logits $(N,3)$。</li>
+      <li><b>关键行 2：</b><code>loss = -mean(log(P[range, y]))</code> 只取“真实类别那一列”的概率再取负对数，即 $\mathcal{L}=-\log p_y$。</li>
+      <li><b>关键行 3：</b><code>grad = Xb.T @ (P - Y) / len(y)</code> 就是 $(p_j-y_j)x$ 的矩阵形式。</li>
+      <li><b>细节行：</b><code>Z - Z.max(axis=1, keepdims=True)</code> 是防溢出技巧（不影响概率）；<code>np.eye(3)[y]</code> 把整数标签变成 one-hot。</li>
+    </ul>
+    <p><b>预期输出：</b>交叉熵 1.0986 降到 0.0421，训练 accuracy≈0.984；样本 0 的概率约 <code>[0.972, 0.002, 0.026]</code>。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#axis">axis 与 keepdims</a>、<a href="python-basics.html#broadcast">广播</a>、<a href="python-basics.html#index">索引与布尔掩码</a>。</p>
+  </div>
+
+  <h3>1.4.5 朴素贝叶斯（Naive Bayes）</h3>
+
+  <p>讲义 p113–p119 用一个具体任务引入：给定图像的全部像素 $\{x_1,\dots,x_n\}$，判断数字是 5 还是 6。自然的策略是选<strong>后验概率最大</strong>的类别：</p>
+
+  <p>$$ \hat y = \arg\max_{v} P(Y=v\mid X_1=x_1,\dots,X_n=x_n) $$</p>
+
+  <p>用贝叶斯公式展开（讲义 p114）：</p>
+
+  <p>$$ P(Y=v\mid X_1,\dots,X_n) = \frac{P(X_1,\dots,X_n\mid Y=v)\,P(Y=v)}{P(X_1,\dots,X_n)} $$</p>
+
+  <p>分母 $P(X_1,\dots,X_n)$ 与类别 $v$ 无关，比较时可以忽略，于是只需比较<strong>似然 × 先验</strong>。困难在于似然项：如果每个像素取 $k$ 个值，$P(X_1,\dots,X_n\mid Y=v)$ 需要 $k^n$ 个参数，<strong>直接建模在数学上不可行</strong>（讲义原话：explicitly modeling $P(X_1,\dots,X_n\mid Y)$ is mathematically hard）。</p>
+
+  <p>于是引入<strong>朴素贝叶斯假设（Naïve Bayes assumption）</strong>：<strong>给定类别 $Y$ 时，各特征相互独立</strong>。即：</p>
+
+  <p>$$ P(X_1=x_1,\dots,X_n=x_n\mid Y=v) = \prod_{i=1}^{n}P(X_i=x_i\mid Y=v) $$</p>
+
+  <p>参数数量从 $k^n$ 骤降到 $n\cdot k\cdot m$（$m$ 为类别数），可以直接从数据里数出来。讲义 p117 给出两个估计量：</p>
+
+  <ul>
+    <li><strong>先验</strong>：$P(Y=v)$ = 类别 $v$ 的记录数 / 总记录数；</li>
+    <li><strong>似然</strong>：$P(X_i=u\mid Y=v)$ = 类别 $v$ 中第 $i$ 个特征取 $u$ 的记录数 / 类别 $v$ 的记录数。</li>
+  </ul>
+
+  <p>对 MNIST 这类二值化图像，似然就是“每个像素在某一类中为 1 的频率”。讲义 p118–p119 的做法是：把所有训练 5 的图像平均、所有训练 6 的图像平均，得到两张“模板图”；新样本分别与两类模板计算对数似然，取大者。这就是最朴素的<strong>模板匹配分类器</strong>。</p>
+
+  <p><strong>拉普拉斯平滑（Laplace smoothing）</strong>是必考细节。若某个特征值在类别 $v$ 中从未出现，则 $P(X_i=u\mid Y=v)=0$，连乘后整个似然为 0、取对数后为 $-\infty$，该类别就永远不可能被选中——仅仅因为训练集没覆盖到。解决办法是对每个计数加一个正数 $\alpha$：</p>
+
+  <p>$$ P(X_i=u\mid Y=v) = \frac{\#(X_i=u, Y=v) + \alpha}{\#(Y=v) + \alpha\,|X_i|} $$</p>
+
+  <p>其中 $|X_i|$ 是第 $i$ 个特征可能取值的个数（二值特征时 $|X_i|=2$，分子分母都加 $\alpha$ 的对应倍数）。$\alpha=1$ 称为加一平滑（add-one smoothing）。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+from sklearn.datasets import load_digits        # 仅用于加载数据（8x8 手写数字，MNIST 的轻量替代）
+
+digits = load_digits()
+X = (digits.data > 8).astype(np.float64)        # 把 0-16 的灰度二值化 -> (1797, 64)
+y = digits.target                               # (1797,) 标签 0-9
+
+# 打乱后划分训练/测试集
+rng = np.random.default_rng(0)
+idx = rng.permutation(len(y))
+X, y = X[idx], y[idx]
+n_tr = 1400
+X_tr, y_tr = X[:n_tr], y[:n_tr]
+X_te, y_te = X[n_tr:], y[n_tr:]
+
+class BernoulliNB:
+    """二值特征朴素贝叶斯：P(y=v|x) ∝ P(y=v) * prod_i P(x_i|y=v)"""
+    def __init__(self, alpha=1.0, n_class=10, n_feat=64):
+        self.alpha = alpha                               # 拉普拉斯平滑系数
+        self.log_prior = np.zeros(n_class)               # log P(Y=v)
+        self.log_p1 = np.zeros((n_class, n_feat))        # log P(X_i=1 | Y=v)
+        self.log_p0 = np.zeros((n_class, n_feat))        # log P(X_i=0 | Y=v)
+
+    def fit(self, X, y):
+        for v in range(len(self.log_prior)):
+            Xv = X[y == v]
+            cnt = Xv.shape[0]
+            cnt1 = Xv.sum(axis=0)                        # 每个像素为 1 的次数
+            # 加一平滑：p1 = (cnt1 + alpha) / (cnt + 2*alpha)
+            p1 = (cnt1 + self.alpha) / (cnt + 2 * self.alpha)
+            self.log_p1[v] = np.log(p1)
+            self.log_p0[v] = np.log(1 - p1)
+            self.log_prior[v] = np.log(cnt / len(y))
+        return self
+
+    def predict(self, X):
+        # 对数空间：score[v] = log prior[v] + sum_i log P(x_i | v)
+        # 相当于 X @ log_p1^T + (1-X) @ log_p0^T + log_prior
+        scores = X @ self.log_p1.T + (1 - X) @ self.log_p0.T + self.log_prior
+        return scores.argmax(axis=1)
+
+nb = BernoulliNB(alpha=1.0).fit(X_tr, y_tr)
+pred = nb.predict(X_te)
+print('朴素贝叶斯（alpha=1）测试集 accuracy = %.3f' % np.mean(pred == y_te))
+
+# 对照：几乎不平滑（alpha=1e-9）。若严格取 alpha=0，某像素在某类中
+# 从未出现会让概率为 0、取对数得到 -inf，该类别就被“一票否决”
+nb0 = BernoulliNB(alpha=1e-9).fit(X_tr, y_tr)
+pred0 = nb0.predict(X_te)
+print('几乎不平滑（alpha=1e-9）accuracy = %.3f' % np.mean(pred0 == y_te))
+print('每类先验（取 exp）:', np.round(np.exp(nb.log_prior), 3))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应 1.4.5 节</span></p>
+    <p><b>这段在做什么：</b>手写一个二值朴素贝叶斯（伯努利版），在 8×8 手写数字上做 10 分类。</p>
+    <p><b>输入/输出：</b><code>X:(1797,64)</code> 二值像素、<code>y:(1797,)</code> → 预测 <code>pred:(397,)</code>；模型内部存 <code>log_prior:(10,)</code>、<code>log_p1/log_p0:(10,64)</code>。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>p1 = (cnt1 + alpha) / (cnt + 2*alpha)</code> 是带拉普拉斯平滑的似然 $P(x_i=1\mid y=v)$。</li>
+      <li><b>关键行 2：</b><code>scores = X @ log_p1.T + (1-X) @ log_p0.T + log_prior</code> 一次算完所有样本在 10 类上的对数得分（连乘变求和）。</li>
+      <li><b>关键行 3：</b><code>scores.argmax(axis=1)</code> 取分数最高的类别作为预测。</li>
+      <li><b>为什么用 class：</b><code>fit</code> 存参数、<code>predict</code> 用参数，这就是 sklearn 风格“先训练再预测”；其余是造数据与打印。</li>
+    </ul>
+    <p><b>预期输出：</b><code>accuracy≈0.909</code>；几乎不平滑（alpha=1e-9）时约 0.904；每类先验都接近 0.1。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#py-class">类 class 与 self</a>、<a href="python-basics.html#add-mul">矩阵乘法</a>、<a href="python-basics.html#errors">报错急救表</a>。</p>
+  </div>
+
+  <p>朴素贝叶斯的优缺点（讲义 p130 总结）：<strong>优点</strong>是快、适合高维数据、小样本也能工作；<strong>缺点</strong>是“特征在给定类别下独立”这个假设通常不成立——图像相邻像素高度相关、文本相邻词高度相关，所以精度往往不如判别模型。它仍然有用的原因是：<strong>偏差大但方差小</strong>，在数据很少时反而稳。</p>
+
+  <h3>1.4.6 k 近邻（kNN）分类</h3>
+
+  <p>讲义 p120–p121 把 kNN 的核心要素归纳为两条：<strong>①距离度量（定义相似性）</strong>——欧氏距离、标准欧氏距离、p-范数；<strong>②邻居个数 $k$</strong>。kNN 的“训练”极其简单：<strong>学习结果就是把训练集存起来</strong>（lazy learning / 惰性学习）；测试时才计算相似度：</p>
+
+  <ol class="steps">
+    <li>计算测试样本 $x$ 与训练集 $D$ 中<strong>所有</strong>样本的距离/相似度；</li>
+    <li>找出最近的 $k$ 个邻居；</li>
+    <li>把 $x$ 判为这 $k$ 个邻居中<strong>多数</strong>所属的类别（回归时取平均，见 1.5.3）。</li>
+  </ol>
+
+  <p>常用距离：</p>
+
+  <p>$$ d_2(x,x') = \sqrt{\sum_{i}(x_i-x_i')^2} \qquad (\text{欧氏距离}), \qquad d_p(x,x') = \Big(\sum_i |x_i-x_i'|^p\Big)^{1/p} \qquad (p\text{-范数}) $$</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/knn_boundary.png" alt="kNN 分类决策边界随 k 的变化">
+    <figcaption><b>图 1-14</b>：kNN 在“两月牙”数据上的决策边界：$k=1$ 边界破碎（过拟合，训练误差为 0）、$k=5$ 较平滑、$k=15$ 过度平滑（欠拟合）（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <p>讲义的 pros / cons 总结（p121）非常经典，几乎原样考过：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>优点</th><th>缺点</th></tr></thead>
+      <tbody>
+        <tr><td><strong>非参数方法</strong>：不对潜在密度函数的结构做任何假设，因此能拟合任意形状的边界</td><td><strong>内存需求高</strong>：必须保存全部训练数据（$O(N)$ 存储）</td></tr>
+        <tr><td>简单、灵活、无需训练阶段</td><td><strong>预测代价高</strong>：每个测试样本要算 $O(Nd)$ 次距离（可用 KD-tree / 近似最近邻加速）</td></tr>
+        <tr><td>天然支持多分类，且新数据可以随时加入</td><td><strong>非常依赖超参数</strong>：$k$ 与距离度量的选择影响巨大；高维下欧氏距离失效（维度灾难，见 1.6.4）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>$k=1$ 时 kNN 的<strong>训练误差恒为 0</strong>（每个训练样本的最近邻就是它自己），这是它最容易过拟合的极端；随着 $k$ 增大，边界变平滑、偏差增大。因此 $k$ 是典型的“用验证集/交叉验证来选”的超参数。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+from sklearn.datasets import load_digits
+
+digits = load_digits()
+X = digits.data / 16.0          # 归一化到 [0,1]，避免某一维量纲过大主导距离
+y = digits.target
+
+rng = np.random.default_rng(0)
+idx = rng.permutation(len(y))
+X, y = X[idx], y[idx]
+X_tr, y_tr = X[:1400], y[:1400]     # 训练集 (1400, 64)
+X_te, y_te = X[1400:], y[1400:]     # 测试集 (397, 64)
+
+def knn_predict(X_tr, y_tr, X_te, k=5, n_class=10):
+    # 1) 广播计算平方欧氏距离：||a-b||^2 = ||a||^2 + ||b||^2 - 2 a·b
+    #    这里为了直观直接展开 (N_te, 1, d) - (1, N_tr, d) -> (N_te, N_tr, d)
+    d2 = ((X_te[:, None, :] - X_tr[None, :, :]) ** 2).sum(axis=-1)   # (N_te, N_tr)
+    # 2) 取每个测试样本最近的 k 个训练样本下标
+    knn_idx = np.argsort(d2, axis=1)[:, :k]                          # (N_te, k)
+    neigh_labels = y_tr[knn_idx]                                     # (N_te, k)
+    # 3) 多数投票（k 较大且平票时，可用距离加权打破平局）
+    votes = np.zeros((len(X_te), n_class))
+    rows = np.arange(len(X_te))[:, None]
+    np.add.at(votes, (np.repeat(rows, k, axis=1), neigh_labels), 1)
+    return votes.argmax(axis=1)
+
+for k in (1, 3, 5, 15):
+    pred = knn_predict(X_tr, y_tr, X_te, k=k)
+    print('k=%2d  测试集 accuracy = %.3f' % (k, np.mean(pred == y_te)))
+
+# 验证“1-NN 的训练误差为 0”
+pred_tr = knn_predict(X_tr, y_tr, X_tr, k=1)
+print('k=1 时的训练集 accuracy = %.3f（必然为 1.000：最近邻就是自己）'
+      % np.mean(pred_tr == y_tr))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 1.4.6 节</span></p>
+    <p><b>这段在做什么：</b>kNN 分类器：暴力算“测试点到所有训练点的距离”，取最近的 k 个邻居投票。</p>
+    <p><b>输入/输出：</b><code>X_tr:(1400,64)</code>、<code>X_te:(397,64)</code> → <code>pred:(397,)</code>；中间距离矩阵 <code>d2:(397,1400)</code>。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>d2 = ((X_te[:,None,:] - X_tr[None,:,:])**2).sum(-1)</code> 用广播一次算出所有点对的平方距离。</li>
+      <li><b>关键行 2：</b><code>np.argsort(d2, axis=1)[:, :k]</code> 对每行排序后取前 k 个邻居的下标。</li>
+      <li><b>关键行 3：</b><code>np.add.at(votes, (rows, neigh_labels), 1)</code> 按类别累加票数，再 <code>argmax(axis=1)</code> 取多数。</li>
+      <li><b>其余行：</b>归一化与划分数据；最后额外验证“1-NN 训练误差为 0”。</li>
+    </ul>
+    <p><b>预期输出：</b>k=1/3/5/15 的测试 accuracy 约 0.990/0.987/0.977/0.975；1-NN 训练 accuracy 打印 1.000。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#broadcast">广播 §2.4</a>、<a href="python-basics.html#axis">axis</a>、<a href="python-basics.html#idioms">argsort 等惯用法</a>。</p>
+  </div>
+
+  <h3>1.4.7 决策树与 ID3 算法</h3>
+
+  <p>讲义 p122–p129 讲树模型。先看结构：<strong>内部节点（intermediate node）负责按某个条件切分数据，叶子节点（leaf node）给出类别预测</strong>。预测时从根节点开始，根据样本在每个内部节点上的取值走分支，直到叶子。</p>
+
+  <p>核心问题是：<strong>每个节点该用哪个特征、按什么条件切分？</strong>讲义 p123 的回答是“选择分类能力更强（信息增益更高）的特征”。为了量化“分类能力”，需要信息论的基础知识（p124）：</p>
+
+  <p>$$ H(X) = -\sum_{i=1}^{n}p_i\log p_i \qquad (\text{熵 / 香农熵，度量不确定性}) $$</p>
+
+  <p>$$ H(X,Y) = -\sum_{i=1}^{n}P(X=i)\log P(Y=i) \qquad (\text{交叉熵，度量两个分布差异}) $$</p>
+
+  <p>$$ H(X\mid Y=v) = -\sum_{i=1}^{n}P(X=i\mid Y=v)\log P(X=i\mid Y=v) \qquad (\text{条件熵}) $$</p>
+
+  <p>$$ I(X,Y) = H(X) - H(X\mid Y) = H(Y) - H(Y\mid X) = H(X) + H(Y) - H(X,Y) \qquad (\text{信息增益 / 互信息}) $$</p>
+
+  <p>直观上：<strong>熵</strong>是“杂乱的度量”（全是同一类时熵为 0，五五开时熵最大）；<strong>信息增益</strong>是“知道某个特征后，不确定性减少多少”。把它用在节点切分上：以特征 $A$ 切分后，数据被分成若干子集，子集的熵的加权平均就是条件熵 $H(Y\mid A)$，信息增益为：</p>
+
+  <p>$$ \text{Gain}(A) = H(Y) - \sum_{v}\frac{|S_v|}{|S|}H(Y\mid A=v) $$</p>
+
+  <p>其中 $S$ 是当前节点的样本集，$S_v$ 是特征 $A$ 取值为 $v$ 的子集。</p>
+
+  <p><strong>ID3 算法</strong>（讲义 p126 原文步骤）：</p>
+
+  <ol class="steps">
+    <li><strong>从根节点开始</strong>，把全部数据放在根节点；</li>
+    <li>对每个节点，计算所有<strong>可选特征</strong>的信息增益；</li>
+    <li><strong>选择信息增益最高的特征</strong>作为该节点的切分特征；</li>
+    <li>按该特征的取值<strong>切分数据</strong>，生成子节点；</li>
+    <li>对每个子节点<strong>递归</strong>执行上述步骤，直到：<strong>叶子节点不再有信息增益</strong>，或者<strong>没有特征可选</strong>。</li>
+  </ol>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>ID3 用信息增益选特征，天然偏爱<strong>取值多的特征</strong>（例如“样本编号”这种特征增益极高但毫无泛化价值）。改进算法 C4.5 用<strong>信息增益率（gain ratio）</strong>惩罚取值多的特征，CART 用<strong>基尼指数（Gini index）</strong>，三者都是“不纯度下降最大化”的不同度量。</p>
+  </div>
+
+  <p>讲义 p127 用一个经典例子（Play Tennis 数据集）展示 ID3 建出的树：根节点选 <code>Outlook</code>，Sunny 分支再看 <code>Humidity</code>，Rain 分支再看 <code>Wind</code>，Overcast 分支直接判 Yes。讲义紧接着问“这棵树完美吗？”，答案是<strong>不完美——需要检查过拟合</strong>。</p>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>Play Tennis 数据集共 14 条样本（9 个 Yes、5 个 No）。候选划分 $A=\text{Outlook}$（Sunny / Overcast / Rain 三支）与 $B=\text{Wind}$（Weak / Strong 两支）。求父节点熵、两个划分的条件熵与信息增益，并决定根节点用哪个特征。</p>
+    <ol class="steps">
+      <li><strong>父节点熵：</strong>$H(S)=-\frac{9}{14}\log_2\frac{9}{14}-\frac{5}{14}\log_2\frac{5}{14}\approx0.9403$ bit。</li>
+      <li><strong>按 Outlook 分三支：</strong>Sunny 5 条（2 Yes / 3 No，$H=0.9710$）；Overcast 4 条（全 Yes，$H=0$）；Rain 5 条（3 Yes / 2 No，$H=0.9710$）。</li>
+      <li><strong>Outlook 的条件熵与增益：</strong>$H(S\mid A)=\frac{5}{14}\times0.9710+\frac{4}{14}\times0+\frac{5}{14}\times0.9710\approx0.6935$；$\text{Gain}(A)=0.9403-0.6935\approx0.2468$。</li>
+      <li><strong>按 Wind 分两支：</strong>Weak 8 条（6 Yes / 2 No，$H=0.8113$）；Strong 6 条（3 Yes / 3 No，$H=1.0000$）。$H(S\mid B)=\frac{8}{14}\times0.8113+\frac{6}{14}\times1.0000\approx0.8922$；$\text{Gain}(B)=0.9403-0.8922\approx0.0481$。</li>
+      <li><strong>比较：</strong>$0.2468$（Outlook）大于 $0.0481$（Wind），故根节点选 Outlook（另两个候选 Humidity 为 0.1518、Temperature 为 0.0292，均更小）。</li>
+    </ol>
+    <p class="answer">答案：$H(S)\approx0.9403$ bit；$\text{Gain}(\text{Outlook})\approx0.2468$，$\text{Gain}(\text{Wind})\approx0.0481$；根节点选 <b>Outlook</b>。</p>
+    <p>易错：条件熵必须按子集样本数<strong>加权</strong>；纯节点（全同一类）的熵是 0（不是 1）；信息增益 = 父熵 − 条件熵，符号别反；log 的底数要统一（用 $\log_2$ 时单位是 bit，用 $\ln$ 数值不同但比较大小的结论一致）。</p>
+  </div>
+
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/img/ch01/decision_tree.png" alt="ID3 建出的 Play Tennis 决策树">
+      <figcaption><b>图 1-15</b>：Play Tennis 数据集上 ID3 建出的决策树（根节点信息增益 0.246 最大）。叶子括号内为该叶的样本数（自制示意图）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch01/entropy_gain.png" alt="二元熵曲线与四个特征的信息增益">
+      <figcaption><b>图 1-16</b>：左：二元熵 $H(p)$ 在 $p=0.5$ 时最大；右：Play Tennis 四个特征的信息增益，Outlook 最高（真实计算，自制图）。</figcaption>
+    </figure>
+  </div>
+
+  <p><strong>树的代价函数与剪枝</strong>（讲义 p128–p129）。设有 $|T|$ 个叶子的树 $T$，其代价定义为</p>
+
+  <p>$$ C(T) = \sum_{t=1}^{|T|} N_t H_t(T), \qquad H_t(T) = -\sum_{k}\frac{N_{tk}}{N_t}\log\frac{N_{tk}}{N_t} $$</p>
+
+  <p>其中 $N_t$ 是叶子 $t$ 的样本数，$N_{tk}$ 是其中第 $k$ 类的样本数，$H_t(T)$ 是该叶子的经验熵。$C(T)$ 越小，说明树对训练数据的拟合越好。训练目标是 $\min_T C(T)$，但这样会得到一棵把每个样本都分开的树（严重过拟合），因此加正则项：</p>
+
+  <p>$$ C_\lambda(T) = C(T) + \lambda|T| $$</p>
+
+  <p>其中 $|T|$ 是叶子数（即模型复杂度），$\lambda$ 控制惩罚强度。这等价于<strong>代价复杂度剪枝（cost-complexity pruning）</strong>：自底向上地剪掉“剪掉后 $C_\lambda$ 不增大”的子树。</p>
+
+  <p>“某个节点要不要分裂？”（讲义 p129）的判据就是<strong>比较分裂前后代价函数的差</strong>：若分裂后 $C_\lambda$ 下降，则分裂；否则不分裂（保留为叶子）。实践中还有更简单的<strong>预剪枝</strong>：限制最大深度、要求叶节点最少样本数、要求信息增益超过阈值。连续特征则通过“排序后枚举切分点”来高效寻找最优阈值（CART，见 1.5.4）。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+from math import log2
+
+# ---------- Play Tennis 数据集：14 条样本，4 个离散特征 ----------
+data = [
+    ('Sunny',    'Hot',  'High',   'Weak',   'No'),
+    ('Sunny',    'Hot',  'High',   'Strong', 'No'),
+    ('Overcast', 'Hot',  'High',   'Weak',   'Yes'),
+    ('Rain',     'Mild', 'High',   'Weak',   'Yes'),
+    ('Rain',     'Cool', 'Normal', 'Weak',   'Yes'),
+    ('Rain',     'Cool', 'Normal', 'Strong', 'No'),
+    ('Overcast', 'Cool', 'Normal', 'Strong', 'Yes'),
+    ('Sunny',    'Mild', 'High',   'Weak',   'No'),
+    ('Sunny',    'Cool', 'Normal', 'Weak',   'Yes'),
+    ('Rain',     'Mild', 'Normal', 'Weak',   'Yes'),
+    ('Sunny',    'Mild', 'Normal', 'Strong', 'Yes'),
+    ('Overcast', 'Mild', 'High',   'Strong', 'Yes'),
+    ('Overcast', 'Hot',  'Normal', 'Weak',   'Yes'),
+    ('Rain',     'Mild', 'High',   'Strong', 'No'),
+]
+features = ['Outlook', 'Temperature', 'Humidity', 'Wind']
+
+def entropy(labels):
+    """经验熵 H(Y) = -sum p_k log2 p_k"""
+    n = len(labels)
+    if n == 0:
+        return 0.0
+    values, counts = np.unique(labels, return_counts=True)
+    p = counts / n
+    return float(-(p * np.log2(p)).sum())
+
+def info_gain(rows, f_idx):
+    """Gain(A) = H(Y) - sum_v (|S_v|/|S|) H(Y | A=v)"""
+    base = entropy([r[-1] for r in rows])
+    conditional = 0.0
+    for v in set(r[f_idx] for r in rows):
+        sub = [r for r in rows if r[f_idx] == v]
+        conditional += len(sub) / len(rows) * entropy([r[-1] for r in sub])
+    return base - conditional
+
+def majority(labels):
+    values, counts = np.unique(labels, return_counts=True)
+    return values[counts.argmax()]
+
+def id3(rows, feats, min_gain=1e-9):
+    """递归建树；返回嵌套 dict。min_gain 可当作预剪枝阈值。"""
+    labels = [r[-1] for r in rows]
+    if len(set(labels)) == 1:                       # 纯节点 -> 叶子
+        return {'leaf': labels[0], 'n': len(rows)}
+    if not feats:                                   # 无特征可用 -> 多数类
+        return {'leaf': majority(labels), 'n': len(rows)}
+    gains = [(info_gain(rows, features.index(f)), f) for f in feats]
+    best_gain, best_f = max(gains)
+    if best_gain <= min_gain:                       # 无增益 -> 停止分裂
+        return {'leaf': majority(labels), 'n': len(rows)}
+    idx = features.index(best_f)
+    node = {'feature': best_f, 'gain': best_gain, 'children': {}}
+    for v in sorted(set(r[idx] for r in rows)):
+        sub = [r for r in rows if r[idx] == v]
+        node['children'][v] = id3(sub, [f for f in feats if f != best_f], min_gain)
+    return node
+
+def show(node, indent=0):
+    pad = '  ' * indent
+    if 'leaf' in node:
+        print(pad + '=> 预测 %s（%d 条）' % (node['leaf'], node['n']))
+        return
+    print(pad + '[%s] 信息增益=%.4f' % (node['feature'], node['gain']))
+    for v, child in node['children'].items():
+        print(pad + '  |-- %s=%s' % (node['feature'], v))
+        show(child, indent + 2)
+
+print('总熵 H(Y) = %.4f bit' % entropy([r[-1] for r in data]))
+for i, f in enumerate(features):
+    print('  Gain(%-11s) = %.4f' % (f, info_gain(data, i)))
+print('\nID3 建树结果：')
+show(id3(data, features))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应 1.4.7 节</span></p>
+    <p><b>这段在做什么：</b>手写信息熵/信息增益，再递归地在 Play Tennis 数据上建出一棵 ID3 决策树。</p>
+    <p><b>输入/输出：</b>14 条元组（4 个特征 + 标签）→ 嵌套 dict 表示树；同时打印熵、4 个增益和树结构。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>entropy(labels)</code> 实现 $H(Y)=-\sum_k p_k\log_2 p_k$（用 <code>log2</code>，单位 bit）。</li>
+      <li><b>关键行 2：</b><code>info_gain(rows, f_idx)</code> 实现 $\text{Gain}=H(Y)-\sum_v\frac{|S_v|}{|S|}H(Y\mid A=v)$。</li>
+      <li><b>关键行 3：</b><code>best_gain, best_f = max(gains)</code> 选增益最大的特征；<code>node['children'][v] = id3(sub, ...)</code> 对每个取值递归建子树。</li>
+      <li><b>递归出口：</b>节点只剩一类、没有特征可用、或最大增益≈0 时返回叶子（看 <code>if len(set(labels)) == 1</code> 起的三行）。</li>
+    </ul>
+    <p><b>预期输出：</b>总熵 0.9403 bit；Gain：Outlook 0.2467、Temperature 0.0292、Humidity 0.1518、Wind 0.0481；树根是 <code>[Outlook]</code>。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#py-func">递归函数</a>、<a href="python-basics.html#py-list">字典 dict 与切片</a>、<a href="python-basics.html#idioms">max/集合惯用法</a>。</p>
+  </div>
+
+  <h3>1.4.8 四种分类器的横向对比</h3>
+
+  <p>讲义 p130 的总结表非常适合考前背诵，面试也常问“什么时候用哪个模型”：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>模型</th><th>核心思想</th><th>优点</th><th>缺点</th></tr></thead>
+      <tbody>
+        <tr><td>Logistic 回归</td><td>线性打分 + sigmoid/softmax 概率</td><td>简单、可解释、输出概率；线性可分时效果好</td><td>只能产生<strong>线性决策边界</strong>（除非手工加特征）</td></tr>
+        <tr><td>朴素贝叶斯</td><td>贝叶斯公式 + 条件独立假设</td><td>快、适合高维、小样本稳定</td><td>特征相关时性能下降；“独立”假设常不成立</td></tr>
+        <tr><td>kNN</td><td>惰性学习：看邻居投票</td><td>非参数、无训练阶段、能拟合复杂边界</td><td>内存与预测开销大；对 $k$ 与距离度量敏感；高维失效</td></tr>
+        <tr><td>决策树</td><td>按信息增益递归切分</td><td>可解释、能处理非线性与特征交互、无需归一化</td><td>容易<strong>过拟合</strong>（需要剪枝/集成）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义 p130 给的三条排序结论（很可能原样考）：</p>
+
+  <ul>
+    <li><strong>可解释性：</strong>Logistic 回归 &gt; 朴素贝叶斯 &gt; 决策树 &gt; kNN；</li>
+    <li><strong>非线性数据：</strong>决策树 / kNN &gt; Logistic 回归；</li>
+    <li><strong>速度（大数据集）：</strong>朴素贝叶斯 &gt; Logistic 回归 &gt; 决策树 &gt; kNN。</li>
+  </ul>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必考推导：</strong>二元交叉熵对 $\theta$ 的梯度 $(\sigma(\theta^{\top}x)-y)x$；softmax 的梯度 $(p_j-y_j)x$。要能写出 sigmoid 导数 $\sigma(1-\sigma)$ 并说明用它的原因。</li>
+      <li><strong>必考计算：</strong>给定混淆矩阵算 accuracy / precision / recall / F1；给定小数据集算信息增益并画出根节点切分。</li>
+      <li><strong>必考辨析：</strong>判别模型 vs 生成模型；precision vs recall 的适用场景；F1 vs AUC（是否依赖阈值）；ID3 停止条件。</li>
+      <li><strong>朴素贝叶斯：</strong>为什么要有条件独立假设（参数量从 $k^n$ 降到 $nk$）；为什么必须做拉普拉斯平滑（避免 $-\infty$）；它是生成模型。</li>
+      <li><strong>kNN：</strong>为什么 1-NN 训练误差为 0；$k$ 太大/太小分别导致什么；为什么需要对特征做归一化。决策树：代价函数 $C(T)$ 与 $C(T)+\lambda|T|$ 的含义，预剪枝 vs 后剪枝。</li>
+      <li><strong>易错：</strong>“logistic 回归是线性分类器”（sigmoid 不改变边界的线性）；“softmax 参数有 $m-1$ 个自由度”；“决策树不需要特征归一化，但 kNN / 线性模型需要”。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 1.5 回归 ============ -->
+  <h2>1.5 机器学习基础（三）：回归</h2>
+
+  <p class="section-lead">回归与分类的唯一区别是<strong>输出是连续值</strong>。讲义按“线性回归 → kNN 回归 → CART 回归树”展开，其中线性回归的<strong>正规方程</strong>与<strong>几何投影视角</strong>是必考推导，CART 的贪心切分则是决策树回归版本的核心。</p>
+
+  <h3>1.5.1 线性回归：模型与最小二乘</h3>
+
+  <p>线性回归假设输出是输入的<strong>线性函数</strong>。一维情形（一个特征）最直观（讲义 p132–p137）：</p>
+
+  <p>$$ f(x) = \theta_0 + \theta_1 x $$</p>
+
+  <p>其中 $\theta_0$ 是截距（bias），$\theta_1$ 是斜率。多维情形把 $x$ 扩展为特征向量：$f(x)=\theta^{\top}x$（若把偏置吸收进 $x$，需在 $x$ 末尾补 1）。</p>
+
+  <p>参数用<strong>平方损失</strong>估计（最小二乘，least squares）：</p>
+
+  <p>$$ \mathcal{L}(\theta) = \frac{1}{2N}\sum_{i=1}^{N}\big(y_i - f_\theta(x_i)\big)^2 $$</p>
+
+  <p>前面的 $\frac12$ 只是为了求导时消掉平方的 2，不改变最优解。对一维情形分别对两个参数求偏导：</p>
+
+  <p>$$ \frac{\partial \mathcal{L}}{\partial \theta_0} = -\frac{1}{N}\sum_i\big(y_i-\theta_0-\theta_1x_i\big), \qquad \frac{\partial \mathcal{L}}{\partial \theta_1} = -\frac{1}{N}\sum_i x_i\big(y_i-\theta_0-\theta_1x_i\big) $$</p>
+
+  <p>于是梯度下降更新为（讲义 p137：通过梯度下降更新参数）：</p>
+
+  <p>$$ \theta_0 \leftarrow \theta_0 + \eta\cdot\frac{1}{N}\sum_i\big(y_i-f_\theta(x_i)\big), \qquad \theta_1 \leftarrow \theta_1 + \eta\cdot\frac{1}{N}\sum_i x_i\big(y_i-f_\theta(x_i)\big) $$</p>
+
+  <p>写成矩阵形式（$X\in\mathbb{R}^{N\times(d+1)}$ 为设计矩阵，每行一个样本、含偏置列；$\theta\in\mathbb{R}^{d+1}$；$y\in\mathbb{R}^N$）：</p>
+
+  <p>$$ J(\theta) = \frac12 (y-X\theta)^{\top}(y-X\theta), \qquad \nabla_\theta J(\theta) = -X^{\top}(y-X\theta) $$</p>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>最小二乘在几何上就是“在数据点之间找一条直线，使所有竖直距离的平方和最小”。平方的设计有两个含义：①正负误差不会互相抵消；②大误差被更重地惩罚，因此拟合会被少数离群点“拉偏”——这是线性回归<strong>对异常值敏感</strong>的根源（讲义 p148 的缺点也提到这一点）。</p>
+  </div>
+
+  <h3>1.5.2 正规方程与几何投影视角</h3>
+
+  <p>线性回归的漂亮之处在于：平方损失是凸二次函数，令梯度为零可以直接解出闭式解。讲义 p138–p140 给出完整推导：</p>
+
+  <p>$$ \nabla_\theta J(\theta) = \mathbf{0} \;\Rightarrow\; -X^{\top}(y-X\theta)=0 \;\Rightarrow\; X^{\top}y = X^{\top}X\theta \;\Rightarrow\; \hat\theta = (X^{\top}X)^{-1}X^{\top}y $$</p>
+
+  <p>这就是<strong>正规方程（normal equation）</strong>。其中 $X^{\top}y=X^{\top}X\theta$ 被称为正规方程，它的几何含义是：<strong>残差 $e=y-X\hat\theta$ 与 $X$ 的每一列都正交</strong>，即 $X^{\top}e=0$。</p>
+
+  <p>由此得到线性回归的<strong>几何视角</strong>：$X\theta$ 的所有可能取值构成 $\mathbb{R}^N$ 中的一个子空间——<strong>列空间 $\mathrm{Col}(X)$</strong>（由 $X$ 的各列张成，维数最多为 $d+1$）。最小二乘的解 $\hat y=X\hat\theta$ 就是<strong>把标签向量 $y$ 正交投影到列空间</strong>上的那个点：它是列空间里离 $y$ 最近的点，而“最近”用欧氏距离衡量恰好等价于“残差平方和最小”。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/linear_projection.png" alt="线性回归的数据空间与几何投影">
+    <figcaption><b>图 1-17</b>：左：数据空间中的拟合直线与竖直残差；右：几何视角——$\hat y$ 是 $y$ 在列空间 $\mathrm{Col}(X)$ 上的正交投影，残差 $e\perp\mathrm{Col}(X)$（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <p>正规方程的<strong>局限</strong>（讲义 p140）同样重要：$X^{\top}X$ <strong>可能是奇异的（singular）</strong>，此时 $(X^{\top}X)^{-1}$ 不存在，无法直接求解。奇异发生在两种常见情形：</p>
+
+  <ul>
+    <li><strong>特征共线</strong>（存在精确线性关系，如“身高 cm”与“身高 m”同时作为特征）；</li>
+    <li><strong>样本数少于特征数</strong>（$N<d$，方程欠定，有无数个解）。</li>
+  </ul>
+
+  <p>讲义的解决方案是<strong>正则化</strong>：加 L2 正则后得到<strong>岭回归（ridge regression）</strong>的闭式解</p>
+
+  <p>$$ \hat\theta_{\text{ridge}} = (X^{\top}X + \lambda I)^{-1}X^{\top}y $$</p>
+
+  <p>由于 $X^{\top}X$ 半正定，加 $\lambda I$（$\lambda>0$）后必定正定、可逆，问题被“驯服”。这也再次说明：<strong>正则化不只是防过拟合的技巧，还能改善数值稳定性</strong>。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p><strong>正规方程推导三行（考试可直接默写）：</strong></p>
+    <p>$$ \nabla_\theta \tfrac12\|y-X\theta\|^2 = -X^{\top}(y-X\theta) = 0 \;\Rightarrow\; X^{\top}X\theta = X^{\top}y \;\Rightarrow\; \hat\theta=(X^{\top}X)^{-1}X^{\top}y $$</p>
+    <p>计算复杂度：构造 $X^{\top}X$ 需 $O(Nd^2)$，求逆需 $O(d^3)$。当 $d$ 很大（如 $10^6$ 维）时，闭式解不可行，只能用 SGD。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>三个样本 $(x_1,y_1)=(1,2)$、$(x_2,y_2)=(2,3)$、$(x_3,y_3)=(3,5)$，模型 $f(x)=\theta_0+\theta_1x$。用正规方程求 $\theta$，并验证残差与列空间正交。</p>
+    <ol class="steps">
+      <li><strong>写设计矩阵：</strong>$X=\begin{pmatrix}1&1\\1&2\\1&3\end{pmatrix}$（第一列全 1 吸收偏置），$y=(2,\ 3,\ 5)^{\top}$。</li>
+      <li><strong>算 $X^{\top}X$ 与 $X^{\top}y$：</strong>$X^{\top}X=\begin{pmatrix}N&\sum x_i\\\sum x_i&\sum x_i^2\end{pmatrix}=\begin{pmatrix}3&6\\6&14\end{pmatrix}$，$X^{\top}y=\begin{pmatrix}\sum y_i\\\sum x_iy_i\end{pmatrix}=\begin{pmatrix}10\\23\end{pmatrix}$。</li>
+      <li><strong>求行列式与逆：</strong>$|X^{\top}X|=3\times14-6\times6=6$，$(X^{\top}X)^{-1}=\dfrac{1}{6}\begin{pmatrix}14&-6\\-6&3\end{pmatrix}$。</li>
+      <li><strong>代入正规方程：</strong>$\hat\theta=\dfrac{1}{6}\begin{pmatrix}14&-6\\-6&3\end{pmatrix}\begin{pmatrix}10\\23\end{pmatrix}=\left(\dfrac{140-138}{6},\ \dfrac{-60+69}{6}\right)=(0.3333,\ 1.5000)$。</li>
+      <li><strong>验证残差正交：</strong>$\hat y=(1.8333,\ 3.3333,\ 4.8333)$，$r=y-\hat y=(0.1667,\ -0.3333,\ 0.1667)$；$\sum_i r_i=0$ 且 $\sum_i x_ir_i=0.1667-0.6667+0.5=0$，即 $X^{\top}r=0$。</li>
+    </ol>
+    <p class="answer">答案：$\hat\theta_0=\frac13\approx0.3333$，$\hat\theta_1=1.5000$，即 $f(x)=0.3333+1.5x$；残差 $r\approx(0.1667,\ -0.3333,\ 0.1667)$ 与列空间正交（$X^{\top}r=0$）。</p>
+    <p>易错：$\theta$ 的分量顺序必须是“偏置在前”（对应 $X$ 第一列全 1）；$X^{\top}X$ 左上角元素是样本数 $N$，不是 $\sum x_i$；残差定义为 $y-\hat y$，不要写成 $\hat y-y$（否则正交性符号相反）。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ---------- 造一维线性数据：y = 1.6x + 3 + 噪声 ----------
+rng = np.random.default_rng(3)
+n = 60
+x = rng.uniform(0, 10, n)                      # (n,)
+y = 1.6 * x + 3.0 + rng.normal(0, 2.0, n)      # (n,)
+
+X = np.c_[np.ones(n), x]                       # 设计矩阵 (n, 2)：第一列是偏置
+print('设计矩阵形状:', X.shape)
+
+# ---------- 方法 1：正规方程 theta = (X^T X)^{-1} X^T y ----------
+theta_ne = np.linalg.solve(X.T @ X, X.T @ y)   # 直接解线性方程组，比显式求逆更稳
+print('正规方程      theta =', np.round(theta_ne, 4))
+
+# 验证“残差与列空间正交”：X^T r 应为 0
+r = y - X @ theta_ne
+print('X^T r =', np.round(X.T @ r, 8), '（应约为 0）')
+
+# ---------- 方法 2：梯度下降（与正规方程互相验证） ----------
+theta = np.zeros(2)
+lr, steps = 0.01, 3000
+for _ in range(steps):
+    grad = -X.T @ (y - X @ theta) / n          # J = 1/(2n)||y-X theta||^2 的梯度
+    theta -= lr * grad
+print('梯度下降      theta =', np.round(theta, 4))
+
+# ---------- 方法 3：岭回归（特征共线 / N < d 时仍可解） ----------
+lam = 1.0
+theta_ridge = np.linalg.solve(X.T @ X + lam * np.eye(2), X.T @ y)
+print('岭回归 λ=1    theta =', np.round(theta_ridge, 4))
+
+# 三种方法的训练 MSE
+for name, th in [('正规方程', theta_ne), ('梯度下降', theta), ('岭回归', theta_ridge)]:
+    mse = np.mean((y - X @ th) ** 2)
+    print('%-8s 训练 MSE = %.4f' % (name, mse))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应 1.5.2 节</span></p>
+    <p><b>这段在做什么：</b>用三种方法解同一个一维线性回归：正规方程（闭式解）、梯度下降、岭回归。</p>
+    <p><b>输入/输出：</b><code>x:(60,)</code>、<code>y:(60,)</code> → <code>theta:(2,)</code>（偏置+斜率），以及三种方法的训练 MSE。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>X = np.c_[np.ones(n), x]</code> 造设计矩阵 $(60,2)$，第一列全 1 对应 $\theta_0$。</li>
+      <li><b>关键行 2：</b><code>np.linalg.solve(X.T@X, X.T@y)</code> 解正规方程 $\hat\theta=(X^{\top}X)^{-1}X^{\top}y$（比求逆更稳）。</li>
+      <li><b>关键行 3：</b><code>grad = -X.T @ (y - X@theta) / n; theta -= lr*grad</code> 是梯度下降 $\theta\leftarrow\theta-\eta\nabla J$。</li>
+      <li><b>关键行 4：</b><code>+ lam*np.eye(2)</code> 是岭回归；<code>X.T @ r</code> 用来验证残差与列空间正交（应≈0）。</li>
+    </ul>
+    <p><b>预期输出：</b>正规方程 theta≈<code>[1.8994, 1.8107]</code>；梯度下降结果几乎相同；<code>X^T r=[0,0]</code>；三种 MSE 都在 4.41 左右。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#numpy">NumPy 数组</a>、<a href="python-basics.html#add-mul">@ 矩阵乘法</a>、<a href="python-basics.html#idioms">np.c_/eye 惯用法</a>。</p>
+  </div>
+
+  <h3>1.5.3 k 近邻（kNN）回归</h3>
+
+  <p>讲义 p141–p142：kNN 用于回归时，流程与分类几乎一样，唯一区别在最后一步——<strong>不是投票，而是对 $k$ 个邻居的输出取平均</strong>。给定数据集 $D=\{(x_i,y_i)\}_{i=1}^{N}$，对新样本 $x$：</p>
+
+  <ol class="steps">
+    <li>找出 $D$ 中与 $x$ 最相似的 $k$ 个观测（与分类相同的距离度量）；</li>
+    <li>把这 $k$ 个观测的输出取平均作为预测：</li>
+  </ol>
+
+  <p>$$ \hat y = \frac{1}{k}\sum_{i\in \mathcal{N}_k(x)} y_i $$</p>
+
+  <p>其中 $\mathcal{N}_k(x)$ 是 $x$ 的 $k$ 个最近邻的集合。若用距离加权，可写成 $\hat y = \sum_i w_i y_i$，$w_i\propto 1/d(x,x_i)$（补充，讲义未展开）。</p>
+
+  <p>一维时 kNN 回归的表现非常直观：$k=1$ 时预测曲线穿过每一个训练点（锯齿状、过拟合）；$k$ 增大后曲线变平滑，但会抹掉真实的局部结构（欠拟合）。<strong>kNN 回归的 $k$ 与 kNN 分类的 $k$ 一样，必须用验证集选择。</strong></p>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>kNN 回归对<strong>特征尺度</strong>与<strong>维度</strong>极其敏感：高维空间中“最近邻”与“最远邻”的距离趋于相同（距离集中现象），此时取平均几乎没有意义——这是 PCA 降维常被放在 kNN 之前的原因（讲义 p174 的 bonus：先用 PCA 降维再聚类/回归）。</p>
+  </div>
+
+  <h3>1.5.4 CART 回归树</h3>
+
+  <p>讲义 p143–p147 介绍 <strong>CART（Classification and Regression Tree）</strong>，这里聚焦回归部分。CART 的两个结构特点必须记住：</p>
+
+  <ul>
+    <li><strong>二叉切分（binary splitting）</strong>：每个节点只问一个“是/否”问题，把数据分成两份；</li>
+    <li><strong>同一个特征可以被反复使用</strong>（取不同阈值），这与 ID3 “用过的特征不再用”不同。</li>
+  </ul>
+
+  <p>假设回归树把输入空间划分成 $M$ 个区域 $R_1,\dots,R_M$，每个区域的预测值为常数 $c_m$，则模型为（讲义 p144）：</p>
+
+  <p>$$ f(x) = \sum_{m=1}^{M}c_m\,\mathbb{1}(x\in R_m), \qquad \mathcal{L} = \frac12\sum_i\big(y_i - f(x_i)\big)^2 $$</p>
+
+  <p>在区域 $R_m$ 已固定的前提下，最小化平方损失的最优 $c_m$ 就是该区域样本的<strong>均值</strong>：</p>
+
+  <p>$$ \hat c_m = \mathrm{avg}\big(y_i \mid x_i\in R_m\big) $$</p>
+
+  <p>因此建树的核心变成：<strong>如何切分区域</strong>。CART 采用贪心策略——遍历每个特征 $j$ 与每个切分点 $s$，选择使两边平方误差之和最小的 $(j,s)$：</p>
+
+  <p>$$ \min_{j,s}\Big[\min_{c_1}\sum_{x_i\in R_1(j,s)}(y_i-c_1)^2 + \min_{c_2}\sum_{x_i\in R_2(j,s)}(y_i-c_2)^2\Big] $$</p>
+
+  <p>其中 $R_1(j,s)=\{x\mid x^{(j)}\le s\}$，$R_2(j,s)=\{x\mid x^{(j)}> s\}$，两个内部 min 的解就是各自区域的均值。</p>
+
+  <p><strong>如何高效找最优切分？</strong>（讲义 p146–p147）对特征 $j$：把数据<strong>按特征值升序排序</strong>，然后只需考察相邻两个不同取值之间的中点作为候选阈值 $s$。排序一次 $O(N\log N)$，扫描一遍 $O(N)$，无需枚举无穷多个 $s$。</p>
+
+  <p>与 ID3 的过拟合问题一样，回归树也会把训练误差降到 0（每个叶子一个样本），因此需要<strong>剪枝</strong>：预剪枝（最大深度、叶节点最小样本数、最小误差下降）或后剪枝（代价复杂度：最小化 $C(T)+\lambda|T|$，与 1.4.7 的树代价函数同理，只是把熵换成平方误差）。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ---------- 造一个非线性回归数据：y = sin(x) + 0.15x + 噪声 ----------
+rng = np.random.default_rng(0)
+x = np.sort(rng.uniform(0, 10, 80))
+y = np.sin(x) + 0.15 * x + 0.3 * rng.standard_normal(80)
+
+class CARTRegressor:
+    """极简 CART 回归树：贪心选择 (特征, 阈值)，使左右子集平方误差和最小。"""
+    def __init__(self, max_depth=4, min_samples_leaf=5):
+        self.max_depth = max_depth
+        self.min_samples_leaf = min_samples_leaf
+
+    def fit(self, X, y):
+        self.tree_ = self._build(np.asarray(X, float), np.asarray(y, float), 0)
+        return self
+
+    def _build(self, X, y, depth):
+        n = len(y)
+        # 停止条件：达到深度上限 / 样本太少 / 目标几乎不变
+        if depth >= self.max_depth or n < 2 * self.min_samples_leaf or np.var(y) < 1e-10:
+            return {'leaf': True, 'value': float(y.mean()), 'n': n}
+        j, s, gain = self._best_split(X, y)
+        if j is None:
+            return {'leaf': True, 'value': float(y.mean()), 'n': n}
+        mask = X[:, j] <= s
+        return {'leaf': False, 'feature': j, 'thresh': s, 'gain': gain,
+                'left':  self._build(X[mask],  y[mask],  depth + 1),
+                'right': self._build(X[~mask], y[~mask], depth + 1)}
+
+    def _best_split(self, X, y):
+        """返回 (最优特征, 最优阈值, 平方误差下降量)"""
+        parent = np.sum((y - y.mean()) ** 2)
+        best = (None, None, 0.0)
+        for j in range(X.shape[1]):
+            order = np.argsort(X[:, j])          # 按特征 j 排序
+            xs, ys = X[order, j], y[order]
+            for i in range(1, len(xs)):          # 只需扫描相邻不同值之间的中点
+                if xs[i] == xs[i - 1]:
+                    continue
+                s = 0.5 * (xs[i] + xs[i - 1])
+                left, right = ys[:i], ys[i:]
+                sse = np.sum((left - left.mean()) ** 2) + \
+                      np.sum((right - right.mean()) ** 2)
+                if parent - sse > best[2]:       # 误差下降最多者胜出
+                    best = (j, s, parent - sse)
+        return best
+
+    def predict(self, X):
+        X = np.asarray(X, float)
+        return np.array([self._predict_one(row, self.tree_) for row in X])
+
+    def _predict_one(self, row, node):
+        while not node['leaf']:
+            node = node['left'] if row[node['feature']] <= node['thresh'] else node['right']
+        return node['value']
+
+X = x[:, None]                                   # 单特征，形状 (80, 1)
+for depth in (1, 3, 5):
+    tree = CARTRegressor(max_depth=depth, min_samples_leaf=5).fit(X, y)
+    pred = tree.predict(X)
+    print('max_depth=%d  训练 MSE = %.4f' % (depth, np.mean((y - pred) ** 2)))
+
+# 与线性回归对比
+Xlin = np.c_[np.ones(len(x)), x]
+theta = np.linalg.solve(Xlin.T @ Xlin, Xlin.T @ y)
+print('线性回归      训练 MSE = %.4f' % np.mean((y - Xlin @ theta) ** 2))
+
+# 打印第三棵树的根节点
+t3 = CARTRegressor(max_depth=3).fit(X, y)
+print('根节点:', {k: v for k, v in t3.tree_.items() if k in ('feature', 'thresh', 'gain')})
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应 1.5.4 节</span></p>
+    <p><b>这段在做什么：</b>手写 CART 回归树：反复找“最佳特征+阈值”把数据二分，叶子用均值预测。</p>
+    <p><b>输入/输出：</b><code>X:(80,1)</code>、<code>y:(80,)</code> → 嵌套 dict 树；<code>predict</code> 返回 <code>(80,)</code> 的预测值。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>order = np.argsort(X[:,j])</code> 先按特征排序，再 <code>s = 0.5*(xs[i]+xs[i-1])</code> 枚举相邻中点作为候选阈值。</li>
+      <li><b>关键行 2：</b><code>if parent - sse &gt; best[2]</code> 用“父 SSE − 子 SSE”挑下降最多的切分（对应 $\min_{j,s}[\text{SSE}_1+\text{SSE}_2]$）。</li>
+      <li><b>关键行 3：</b><code>return {'leaf': True, 'value': float(y.mean())}</code> 叶子预测=区域均值 $\hat c_m$；<code>_build</code> 递归生成左右子树。</li>
+      <li><b>其余行：</b><code>max_depth/min_samples_leaf</code> 是预剪枝；预测时 <code>while not node['leaf']</code> 从根走到叶。</li>
+    </ul>
+    <p><b>预期输出：</b>depth=1/3/5 的训练 MSE≈0.2920/0.0788/0.0443；线性回归 MSE≈0.4882 更大；根节点打印 <code>{'feature':0, 'thresh':≈6.61, ...}</code>。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#py-class">类 class</a>、<a href="python-basics.html#py-func">递归</a>、<a href="python-basics.html#idioms">argsort/循环</a>。</p>
+  </div>
+
+  <h3>1.5.5 三种回归方法的对比</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>方法</th><th>假设 / 机制</th><th>优点</th><th>缺点</th></tr></thead>
+      <tbody>
+        <tr><td>线性回归</td><td>输出是输入的线性函数；最小二乘 / 正规方程</td><td>简单、可解释、可闭式求解、外推能力强</td><td>假设线性、同方差、误差独立；<strong>对异常值敏感</strong>；特征共线时 $X^{\top}X$ 奇异</td></tr>
+        <tr><td>kNN 回归</td><td>非参数，$k$ 个邻居输出取平均</td><td>无需假设数据分布，能拟合任意形状</td><td>大样本下计算/内存开销大；高维表现差；对 $k$ 与尺度敏感</td></tr>
+        <tr><td>CART 回归树</td><td>递归二分空间，叶子取区域均值</td><td>能处理非线性与特征交互；预处理要求低；可解释</td><td>容易过拟合；预测函数不连续（阶梯状）；外推能力差</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义 p148 的三条排序：<strong>可扩展性（大数据）：</strong>线性回归 &gt; CART &gt; kNN；<strong>抗异常值：</strong>CART &gt; kNN &gt; 线性回归；<strong>处理非线性：</strong>CART &gt; kNN &gt; 线性回归。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必考推导：</strong>从 $J(\theta)=\frac12\|y-X\theta\|^2$ 推出正规方程 $\hat\theta=(X^{\top}X)^{-1}X^{\top}y$；并解释残差与列空间正交的几何意义。</li>
+      <li><strong>必考简答：</strong>$X^{\top}X$ 什么时候奇异（特征共线、$N&lt;d$）？怎么解决（L2 正则 / 岭回归 $(X^{\top}X+\lambda I)^{-1}X^{\top}y$）？</li>
+      <li><strong>kNN 回归与分类的唯一区别：</strong>平均 vs 投票；两者都受 $k$、距离度量、特征尺度影响。</li>
+      <li><strong>CART 三个要点：</strong>二叉切分；同一特征可重复使用；叶子预测 = 区域均值；最优切分通过“排序 + 扫描相邻中点”高效求得。</li>
+      <li><strong>易错：</strong>“线性回归可以用正规方程求闭式解，所以不需要梯度下降”——大数据/高维时闭式解不可行；岭回归的解不是无偏的，但方差更小。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 1.6 无监督学习 ============ -->
+  <h2>1.6 机器学习基础（四）：无监督学习</h2>
+
+  <p class="section-lead">前面所有问题都假设有标签 $y$，但现实中有标签数据往往昂贵、稀缺；无监督学习试图只从 $x$ 中发现结构。讲义聚焦两个最基础的算法：<strong>k-means 聚类</strong>（发现“群”）与 <strong>PCA 降维</strong>（发现“低维结构”），并用“维度灾难”解释为什么两者常常配合使用。</p>
+
+  <h3>1.6.1 为什么需要无监督学习</h3>
+
+  <p>讲义 p150–p155 的论证分两步。第一步，承认监督学习的巨大成功：文档分类、蛋白质预测、人脸识别、语音识别、自动驾驶……但第二步马上转折：<strong>在很多真实应用中，标注数据稀缺或极其昂贵</strong>——机器人操作（Robotic manipulation）需要人工遥操作示范，医疗手术（Medical surgery）需要专家逐帧标注，语音转写需要人工听写。与此相对，<strong>无标签数据便宜且海量</strong>。于是自然的问题就是：<strong>能不能用无标签数据帮上忙？</strong></p>
+
+  <p>讲义给出四类“从无标签数据中可预测的东西”，这也是无监督学习的主要任务类别：</p>
+
+  <div class="kv-grid">
+    <div class="kv-card">
+      <h4>① 群 / 聚类（Clusters）</h4>
+      <p>数据中是否存在自然分组？代表算法：k-means、层次聚类、DBSCAN、GMM。</p>
+    </div>
+    <div class="kv-card">
+      <h4>② 低维结构（Low-dimensional structure）</h4>
+      <p>高维数据是否被约束在一个低维子空间/流形上？代表算法：PCA、自编码器、流形学习。</p>
+    </div>
+    <div class="kv-card">
+      <h4>③ 密度估计（Density estimation）</h4>
+      <p>$p(x)$ 长什么样？哪些区域是“正常”的？代表：核密度估计、归一化流、扩散模型。</p>
+    </div>
+    <div class="kv-card">
+      <h4>④ 流形（Manifold）</h4>
+      <p>数据是否落在弯曲的低维曲面上？代表：t-SNE、UMAP、Isomap。</p>
+    </div>
+  </div>
+
+  <p>考试若问“无监督学习有什么用”，最稳的回答是：<strong>当标签稀缺时，用无标签数据发现结构，可用于聚类、降维、密度建模，也可作为监督学习的预训练/特征提取</strong>（第 4 章的自监督预训练正是这条思路的现代版本）。</p>
+
+  <h3>1.6.2 k-means 聚类：目标函数与算法</h3>
+
+  <p>讲义 p156 先定义“簇（cluster）”应有的属性：<strong>簇内相似度高（high similarity within clusters），簇间相似度低（low similarity between clusters）</strong>。聚类在科学、工程、信息科学中应用广泛：把执行相同功能的基因分组、把观点相似的人分组、把主题相似的文档归类、从图片中找出相似物体。</p>
+
+  <p>k-means 的输入输出（p157）：<strong>输入</strong>是训练点集合 $\{x_1,\dots,x_N\}$，<strong>输出</strong>是每个点被分配到哪个簇（以及 $K$ 个簇中心）。</p>
+
+  <p>它的目标函数（p158）是“最小化所有点到所属簇中心的平方距离之和”：</p>
+
+  <p>$$ \min_{\{\mu_k\},\,\{C_k\}}\ J = \sum_{k=1}^{K}\sum_{x\in C_k}\|x-\mu_k\|^2 $$</p>
+
+  <p>其中 $C_k$ 是第 $k$ 个簇的样本集合，$\mu_k$ 是该簇的中心（均值），$K$ 是预设的簇数。这个目标函数也叫 <strong>SSE（Sum of Squared Errors）</strong>或簇内平方和。</p>
+
+  <p>直接联合优化 $\mu$ 与 $C$ 很难（组合爆炸），讲义 p158–p159 用<strong>交替最小化（alternating minimization）</strong>：固定一个、优化另一个，反复迭代。由于两个子问题都有闭式解，算法非常简单：</p>
+
+  <ol class="steps">
+    <li><strong>初始化</strong>：随机选 $K$ 个点作为初始簇中心 $\mu_1,\dots,\mu_K$（讲义原话：set K random points as cluster centers）。</li>
+    <li><strong>分配（E 步）</strong>：固定中心，把每个数据点分配给离它<strong>最近</strong>的中心；即 $C_k=\{x:\ k=\arg\min_j\|x-\mu_j\|^2\}$。</li>
+    <li><strong>更新（M 步）</strong>：固定分配，把每个簇的中心改为该簇所有点的<strong>平均位置</strong>；即 $\mu_k=\frac{1}{|C_k|}\sum_{x\in C_k}x$。</li>
+    <li><strong>重复 2–3</strong>，直到<strong>没有数据点改变所属簇</strong>（或达到最大迭代次数）。</li>
+  </ol>
+
+  <p>为什么这样能收敛？因为每一步都不会让目标函数 $J$ 增大：E 步对每个点选最近中心，$J$ 只减不增；M 步把中心移到均值，对固定的簇划分这是最优解，$J$ 也只减不增。$J$ 有下界 0，因此算法必然收敛——但收敛到的是<strong>局部最优</strong>，不一定是全局最优。</p>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>四个二维点 $P_1=(1,1)$、$P_2=(1.5,2)$、$P_3=(4,3)$、$P_4=(5,4)$，$K=2$，初始质心 $\mu_1=(1,1)$、$\mu_2=(4,3)$。执行一次完整的 E 步与 M 步，给出分配、更新后的质心与 SSE，并判断是否收敛。</p>
+    <p>各点到两个初始质心的<strong>平方距离</strong>如下表（比较平方距离即可，不必开根号）：</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>点</th><th>$d^2(\cdot,\mu_1)$</th><th>$d^2(\cdot,\mu_2)$</th><th>分配给</th></tr></thead>
+        <tbody>
+          <tr><td>$P_1=(1,1)$</td><td>$(0)^2+(0)^2=0$</td><td>$(3)^2+(2)^2=13$</td><td>$C_1$</td></tr>
+          <tr><td>$P_2=(1.5,2)$</td><td>$(0.5)^2+(1)^2=1.25$</td><td>$(2.5)^2+(1)^2=7.25$</td><td>$C_1$</td></tr>
+          <tr><td>$P_3=(4,3)$</td><td>$(3)^2+(2)^2=13$</td><td>$(0)^2+(0)^2=0$</td><td>$C_2$</td></tr>
+          <tr><td>$P_4=(5,4)$</td><td>$(4)^2+(3)^2=25$</td><td>$(1)^2+(1)^2=2$</td><td>$C_2$</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ol class="steps">
+      <li><strong>E 步（分配）：</strong>由表格，$P_1,P_2\to C_1$，$P_3,P_4\to C_2$。</li>
+      <li><strong>M 步（更新质心）：</strong>$\mu_1=\left(\frac{1+1.5}{2},\ \frac{1+2}{2}\right)=(1.25,\ 1.5)$，$\mu_2=\left(\frac{4+5}{2},\ \frac{3+4}{2}\right)=(4.5,\ 3.5)$。</li>
+      <li><strong>算 SSE（对分配时使用的旧质心）：</strong>$J=0+1.25+0+2=3.25$；若按新质心重算：$0.3125+0.3125+0.5+0.5=1.625$。</li>
+      <li><strong>再分配检验：</strong>$P_2$ 到新 $\mu_1$ 为 $0.3125$、到新 $\mu_2$ 为 $11.25$，最近中心仍是 $C_1$；四个点全部不变，故算法停止（收敛）。</li>
+    </ol>
+    <p class="answer">答案：$C_1=\{P_1,P_2\}$，$C_2=\{P_3,P_4\}$；新质心 $\mu_1=(1.25,\ 1.5)$、$\mu_2=(4.5,\ 3.5)$；SSE 由 3.25 降到 1.625，再分配结果不变，算法收敛。</p>
+    <p>易错：SSE 是“每个点到<strong>其所属质心</strong>”的平方和，不是质心之间的距离；E 步用的是<strong>旧质心</strong>，M 步之后要算新的 SSE 必须用新质心重算（两套数字别混）；空簇时需要在实现中保留原质心或重新初始化。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/kmeans_iter.png" alt="k-means 交替最小化迭代过程">
+    <figcaption><b>图 1-18</b>：k-means 的交替最小化过程：初始两个中心恰好落在同一团中，迭代后收敛到“把两团合并、另一团拆开”的局部最优（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <h3>1.6.3 k-means 的四个坑与改进方向</h3>
+
+  <p>讲义 p160–p162 集中列出 k-means 的缺陷，每一条都是高频考点：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>问题</th><th>原因</th><th>表现 / 应对</th></tr></thead>
+      <tbody>
+        <tr><td><strong>初始化敏感</strong></td><td>目标函数非凸（non-convex），存在多个局部最优</td><td>不同初始化得到不同结果（图 1-18）；应对：k-means++ 初始化、多次随机重启取 SSE 最小</td></tr>
+        <tr><td><strong>NP-hard</strong></td><td>在一般维度下求全局最优是 NP 难问题</td><td>只能保证局部最优；$K$ 固定并假设 $O(NK)$ 迭代是工程上的近似</td></tr>
+        <tr><td><strong>对噪声与离群点敏感</strong></td><td>均值不是稳健统计量，一个极端点就能把中心拉走</td><td>先剔除异常点，或用 k-medoids / 中位数版本（补充）</td></tr>
+        <tr><td><strong>陷入局部最优</strong></td><td>贪心交替最小化</td><td>重启多次；或用 GMM + EM（软分配，补充）</td></tr>
+        <tr><td><strong>无法处理非球形/密度不均的簇</strong></td><td>目标函数隐含“各向同性、大小相近的球形簇”假设</td><td>同心圆、月牙形、长条形数据都会失败（讲义 p162 的图）；需要 DBSCAN、谱聚类等（补充）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch01/p162.jpg" alt="讲义第 162 页：k-means 无法正确聚类的情形">
+    <figcaption><b>图 1-19</b>：原讲义第 162 页：k-means 无法正确处理的情形——非球形簇、大小/密度差异大的簇、以及“环中环”结构（原讲义第 162 页）。</figcaption>
+  </figure>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p><strong>如何选 K？</strong>讲义没有展开，但考试常问：①<strong>肘部法则（elbow method）</strong>：画出 $J$ 随 $K$ 的曲线，选“下降明显变缓”的拐点；②<strong>轮廓系数（silhouette score）</strong>：衡量“簇内紧、簇间松”的程度，取最大；③若下游任务有明确指标（如分类准确率），直接按下游指标选。<strong>k-means++</strong> 则通过“选择与已有中心距离较远的点”作为下一个初始中心，显著降低坏初始化的概率。</p>
+  </div>
+
+  <h3>1.6.4 维度灾难与降维</h3>
+
+  <p>讲义 p163 定义<strong>降维（dimensionality reduction）</strong>：把原始高维数据映射到一个更低维的空间。动机来自 p164–p165 的<strong>维度灾难（curse of dimensionality）</strong>。</p>
+
+  <p>维度灾难最经典的一个例证：考虑一个半径为 $r$ 的超球内接于边长为 $2r$ 的超立方体，看两者的体积比随维度的变化：</p>
+
+  <p>$$ \frac{V_{\text{sphere}}}{V_{\text{cube}}} = \frac{\pi^{d/2}/(2^d\,\Gamma(d/2+1))}{1} \;\xrightarrow[d\to\infty]{}\; 0 $$</p>
+
+  <p>（超球体积 $V_d=\pi^{d/2}r^d/\Gamma(d/2+1)$，超立方体体积 $(2r)^d$。）这个比值在 $d=2$ 时约为 0.785，$d=10$ 时约为 0.0025，$d=20$ 时约为 $1.9\times10^{-6}$——<strong>高维立方体的“角落”体积占绝对主导，球几乎消失了</strong>。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/curse_of_dimensionality.png" alt="维度灾难：超球与超立方体体积比随维度下降">
+    <figcaption><b>图 1-20</b>：内接超球与超立方体的体积比随维度指数衰减（纵轴为对数坐标），直观说明高维空间大部分体积集中在角落（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <p>讲义 p165 列出三条后果，建议原样记住：</p>
+
+  <ol class="steps">
+    <li><strong>数据在高维空间中变得越来越稀疏</strong>（same number of points, much larger space）；</li>
+    <li><strong>密度与点间距离失去意义</strong>——而这恰恰是<strong>聚类与异常检测</strong>最依赖的量，所以 kNN、k-means 在高维下都会退化；</li>
+    <li><strong>计算复杂度随维度指数增长</strong>（枚举网格、精确近邻搜索都是指数级）。</li>
+  </ol>
+
+  <p>因此需要降维：既降低存储与计算成本，又通过“只保留方差大的方向”去掉噪声与冗余，让距离重新变得有意义。PCA 就是最基础的降维方法。</p>
+
+  <h3>1.6.5 主成分分析（PCA）</h3>
+
+  <p>讲义 p166 给出 PCA 的定义：<strong>PCA 是一种无监督技术，用于从高维数据集中提取方差结构；它把数据正交投影（或变换）到一个（可能更低维的）子空间，使投影后数据的方差最大。</strong></p>
+
+  <p>p167 进一步解释几何直觉：如果数据位于或接近一个低维<strong>线性子空间</strong>，那么该子空间的坐标轴就是数据的有效表示；<strong>找出这些轴的过程就叫主成分分析</strong>。注意两个关键词：<strong>线性</strong>（PCA 只找线性子空间）与<strong>方差</strong>（以方差大小衡量“信息量”）。</p>
+
+  <p><strong>投影与方差的推导</strong>（讲义 p168–p170）。设 $v$ 是单位向量（$\|v\|=1$），数据点 $x_i$ 在 $v$ 方向上的<strong>投影长度</strong>是 $v^{\top}x_i$。要“方差最大”，先<strong>中心化</strong>：令 $\tilde x_i = x_i-\bar x$，其中 $\bar x=\frac1n\sum_i x_i$。讲义指出中心化的两个理由：①去掉偏置，确保 PCA 只由方差决定方向；②简化计算。</p>
+
+  <p>投影后的方差（把投影值视为随机变量）为：</p>
+
+  <p>$$ \Sigma = \frac1n\sum_{i=1}^{n}(v^{\top}\tilde x_i)(v^{\top}\tilde x_i)^{\top} = \frac1n\sum_{i=1}^{n}v^{\top}\tilde x_i\tilde x_i^{\top}v = v^{\top}\Big(\frac1n\sum_{i=1}^{n}\tilde x_i\tilde x_i^{\top}\Big)v = v^{\top}Cv $$</p>
+
+  <p>其中 $C=\frac1n\sum_i\tilde x_i\tilde x_i^{\top}$ 是<strong>协方差矩阵</strong>（对称半正定）。于是 PCA 变成带约束的优化问题：</p>
+
+  <p>$$ v = \arg\max_{v\in\mathbb{R}^d,\ \|v\|=1}\ v^{\top}Cv $$</p>
+
+  <p>用拉格朗日乘子法（讲义 p170）：</p>
+
+  <p>$$ f(v,\lambda) = v^{\top}Cv - \lambda(\|v\|-1) = v^{\top}Cv - \lambda(v^{\top}v-1) $$</p>
+
+  <p>对 $v$ 求导并令零：$\dfrac{\partial f}{\partial v}=2Cv-2\lambda v=0$，即</p>
+
+  <p>$$ Cv = \lambda v, \qquad \|v\|=1 $$</p>
+
+  <p>这正是<strong>特征值问题</strong>！结论（讲义 p170 原文）：</p>
+
+  <ul>
+    <li><strong>第一主成分</strong>的方向 = 最大特征值对应的<strong>特征向量</strong>；</li>
+    <li><strong>第二主成分</strong>的方向 = 第二大特征值对应的特征向量；以此类推；</li>
+    <li>特征值 $\lambda_i$ 就是数据在对应主成分方向上的<strong>方差</strong>。</li>
+  </ul>
+
+  <p>由于 $C$ 对称，不同特征值对应的特征向量<strong>相互正交</strong>；也就是说主成分构成一组正交基（旋转后的坐标轴）。讲义 p171–p173 的具体例子就是：算协方差矩阵 → 算特征值与特征向量 → 发现两个特征向量互相垂直、其中一个穿过数据点中间（即“最佳拟合直线”）。</p>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>二维四个点 $(1,2)$、$(2,1)$、$(3,4)$、$(4,3)$，做 PCA：求中心化后的协方差矩阵、特征值与特征向量、第一主成分、解释方差比，以及只保留 1 维时的重构 MSE。</p>
+    <ol class="steps">
+      <li><strong>中心化：</strong>均值 $\bar x=(2.5,\ 2.5)$，中心化后的点为 $(-1.5,-0.5)$、$(-0.5,-1.5)$、$(0.5,1.5)$、$(1.5,0.5)$。</li>
+      <li><strong>协方差矩阵：</strong>$C=\frac{1}{4}\sum_i\tilde x_i\tilde x_i^{\top}=\begin{pmatrix}1.25&0.75\\0.75&1.25\end{pmatrix}$。</li>
+      <li><strong>特征值：</strong>解 $(1.25-\lambda)^2-0.75^2=0$，得 $\lambda_1=2.00$、$\lambda_2=0.50$。</li>
+      <li><strong>特征向量：</strong>$\lambda_1=2$ 对应 $v_1=(1,1)^{\top}/\sqrt2\approx(0.7071,\ 0.7071)$；$\lambda_2=0.5$ 对应 $v_2=(1,-1)^{\top}/\sqrt2$，两者点积为 0（正交）。</li>
+      <li><strong>解释方差比：</strong>$2.00/(2.00+0.50)=0.8000$ 与 $0.50/2.50=0.2000$（即 80% 与 20%）。</li>
+      <li><strong>投影与重构：</strong>投影长度 $v_1^{\top}\tilde x_i\approx(-1.4142,-1.4142,1.4142,1.4142)$；用 $\hat x_i=(v_1^{\top}\tilde x_i)\,v_1+\bar x$ 重构，第 1 个点为 $(-1.4142)(0.7071,0.7071)+(2.5,2.5)=(1.5,1.5)$；每点误差平方和都是 $0.5$，故重构 MSE $=0.5$（恰好等于被丢弃方向的方差 $\lambda_2$）。</li>
+    </ol>
+    <p class="answer">答案：$C=\begin{pmatrix}1.25&0.75\\0.75&1.25\end{pmatrix}$；$\lambda_1=2.00$、$\lambda_2=0.50$；$v_1\approx(0.7071,\ 0.7071)$；解释方差比 80% 与 20%；保留 1 维的重构 MSE $=0.5000$。</p>
+    <p>易错：协方差要除以样本数 $n=4$（与讲义一致，不是 $n-1$）；特征向量必须<strong>单位化</strong>后才能作为投影方向；投影长度是 $v^{\top}\tilde x$，不是 $\|\tilde x\|$；重构误差等于被丢弃方向上的方差，所以保留 1 维时 MSE $=\lambda_2$。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/pca_projection.png" alt="PCA 投影与解释方差占比">
+    <figcaption><b>图 1-21</b>：左：数据点投影到第一主成分方向 $v_1$（方差最大方向），$v_2$ 与之正交；右：两个主成分解释的方差占比（真实计算，自制图）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch01/p170.jpg" alt="讲义第 170 页：PCA 的优化目标与拉格朗日求解">
+    <figcaption><b>图 1-22</b>：原讲义第 170 页：PCA 的优化目标 $\max v^{\top}Cv$、拉格朗日函数与特征方程 $Cv=\lambda v$（原讲义第 170 页）。</figcaption>
+  </figure>
+
+  <h3>1.6.6 PCA 与 SVD 的关系及实践要点</h3>
+
+  <p>实际计算 PCA 时通常不直接对 $C$ 做特征分解，而是对中心化后的数据矩阵 $\tilde X\in\mathbb{R}^{n\times d}$ 做<strong>奇异值分解（Singular Value Decomposition, SVD）</strong>：</p>
+
+  <p>$$ \tilde X = U\Sigma V^{\top} $$</p>
+
+  <p>其中 $U\in\mathbb{R}^{n\times r}$、$V\in\mathbb{R}^{d\times r}$ 的列向量正交，$\Sigma=\mathrm{diag}(\sigma_1,\dots,\sigma_r)$ 是奇异值（降序），$r=\mathrm{rank}(\tilde X)$。两者关系为：</p>
+
+  <p>$$ C = \frac1n\tilde X^{\top}\tilde X = \frac1n V\Sigma^2 V^{\top} \;\Rightarrow\; \text{特征值 } \lambda_i = \frac{\sigma_i^2}{n},\quad \text{主成分方向 } v_i = V_{:,i} $$</p>
+
+  <p>也就是说：<strong>SVD 的右奇异向量就是主成分方向，奇异值的平方除以 $n$ 就是特征值（方差）</strong>。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>实践中的 PCA 流程（可直接写成代码）：</p>
+    <ol>
+      <li>中心化：$\tilde X = X - \mathbf{1}\bar x^{\top}$（<strong>必须做</strong>，否则第一主成分会指向均值方向）；</li>
+      <li>可选标准化：若各特征量纲不同，先除以标准差（否则方差大的特征会主导）；</li>
+      <li>对 $\tilde X$ 做 SVD，取前 $k$ 个右奇异向量组成 $V_k\in\mathbb{R}^{d\times k}$；</li>
+      <li>降维：$Z=\tilde X V_k\in\mathbb{R}^{n\times k}$；重构：$\hat X = ZV_k^{\top}+\bar x$；</li>
+      <li>用累计解释方差比 $\sum_{i\le k}\lambda_i/\sum_i\lambda_i$ 选 $k$（常用 90%–95% 阈值）。</li>
+    </ol>
+  </div>
+
+  <p>PCA 的优缺点（讲义 p174 总结）：<strong>优点</strong>是去噪、去除特征相关性、提升计算效率、可可视化；<strong>缺点</strong>是假设线性结构（对非线性流形无效）、大数据集上特征分解开销大、主成分的物理含义往往不直观；另外 PCA 是<strong>无监督</strong>的，不考虑标签，因此降维后不一定对分类最有利（有监督的替代是 LDA，补充）。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>讲义 p174 的 bonus 值得单独记：<strong>先用 PCA 降维，再对降维后的数据做 k-means 聚类</strong>，可以缓解维度灾难，让“距离”重新有意义。这是无监督学习中非常常用的组合拳，也是考试可能出的“如何改进 k-means”的标准答案之一。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ---------- 造三个二维高斯团 ----------
+rng = np.random.default_rng(0)
+centers_true = np.array([[-3.0, 0.0], [0.0, 3.0], [3.0, 0.0]])
+X = np.vstack([c + rng.normal(0, 0.7, (100, 2)) for c in centers_true])   # (300, 2)
+
+def kmeans(X, K, n_iter=100, seed=0, init_idx=None):
+    """交替最小化：E 步分配 -> M 步更新均值，返回 (分配结果, 中心, SSE, 迭代次数)"""
+    if init_idx is None:
+        init_idx = np.random.default_rng(seed).choice(len(X), K, replace=False)
+    C = X[init_idx].copy()                                    # (K, d)
+    assign = np.zeros(len(X), dtype=int)
+    for it in range(1, n_iter + 1):
+        # E 步：每个点到 K 个中心的平方距离，取最近
+        d2 = ((X[:, None, :] - C[None, :, :]) ** 2).sum(-1)    # (N, K)
+        assign = d2.argmin(axis=1)                            # (N,)
+        # M 步：中心 = 簇内均值（空簇时保留原中心）
+        newC = np.array([X[assign == k].mean(axis=0) if np.any(assign == k) else C[k]
+                         for k in range(K)])
+        if np.allclose(newC, C, atol=1e-8):                   # 收敛：中心不再移动
+            C = newC
+            break
+        C = newC
+    sse = float(np.sum((X - C[assign]) ** 2))                 # 目标函数 J
+    return assign, C, sse, it
+
+for seed in (0, 1, 2):
+    a, C, sse, it = kmeans(X, K=3, seed=seed)
+    print('seed=%d  迭代 %2d 次  SSE=%8.1f  中心=%s' % (seed, it, sse, np.round(C, 2)))
+
+# 故意让两个初始中心落在左下团内部（下标 93、96 都在同一团）-> 典型坏初始化
+a, C, sse, it = kmeans(X, K=3, init_idx=[93, 96, 190])
+print('\n坏初始化：迭代 %d 次  SSE=%.1f（远大于上面的 ~290，说明陷入局部最优）' % (it, sse))
+print('此时的簇大小:', np.bincount(a, minlength=3))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 1.6.2 节</span></p>
+    <p><b>这段在做什么：</b>手写 k-means 的“分配—更新”循环，并对比正常初始化与坏初始化会收敛到不同的解。</p>
+    <p><b>输入/输出：</b><code>X:(300,2)</code> → <code>assign:(300,)</code> 每个点的簇编号、<code>C:(3,2)</code> 质心、<code>sse</code> 标量、<code>it</code> 迭代次数。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>d2 = ((X[:,None,:] - C[None,:,:])**2).sum(-1)</code> 用广播算出 $(N,K)$ 的平方距离矩阵。</li>
+      <li><b>关键行 2：</b><code>assign = d2.argmin(axis=1)</code> 是 E 步（每个点归最近的簇）；<code>mean(axis=0)</code> 是 M 步（质心取簇内均值）。</li>
+      <li><b>关键行 3：</b><code>if np.allclose(newC, C): break</code> 是停止条件（质心不再移动）。</li>
+      <li><b>坏初始化对照：</b><code>init_idx=[93,96,190]</code> 让两个质心挤在同一团，最后得到明显更大的 SSE。</li>
+    </ul>
+    <p><b>预期输出：</b>seed 0/1/2 的 SSE≈289.8/289.7/289.8（4–5 次迭代）；坏初始化 SSE≈1138.9、簇大小 <code>[51 51 198]</code>。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#broadcast">广播</a>、<a href="python-basics.html#axis">argmin/mean 的 axis</a>、<a href="python-basics.html#idioms">循环与片段赋值</a>。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ---------- 造二维相关数据（存在明显的主方向） ----------
+rng = np.random.default_rng(1)
+Z = rng.standard_normal((200, 2)) @ np.array([[1.0, 0.0], [0.9, 0.4]])   # (200, 2)
+Z = Z + np.array([2.0, 1.0])                                             # 平移，制造非零均值
+
+# ---------- 1) 中心化 ----------
+mean = Z.mean(axis=0)
+Xc = Z - mean                                   # (200, 2)
+
+# ---------- 2) 协方差矩阵与特征分解 ----------
+C = Xc.T @ Xc / len(Xc)                         # (2, 2)
+w, V = np.linalg.eigh(C)                        # eigh 用于对称矩阵，返回升序
+order = np.argsort(w)[::-1]                     # 改成降序
+w, V = w[order], V[:, order]
+print('协方差矩阵:\n', np.round(C, 3))
+print('特征值（= 各主成分方向上的方差）:', np.round(w, 4))
+print('第一主成分 v1 =', np.round(V[:, 0], 4), '  单位长度 =', np.linalg.norm(V[:, 0]))
+print('v1 与 v2 点积 =', round(float(V[:, 0] @ V[:, 1]), 10), '（正交）')
+
+# ---------- 3) 用 SVD 验证：lambda_i = sigma_i^2 / n ----------
+U, S, Vt = np.linalg.svd(Xc, full_matrices=False)
+print('SVD: sigma^2/n =', np.round(S ** 2 / len(Xc), 4))
+print('SVD: 第一右奇异向量 =', np.round(Vt[0], 4), '（应等于 ±v1）')
+
+# ---------- 4) 降维到 1 维并重构 ----------
+k = 1
+Zk = Xc @ V[:, :k]                              # (200, 1) 投影坐标
+Xrec = Zk @ V[:, :k].T + mean                   # (200, 2) 重构回原空间
+print('保留 1 维的重构 MSE = %.4f' % np.mean((Z - Xrec) ** 2))
+print('解释方差比:', np.round(w / w.sum(), 4))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 1.6.5 节</span></p>
+    <p><b>这段在做什么：</b>PCA 四步：中心化 → 算协方差 → 特征分解 → 投影降维，并用 SVD 交叉验证结果。</p>
+    <p><b>输入/输出：</b><code>Z:(200,2)</code> → <code>Xc:(200,2)</code> 中心化数据、<code>w:(2,)</code> 特征值、<code>V:(2,2)</code> 特征向量、<code>Zk:(200,1)</code> 投影坐标，重构 MSE 标量。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>Xc = Z - Z.mean(axis=0)</code> 是中心化（不减均值，第一主成分会指向均值方向）。</li>
+      <li><b>关键行 2：</b><code>C = Xc.T @ Xc / len(Xc)</code> 是协方差矩阵 $C=\frac1n\sum\tilde x_i\tilde x_i^{\top}$。</li>
+      <li><b>关键行 3：</b><code>w, V = np.linalg.eigh(C)</code> 求特征值/向量（eigh 返回升序，代码随后反转成降序）。</li>
+      <li><b>关键行 4：</b><code>Zk = Xc @ V[:, :k]</code> 是投影降维；<code>Xrec = Zk @ V[:, :k].T + mean</code> 是反投影重构。</li>
+    </ul>
+    <p><b>预期输出：</b>特征值≈<code>[1.2937, 0.0818]</code>；SVD 的 σ²/n 与它完全一致；保留 1 维解释约 94% 方差，重构 MSE≈0.0409。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#add-mul">转置 .T 与矩阵乘</a>、<a href="python-basics.html#numpy">eigh/svd</a>、<a href="python-basics.html#index">切片 V[:, :k]</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>k-means 必背：</strong>目标函数 $J=\sum_k\sum_{x\in C_k}\|x-\mu_k\|^2$；交替最小化的两步（分配取最近、中心取均值）；停止条件；为什么只能保证局部最优（非凸 + 贪心）。</li>
+      <li><strong>k-means 四个坑：</strong>初始化敏感、NP-hard、对噪声/离群点敏感、只能处理球形且大小相近的簇。应对：k-means++、多次重启、先 PCA 降维、换 DBSCAN/GMM。</li>
+      <li><strong>PCA 必背推导：</strong>中心化 → 投影方差 $v^{\top}Cv$ → 约束优化 → 拉格朗日 → 特征方程 $Cv=\lambda v$ → 最大特征值对应第一主成分。要能说清“特征值 = 方差”。</li>
+      <li><strong>PCA 与 SVD：</strong>$\lambda_i=\sigma_i^2/n$，主成分方向 = 右奇异向量；为什么实践用 SVD 而不是特征分解（稳定、可只算前 k 个）。</li>
+      <li><strong>维度灾难：</strong>超球/超立方体积比随维度趋于 0 的结论与三条后果（稀疏、距离失效、计算爆炸）。</li>
+      <li><strong>易错：</strong>PCA 是无监督的（不用标签）、只能找线性子空间；k-means 的 $K$ 要预先给定；SSE 一定随 $K$ 增大而减小，所以不能用 SSE 本身选 $K$。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 1.7 模仿学习 ============ -->
+  <h2>1.7 机器学习基础（五）：模仿学习</h2>
+
+  <p class="section-lead">模仿学习（imitation learning）是连接“监督学习”与“序贯决策”的桥梁，也是第 5、7 章具身智能的基础概念。讲义 p175–p189 只讲了三个东西：<strong>行为克隆为什么本质上是监督学习</strong>、<strong>为什么它会因分布漂移而失败</strong>、<strong>DAgger 与特权教师-学生如何补救</strong>。这一节几乎每年都以简答题出现。</p>
+
+  <h3>1.7.1 模仿学习 = 从“专家示范”做监督学习</h3>
+
+  <p>讲义 p176 的定义只有两句话：</p>
+
+  <ol class="steps">
+    <li><strong>采集专家数据</strong>（collect expert data）；</li>
+    <li><strong>训练一个函数，把观测/状态映射到动作</strong>（train a function to map observations/states to actions）。</li>
+  </ol>
+
+  <p>写成形式化语言：专家策略 $\pi^\star$ 在环境中执行，产生轨迹 $(o_1,a_1,o_2,a_2,\dots,o_N,a_N)$，其中 $o_t$ 是观测（observation），$a_t$ 是动作（action）。模仿学习要学一个参数化策略 $\pi_\theta(a\mid o)$，使得在观测 $o$ 上输出的动作接近专家的动作。最直接的做法叫<strong>行为克隆（behavior cloning, BC）</strong>：把 $(o_t,a_t)$ 当作监督学习的 $(x,y)$ 对，最小化</p>
+
+  <p>$$ \mathcal{L}(\theta) = \frac{1}{N}\sum_{t=1}^{N}\ell\big(\pi_\theta(o_t),\,a_t\big) $$</p>
+
+  <p>其中 $\ell$ 可以是回归用的均方误差（连续动作）或分类用的交叉熵（离散动作）。<strong>所以行为克隆 = 监督学习</strong>，这是最容易被考到的一句话。</p>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>行为克隆像是“看教练演示 100 遍，然后照着做”。它不需要设计奖励函数、不需要与环境交互试错，实现上就是“把状态当输入、动作当标签”的回归/分类问题——这正是它在工程上极具吸引力的原因。但“照着做”有一个致命前提：<strong>测试时遇到的状态，必须在训练数据里见过类似的样子</strong>。而这在序贯决策中几乎不可能保证。</p>
+  </div>
+
+  <h3>1.7.2 为什么标准监督学习会失败：分布漂移</h3>
+
+  <p>讲义 p177–p179 用三页篇幅讲同一个问题，考试要求能完整复述。核心是：<strong>模仿学习不满足 i.i.d. 假设</strong>。</p>
+
+  <ul>
+    <li><strong>监督学习的隐含承诺：</strong>训练集与测试集<strong>同分布</strong>，所以“训练误差低 ⇒ 测试性能好”。</li>
+    <li><strong>模仿学习的现实：</strong>专家数据里只有“好”的行为——专家的轨迹始终在“正确状态”附近，<strong>专家几乎见不到“坏”状态</strong>（expert has almost zero chance seeing “bad” state）。</li>
+    <li><strong>测试时的现实：</strong>策略一旦在某个时刻犯了一个小错误，就会把系统带到一个<strong>训练集中从未出现过的状态</strong>；在这个新状态上，策略没有被训练过，于是犯更大的错误……</li>
+    <li><strong>结果是级联失败（cascading failures）：</strong>小错误 → 偏离轨迹 → 进入未见状态 → 更大的错误 → 彻底失败。讲义说得很重：在序贯决策中，这种分布偏移（domain shift）是<strong>动态的（dynamic）而且致命的（fatal）</strong>。</li>
+  </ul>
+
+  <p>这个现象在文献中通常被称为<strong>协变量偏移（covariate shift）</strong>：输入分布 $p(o)$ 在训练与测试之间发生了变化（动作的条件分布 $p(a\mid o)$ 本身没有变，但我们访问到的 $o$ 分布变了）。注意它与“标签噪声”“过拟合”都不同——<strong>模型在训练分布内可能非常准确，却依然在闭环执行时崩溃</strong>。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>经典的误差累积结论（Ross &amp; Bagnell, 2010；Ross, Gordon &amp; Bagnell, 2011 的 DAgger 论文）：设专家在闭环中单步犯错的概率为 $\varepsilon$，轨迹长度为 $T$，则在 Cost 有界的设定下，行为克隆学到的策略 $\hat\pi$ 的期望代价满足</p>
+    <p>$$ J(\hat\pi) \;\le\; J(\pi^\star) + O(T^2\varepsilon) $$</p>
+    <p>而 DAgger 通过交互式数据聚合可以把误差增长降为 $O(T\varepsilon)$（no-regret 归约）。直观解释：单步误差 $\varepsilon$ 会让状态偏移，偏移的状态又带来新的误差，$T$ 步累积后最坏情况是 $T\cdot(T\varepsilon)$。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch01/dagger_drift.png" alt="行为克隆的误差累积与 DAgger 的纠偏">
+    <figcaption><b>图 1-23</b>：分布漂移的玩具仿真：行为克隆（红）的横向偏差随步数指数增长，一旦偏离专家数据覆盖的状态分布（浅绿带）就失去监督信号；DAgger（青）通过持续交互纠偏把偏差压住（自制图，数值为示意）。</figcaption>
+  </figure>
+
+  <h3>1.7.3 DAgger：交互式数据聚合</h3>
+
+  <p>DAgger（<strong>D</strong>ataset <strong>Agg</strong>regation，数据集聚合）由 Ross、Gordon、Bagnell 在 2011 年提出（讲义 p180 标注论文：<em>A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning</em>）。它的核心思想只有一个词：<strong>交互（Interaction）</strong>。</p>
+
+  <p>直觉是：既然问题出在“策略自己会走到没见过的地方”，那就<strong>让策略先去走</strong>，然后<strong>请专家在这些地方标注正确动作</strong>，再把这些新数据加回训练集。这样训练分布会逐渐覆盖策略实际会访问的状态分布。讲义 p185 给出的算法步骤如下（原文四步，循环执行）：</p>
+
+  <ol class="steps">
+    <li>用人类（专家）数据 $\mathcal{D}=\{o_1,a_1,\dots,o_N,a_N\}$ 训练初始策略 $\pi_\theta(a_t\mid o_t)$；</li>
+    <li>用当前策略 $\pi_\theta$ 在环境中执行，得到它访问到的观测集合 $\mathcal{D}_\pi=\{o_1,\dots,o_M\}$；</li>
+    <li>请人类/专家给 $\mathcal{D}_\pi$ 中的每个观测<strong>标注动作</strong> $a_t$；</li>
+    <li><strong>聚合</strong>：$\mathcal{D}\leftarrow\mathcal{D}\cup\mathcal{D}_\pi$，然后回到第 1 步重新训练（迭代多轮）。</li>
+  </ol>
+
+  <p>论文的理论贡献是把模仿学习“归约（reduction）”成<strong>在线学习（online learning）</strong>问题，并借助 no-regret 算法证明：DAgger 的累积误差是 $O(T\varepsilon)$ 级别的，而不是行为克隆的 $O(T^2\varepsilon)$。这解释了为什么“多跑几轮、把错误状态加进数据”看起来朴素，却有理论保证。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch01/p185.jpg" alt="讲义第 185 页：DAgger 算法总结">
+    <figcaption><b>图 1-24</b>：原讲义第 185 页：DAgger 的四步循环——训练、执行、请专家标注、聚合数据（原讲义第 185 页，引自 Ross, Gordon &amp; Bagnell, 2011）。</figcaption>
+  </figure>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ---------- 玩具环境：一维“车道保持” ----------
+# 状态 x = 横向偏移；动作 a = 横向速度；动力学 x_{t+1} = x_t + a_t（最简单的积分系统）
+def step(x, a):
+    return x + a
+
+def expert(x):
+    """专家策略：有界控制 -tanh(2x)。在 0 附近 ≈ -2x，远离 0 时饱和（有界）"""
+    return -np.tanh(2.0 * x)
+
+# ---------- 1) 行为克隆：只采集专家轨迹 ----------
+rng = np.random.default_rng(0)
+X_bc, A_bc = [], []
+for _ in range(40):                         # 40 条专家轨迹
+    x = rng.normal(0, 0.05)                 # 专家起点都在目标附近（x≈0）
+    for _ in range(20):
+        X_bc.append(x)                      # 状态
+        A_bc.append(expert(x))              # 专家动作（标签）
+        x = step(x, expert(x))
+X_bc = np.array(X_bc)                       # (800,) 只覆盖 |x| <= 0.116
+A_bc = np.array(A_bc)
+
+DEG = 7
+def fit_policy(X, A, deg=DEG):
+    """用多项式最小二乘拟合策略 a = w0 + w1 x + ... + w_deg x^deg"""
+    Phi = np.vander(X, deg + 1, increasing=True)     # (N, deg+1)
+    return np.linalg.lstsq(Phi, A, rcond=None)[0]    # (deg+1,)
+
+def make_policy(w):
+    return lambda x: np.polynomial.polynomial.polyval(x, w)
+
+def rollout(pol, x0, T=60):
+    """闭环测试：从初始偏移 x0 出发执行策略，返回轨迹"""
+    xs, x = [x0], x0
+    for _ in range(T):
+        x = step(x, pol(x))
+        xs.append(x)
+        if abs(x) > 1e4:                    # 数值爆炸保护
+            break
+    return np.array(xs)
+
+# ---------- 2) 行为克隆：在训练分布内很好，出分布就崩 ----------
+w_bc = fit_policy(X_bc, A_bc)
+pol_bc = make_policy(w_bc)
+print('训练数据覆盖范围: |x| <= %.3f' % np.abs(X_bc).max())
+for x0 in (0.5, 1.0, 1.5):
+    traj = rollout(pol_bc, x0)
+    print('BC:     x0=%.1f -> 最终 |x|=%9.3g（%d 步）' % (x0, abs(traj[-1]), len(traj)))
+
+# ---------- 3) DAgger：交互 + 专家标注 + 数据聚合 ----------
+X, A = X_bc.copy(), A_bc.copy()
+for iteration in range(1, 6):
+    w = fit_policy(X, A)
+    pol = make_policy(w)
+    newX, newA = [], []
+    for x0 in np.linspace(-2.0, 2.0, 21):   # 从多个初始状态执行当前策略
+        x = x0
+        for _ in range(30):
+            newX.append(x)                  # 2) 记录策略自己访问到的状态
+            newA.append(expert(x))          # 3) 请专家给这些状态标注动作
+            x = step(x, pol(x))
+            if abs(x) > 10.0:               # 防止发散后数值爆炸
+                break
+    X = np.r_[X, newX]                      # 4) 聚合：D <- D ∪ D_pi
+    A = np.r_[A, newA]
+    if iteration in (1, 3, 5):
+        print('DAgger 第 %d 轮：数据量 %d，状态覆盖 [%.2f, %.2f]'
+              % (iteration, len(X), X.min(), X.max()))
+
+# ---------- 4) DAgger 之后的闭环测试 ----------
+w_dg = fit_policy(X, A)
+pol_dg = make_policy(w_dg)
+for x0 in (0.5, 1.0, 1.5):
+    traj = rollout(pol_dg, x0)
+    print('DAgger: x0=%.1f -> 最终 |x|=%9.3g（%d 步）' % (x0, abs(traj[-1]), len(traj)))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 1.7.3 节</span></p>
+    <p><b>这段在做什么：</b>在一维“车道保持”玩具环境里对比两件事：行为克隆（BC）一出训练分布就崩；DAgger 把策略自己走到的状态交给专家标注后能修好。</p>
+    <p><b>输入/输出：</b><code>X_bc:(800,)</code> 状态、<code>A_bc:(800,)</code> 专家动作 → 策略系数 <code>w:(8,)</code>；<code>rollout(...)</code> 返回轨迹 <code>(T,)</code>。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>expert(x) = -np.tanh(2*x)</code> 是专家策略：离中心越远拉回越强，但拉回力有上限。</li>
+      <li><b>关键行 2：</b><code>Phi = np.vander(X, deg+1, increasing=True); np.linalg.lstsq(Phi, A, ...)</code> 用最小二乘把策略拟合成 7 次多项式。</li>
+      <li><b>关键行 3（DAgger 核心）：</b><code>newX.append(x)</code> 记录策略访问到的状态，<code>newA.append(expert(x))</code> 请专家标注，然后 <code>X = np.r_[X, newX]</code> 聚合数据。</li>
+      <li><b>闭环执行：</b><code>x = step(x, pol(x))</code> 就是 $x_{t+1}=x_t+a_t$；<code>if abs(x) &gt; 1e4: break</code> 防止数值爆炸。</li>
+    </ul>
+    <p><b>预期输出：</b>BC 在 x0=0.5 收敛，但 x0=1.0/1.5 三步内爆到 1e5/1e14；DAgger 训练后三个起点最终 |x|≈1e-7。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#py-func">函数/lambda</a>、<a href="python-basics.html#idioms">vander/r_ 惯用法</a>、<a href="python-basics.html#read-code">五步读代码法</a>。</p>
+  </div>
+
+  <h3>1.7.4 特权教师-学生策略（Teacher-Student / Privileged Learning）</h3>
+
+  <p>DAgger 解决“数据分布”的问题；<strong>teacher-student 策略</strong>解决“观测太高维、直接学太难”的问题。讲义 p186–p188 的设定如下：</p>
+
+  <p>当观测 $o$ 是高维的（例如车载摄像头的原始图像），直接从 $o$ 学策略 $\pi(a\mid o)$ 很困难：图像里包含大量与决策无关的信息（光照、颜色、背景），像素到动作的映射高度非线性。讲义的思路是：</p>
+
+  <ol class="steps">
+    <li><strong>先训练一个“特权”教师</strong> $\pi^\star(a\mid s)$：它的输入 $s$ 含有一些<strong>学生看不到的“真值”信息</strong>（ground truth），例如车辆的真实位姿、车道线的精确几何、其他交通参与者的真实位置——这些信息在真实部署时无法直接获得，但在仿真中唾手可得。</li>
+    <li><strong>用教师生成示范</strong>：让教师策略在环境中执行，把（学生能看到的观测 $o$，教师的动作 $a^\star$）作为训练数据。</li>
+    <li><strong>训练学生</strong> $\pi_\theta(a\mid o)$：只使用部署时可获得的观测 $o$，去模仿教师的动作。</li>
+  </ol>
+
+  <p>讲义 p187 给出“为什么有效”的四条理由，值得逐条记忆：</p>
+
+  <ul>
+    <li><strong>教师是白盒的，能提供无限监督</strong>（white-box and can provide as much supervision as you want）——不需要人类标注，可以生成任意多的示范；</li>
+    <li><strong>优化更容易</strong>：教师面对的是低维、信息完整的输入，学习难度远低于学生；</li>
+    <li><strong>天然带来不变性</strong>：例如白天/黑夜、不同车辆颜色，这些变化只影响学生的观测，不影响教师基于真值的决策，因此学生被迫学会忽略这些无关变化；</li>
+    <li><strong>容易做数据增强</strong>：在仿真中改变光照、天气、纹理，教师动作不变，学生的训练数据自动扩充。</li>
+  </ul>
+
+  <p>讲义还强调：<strong>这种特权学习流程在仿真中尤其容易、尤其有用</strong>（this privileged learning pipeline is even easier and more useful in simulation），因为真值状态、地图、其他 agent 的位置都直接可得。讲义 p186 的图引自 <em>Learning by Cheating</em>（Chen, Zhou, Koltun, Krähenbühl）——这篇工作就是“先训练一个能看到鸟瞰图/特权信息的教师，再让它教一个只有前视相机的学生”的自动驾驶范例。</p>
+
+  <h3>1.7.5 三种方法的总结与对比</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>方法</th><th>数据来源</th><th>优点</th><th>缺点 / 适用条件</th></tr></thead>
+      <tbody>
+        <tr><td><strong>行为克隆（BC）</strong></td><td>仅专家轨迹</td><td>最简单，本质是监督学习，无需交互</td><td><strong>分布漂移 / 协变量偏移</strong>导致误差级联；只适合专家轨迹附近的短时任务</td></tr>
+        <tr><td><strong>DAgger</strong></td><td>专家数据 + 策略自己访问的状态（专家标注）</td><td>主动把策略带到会犯错的状态，缓解分布漂移；有 no-regret 理论保证</td><td>需要<strong>人类在环实时标注</strong>；真实世界交互有安全约束（机器人/自动驾驶很难），更适合仿真</td></tr>
+        <tr><td><strong>Teacher-Student</strong></td><td>特权教师自动生成</td><td>把高维观测学习转化为“模仿低维教师”，可获得无限监督与不变性，仿真中尤其方便</td><td>特权信息主要<strong>只在仿真中可得</strong>；教师能力上限决定学生上限（可能出现“教师会、学生学不会”的容量瓶颈）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义 p189 的结论：三者（尤其是后两者）都<strong>更适合仿真环境</strong>；共同点是“标准监督学习无法直接处理序贯决策中的分布偏移”。这也解释了为什么具身智能领域大量依赖仿真器（第 5、7 章会反复出现 sim-to-real 的话题）。</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p class="paper-meta">arXiv:1011.0686 · 2011 · 关键词：imitation learning, no-regret, dataset aggregation</p>
+    <p>Stéphane Ross, Geoffrey J. Gordon, J. Andrew Bagnell, “<em>A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning</em>”（讲义 p180/p185 原文引用）。核心贡献：①形式化指出行为克隆在序贯决策中的分布漂移问题；②提出 DAgger，把模仿学习归约为在线学习并给出 no-regret 保证；③在多个控制任务上验证。经典实验结论是：随着数据聚合轮数增加，DAgger 的测试代价持续下降并接近专家，而行为克隆很快饱和。</p>
+    <p class="paper-meta">arXiv:1912.12294 · 2019 · 关键词：privileged learning, autonomous driving</p>
+    <p>Dian Chen, Brady Zhou, Vladlen Koltun, Philipp Krähenbühl, “<em>Learning by Cheating</em>”（讲义 p186 图源）。核心思想：先在“作弊”的、拥有特权信息的教师视角下训练一个强策略，再把它的行为蒸馏给只有普通相机输入的学生策略；教师可以访问鸟瞰图、精确状态等部署时拿不到的信息。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必背一句话：</strong>行为克隆 = 把“状态 → 动作”当作监督学习；它打破 i.i.d. 假设，因为测试时访问的状态分布与专家数据不同。</li>
+      <li><strong>必背分析：</strong>为什么监督学习会失败——专家数据只含“好”状态 → 测试时小错误把系统带到未见状态 → 监督信号失效 → 错误级联放大（分布漂移 / 协变量偏移）。</li>
+      <li><strong>DAgger 四步流程</strong>要能按顺序写出：训练 → 用当前策略跑出观测 → 专家标注 → 聚合数据并重训。关键词：Interaction、Dataset Aggregation、no-regret。</li>
+      <li><strong>优缺点：</strong>DAgger 缓解分布漂移，但需要人类在环、真实世界不安全；teacher-student 提供无限监督与不变性，但特权信息主要来自仿真。</li>
+      <li><strong>易错：</strong>DAgger 每一轮是<strong>聚合（union）</strong>数据而不是替换；专家标注的动作是“如果专家在这个状态会怎么做”，而不是对策略动作的评价。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 1.8 本章小结 ============ -->
+  <h2>1.8 本章小结</h2>
+
+  <p>第 1 章内容庞杂，但主干非常清晰：<strong>历史给出“为什么”，监督学习给出“怎么做”，分类/回归/无监督给出“三类任务的具体算法”，模仿学习给出“序贯决策的特例”</strong>。下面用“知识点总表 + 考前自查清单 + 易错点 Top 10 + 讲义 Takeaway”做最后的压缩。</p>
+
+  <h3>1.8.1 知识点总表</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>知识点</th><th>核心结论</th><th>考试要求</th></tr></thead>
+      <tbody>
+        <tr><td>AI / ML / DL 关系</td><td>AI ⊃ ML ⊃ DL；ML 内含监督 / 无监督 / 强化，模仿学习是监督在序贯决策上的特例</td><td>掌握</td></tr>
+        <tr><td>智能的四个阶段</td><td>种系（DNA/选择）、个体（大脑/记忆）、社会（语言）、人工（数学/抽象）</td><td>理解</td></tr>
+        <tr><td>历史里程碑</td><td>M-P 神经元（1943）→ 感知机（1958）→ Neocognitron（1980）→ BP（1986）→ LeNet（1989）→ AlexNet（2012）→ ResNet（2015）→ Transformer（2017）</td><td>了解 + 一句话贡献</td></tr>
+        <tr><td>黑箱 → 白箱</td><td>三问：学什么（低维结构/简约性）、怎么学（去噪压缩/信息增益）、为什么对（自编码一致性）；每层 = 一次 GD</td><td>理解 + 简答</td></tr>
+        <tr><td>AI 2.0</td><td>智能 = 自我纠正与自我改进的闭环机制；机器智能三阶段中今天处于 Phase 1 → 2</td><td>掌握定义</td></tr>
+        <tr><td>i.i.d. 假设</td><td>训练/测试同分布且样本独立；是“训练误差小 ⇒ 泛化好”的前提</td><td>掌握</td></tr>
+        <tr><td>损失与 ERM</td><td>平方损失（回归）、交叉熵（分类）；$\hat\theta=\arg\min\frac1N\sum\mathcal{L}+\lambda\Omega$</td><td>掌握</td></tr>
+        <tr><td>GD vs mini-batch SGD</td><td>每步数据量、梯度质量、速度、内存、逃离局部极小、确定性</td><td>掌握对比</td></tr>
+        <tr><td>学习率</td><td>太小收敛慢、太大振荡/发散；取不发散的最大值、验证不降则减半、早停</td><td>掌握</td></tr>
+        <tr><td>Momentum / Adam</td><td>动量累积历史梯度；Adam 用一二阶矩 + 偏差修正做逐参数自适应</td><td>理解公式</td></tr>
+        <tr><td>验证集 / K 折交叉验证</td><td>验证集用于选超参数，测试集只报一次；K 折平均 K 个验证分数</td><td>掌握</td></tr>
+        <tr><td>过拟合 / 欠拟合</td><td>看训练误差与验证误差的组合；泛化差距的两个来源</td><td>掌握判据</td></tr>
+        <tr><td>正则化</td><td>L2（权重衰减、平滑）、L1（稀疏）、集成、Dropout、加噪、数据增强；$\lambda$ 不是越大越好</td><td>掌握</td></tr>
+        <tr><td>泛化界</td><td>$R(f)\le\hat R(f)+\sqrt{\frac{1}{2N}(\log d+\log\frac1\delta)}$；$N\uparrow$ 差距↓，$d\uparrow$ 差距↑</td><td>掌握公式含义</td></tr>
+        <tr><td>交叉熵与 logistic 回归</td><td>$\mathcal{L}=-y\log\sigma(\theta^{\top}x)-(1-y)\log(1-\sigma(\theta^{\top}x))$；梯度 $(\hat y-y)x$</td><td>掌握推导</td></tr>
+        <tr><td>评估指标</td><td>accuracy / precision / recall / F1 / 混淆矩阵 / ROC-AUC；AUC 与阈值无关</td><td>掌握计算与选用</td></tr>
+        <tr><td>softmax</td><td>$p_j=\frac{e^{\theta_j^{\top}x}}{\sum_k e^{\theta_k^{\top}x}}$；梯度 $(p_j-y_j)x$；$m-1$ 个自由度</td><td>掌握</td></tr>
+        <tr><td>朴素贝叶斯</td><td>贝叶斯 + 条件独立；拉普拉斯平滑避免 $-\infty$；生成模型</td><td>掌握</td></tr>
+        <tr><td>kNN</td><td>惰性学习、距离度量、$k$ 投票/平均；1-NN 训练误差为 0；高维失效</td><td>掌握</td></tr>
+        <tr><td>决策树 / ID3</td><td>熵、条件熵、信息增益；ID3 递归选最大增益特征；$C(T)=\sum N_tH_t$，剪枝 $C(T)+\lambda|T|$</td><td>掌握计算与步骤</td></tr>
+        <tr><td>线性回归</td><td>最小二乘、正规方程 $(X^{\top}X)^{-1}X^{\top}y$、几何投影、奇异时用岭回归</td><td>掌握推导</td></tr>
+        <tr><td>CART 回归树</td><td>二叉切分、可重复用特征、叶子 = 区域均值、贪心找 $(j,s)$</td><td>掌握</td></tr>
+        <tr><td>k-means</td><td>目标 $J=\sum_k\sum_{x\in C_k}\|x-\mu_k\|^2$；交替最小化；初始化敏感、局部最优、球形假设</td><td>掌握步骤与缺陷</td></tr>
+        <tr><td>PCA</td><td>中心化 → 投影方差 $v^{\top}Cv$ → 特征方程 $Cv=\lambda v$；特征值 = 方差；与 SVD 的关系</td><td>掌握推导</td></tr>
+        <tr><td>维度灾难</td><td>超球/超立方体积比 → 0；数据稀疏、距离失效、计算爆炸</td><td>理解</td></tr>
+        <tr><td>模仿学习 / DAgger</td><td>BC = 监督学习；i.i.d. 不成立 → 分布漂移；DAgger 四步交互聚合；teacher-student 特权学习</td><td>掌握流程与原因</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>1.8.2 考前自查清单</h3>
+
+  <ul class="checklist">
+    <li>能默写 AI ⊃ ML ⊃ DL，并说出监督 / 无监督 / 强化 / 模仿学习的区别。</li>
+    <li>能说出“黑箱 → 白箱”的三个问题及各自答案，以及 AI 2.0 的“闭环”含义。</li>
+    <li>能写出 GD 与 mini-batch SGD 的更新公式，并列出至少 4 条对比。</li>
+    <li>能默写 L2 正则的损失与梯度，解释 $\lambda$ 过大会怎样。</li>
+    <li>能默写泛化界公式并解释 $N,d,\delta$ 的作用。</li>
+    <li>能从交叉熵推导 logistic 回归的梯度 $(\hat y-y)x$（含 sigmoid 导数）。</li>
+    <li>能给定混淆矩阵手算 accuracy / precision / recall / F1，并解释何时用 AUC。</li>
+    <li>能写出 softmax 公式与梯度，说明参数为何有冗余。</li>
+    <li>能写出朴素贝叶斯的条件独立假设与拉普拉斯平滑公式。</li>
+    <li>给定小数据集，能计算熵与信息增益并建出 ID3 的根节点；能写出树代价 $C(T)$ 与剪枝目标。</li>
+    <li>能推导正规方程，并解释“正交投影 / 残差垂直列空间”的几何意义。</li>
+    <li>能描述 k-means 的 E/M 两步、目标函数与三个主要缺陷。</li>
+    <li>能推导 PCA 的 $Cv=\lambda v$，并说明特征值与方差的关系。</li>
+    <li>能复述行为克隆失败的原因、DAgger 四步流程与 teacher-student 的四条优点。</li>
+  </ul>
+
+  <h3>1.8.3 最高频易错点 Top 10</h3>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <ol>
+      <li><strong>过拟合判据</strong>：训练误差低但验证误差高；若两者都高是欠拟合，不要反了。</li>
+      <li><strong>precision / recall 分子分母</strong>：precision 分母是“预测为正”，recall 分母是“真实为正”。</li>
+      <li><strong>AUC 与 F1</strong>：AUC 与阈值无关，F1 依赖阈值；类别极不平衡时 accuracy 会骗人。</li>
+      <li><strong>softmax / logistic 仍是线性分类器</strong>：sigmoid 只改变输出形式，不改变决策边界。</li>
+      <li><strong>L1 与 L2</strong>：L1 稀疏、L2 平滑；正则项要参与梯度更新。</li>
+      <li><strong>Dropout 只在训练时开启</strong>，测试时关闭（并做相应缩放）。</li>
+      <li><strong>验证集 vs 测试集</strong>：验证集用来“选”，测试集用来“报”；用测试集调参是变相过拟合。</li>
+      <li><strong>k-means 的 SSE</strong>：随 $K$ 单调下降，不能直接用 SSE 选 $K$；要用肘部法则/轮廓系数。</li>
+      <li><strong>PCA 必须中心化</strong>，且只能找<strong>线性</strong>子空间；特征值 = 方差，不是“方差占比”（占比要除以总和）。</li>
+      <li><strong>DAgger 与 BC 的区别</strong>：数据分布不同（DAgger 包含策略自己访问的状态），且每轮是<strong>聚合</strong>不是替换。</li>
+    </ol>
+  </div>
+
+  <h3>1.8.4 讲义 Takeaway：一个好的学习系统需要精心设计</h3>
+
+  <p>讲义最后一页（p190）没有新知识，而是把全章收束成一句结论：<strong>“A good learning system requires careful design.”</strong>并给出一个四层检查表。这页非常适合做简答题的“答题骨架”，建议照抄结构：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>层面</th><th>需要决定的事情（讲义原文）</th><th>对应本章小节</th></tr></thead>
+      <tbody>
+        <tr><td><strong>数据整理</strong>（Data curation）</td><td>用有标签数据、无标签数据，还是混合数据？数据量是否足够？如何划分 train/val/test？</td><td>1.3.1、1.3.3、1.3.8</td></tr>
+        <tr><td><strong>算法选择</strong>（Algorithm selection）</td><td><strong>高层</strong>：监督 / 无监督 / 模仿 / 强化；<strong>中层</strong>：分类 / 回归 / 聚类；<strong>底层</strong>：数据规模、可用资源、是否非线性</td><td>1.1、1.4、1.5、1.6、1.7</td></tr>
+        <tr><td><strong>训练</strong>（Training）</td><td>批大小、学习率、权重衰减、训练轮数（epochs）；优化器（SGD、AdamW…）；正则化策略</td><td>1.3.5–1.3.7、1.3.10</td></tr>
+        <tr><td><strong>评估</strong>（Evaluation）</td><td>验证损失、评价指标（F1、AUC、SSIM 等）；注意验证集与测试集的分工</td><td>1.3.8、1.4.3</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>答题时如果被问到“如何设计/改进一个机器学习系统”，按这四层依次展开，再补一句“每层之间需要迭代（验证反馈回到训练与算法选择）”，就是一个完整的答案。</p>
+
+  <!-- ============ 1.9 延伸阅读 ============ -->
+  <h2>1.9 延伸阅读与论文清单</h2>
+
+  <p>以下文献分为三类：<strong>①讲义正文/图源明确引用的</strong>（考试可能以“这篇论文做了什么”的形式出现，建议至少记住标题与一句话贡献）；<strong>②教材</strong>（系统查漏补缺）；<strong>③本章内容的经典原始文献</strong>（深入理解用）。</p>
+
+  <h3>1.9.1 讲义引用与图源论文</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>论文 / 资源</th><th>年份</th><th>一句话贡献 / 与本章的关系</th></tr></thead>
+      <tbody>
+        <tr><td>Understanding Deep Learning（Simon J.D. Prince）</td><td>2023</td><td>课程主教材，覆盖本书大部分基础内容</td></tr>
+        <tr><td>Deep Learning（Goodfellow, Bengio, Courville）</td><td>2016</td><td>经典教材，第 5–7 章对应本章的分类/正则化/优化</td></tr>
+        <tr><td>Neocognitron（Fukushima）</td><td>1980</td><td>卷积 + 池化的雏形，受 Hubel &amp; Wiesel 视觉皮层研究启发（讲义 p22）</td></tr>
+        <tr><td>ImageNet Classification with Deep CNN（AlexNet, Krizhevsky et al.）</td><td>2012</td><td>深度学习复兴的起点（讲义 p23）</td></tr>
+        <tr><td>Deep Residual Learning（ResNet, He et al., arXiv:1512.03385）</td><td>2015</td><td>残差连接让极深网络可训练（讲义 p23）</td></tr>
+        <tr><td>Attention Is All You Need（Vaswani et al., arXiv:1706.03762）</td><td>2017</td><td>“Attention is all you need” 的出处（讲义 p57）</td></tr>
+        <tr><td>Generative Adversarial Networks（Goodfellow et al., arXiv:1406.2661）</td><td>2014</td><td>生成式模型的开端（讲义 p27）</td></tr>
+        <tr><td>Unsupervised Learning of Structured Representations via Closed-Loop Transcription（Tong, LeCun, Ma, arXiv:2210.16782）</td><td>2022</td><td>AI 2.0 闭环转录与结构化表示（讲义 p47 脚注）</td></tr>
+        <tr><td>Sparse coding in the visual cortex（Olshausen &amp; Field, Nature）</td><td>1996</td><td>白箱三问的神经科学证据（讲义 p48）</td></tr>
+        <tr><td>Predictive coding in the visual cortex（Rao &amp; Ballard, Nature Neuroscience）</td><td>1999</td><td>同上，预测编码视角（讲义 p48）</td></tr>
+        <tr><td>A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning（Ross, Gordon, Bagnell, arXiv:1011.0686）</td><td>2011</td><td>DAgger 原始论文（讲义 p180/p185）</td></tr>
+        <tr><td>Learning by Cheating（Chen, Zhou, Koltun, Krähenbühl, arXiv:1912.12294）</td><td>2019</td><td>特权教师 + 学生蒸馏的自动驾驶范例（讲义 p186）</td></tr>
+        <tr><td>MNIST handwritten digit database（LeCun, Cortes, Burges）</td><td>1998</td><td>讲义朴素贝叶斯例子使用的数据集（讲义 p117 脚注）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>1.9.2 本章核心算法的原始文献（深入理解用）</h3>
+
+  <ul>
+    <li><strong>Adam</strong>：Kingma &amp; Ba, “Adam: A Method for Stochastic Optimization”, arXiv:1412.6980（Adam 的偏差修正与逐参数自适应学习率）。</li>
+    <li><strong>Dropout</strong>：Srivastava, Hinton, Krizhevsky, Sutskever, Salakhutdinov, “Dropout: A Simple Way to Prevent Neural Networks from Overfitting”, JMLR 2014。</li>
+    <li><strong>正则化 = 先验</strong>：可参考 Bishop《Pattern Recognition and Machine Learning》第 3.3 节（Ridge/Lasso 与高斯/拉普拉斯先验的对应）。</li>
+    <li><strong>泛化界</strong>：Mohri, Rostamizadeh, Talwalkar《Foundations of Machine Learning》第 2–3 章（有限假设集的一致收敛界）。</li>
+    <li><strong>决策树 ID3 / CART</strong>：Quinlan, “Induction of Decision Trees”, 1986；Breiman et al., <em>Classification and Regression Trees</em>, 1984（CART 原始书）。</li>
+    <li><strong>PCA 与 SVD</strong>：Jolliffe, <em>Principal Component Analysis</em>（系统教材）；实践中可对照 sklearn 的 <code>PCA</code>（底层用 randomized SVD）。</li>
+    <li><strong>k-means++</strong>：Arthur &amp; Vassilvitskii, “k-means++: The Advantages of Careful Seeding”, SODA 2007（初始化敏感性的标准解法）。</li>
+    <li><strong>模仿学习综述</strong>：Argall, Chernova, Veloso, Browning, “A Survey of Robot Learning from Demonstration”, Robotics and Autonomous Systems, 2009（行为克隆的历史与分类）。</li>
+  </ul>
+
+  <p>更多逐步计算示例见 <a href="calc-examples.html">计算题算例专项</a>。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>复习建议：本章内容多而杂，<strong>优先保证“公式 + 流程 + 对比表”三类知识</strong>——公式（交叉熵梯度、正规方程、PCA 特征方程、泛化界、信息增益）要会写；流程（监督学习六步、K 折、ID3、k-means、DAgger）要会默述；对比（GD/SGD、判别/生成、precision/recall、四种分类器、BC/DAgger/teacher-student）要会说清“什么时候用哪个”。历史部分用图 1-2 的时间线 + 一句话贡献即可，不必死记年份。</p>
+  </div>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · 内容基于课程讲义整理并扩充 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/vendor/highlight/python.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

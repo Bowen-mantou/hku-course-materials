@@ -1,0 +1,1980 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 7 章 · 具身智能与世界模型 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="DASC7606C 深度学习期末复习讲义中文精读：世界模型的世界观、自动驾驶世界模型谱系、ReSim 可靠仿真、评估与 scaling，以及 16 篇论文的详细导读。">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="chapter-page" data-chapter="ch07">
+
+<header class="chapter-hero" data-no="07">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Chapter 07</p>
+    <h1>具身智能与世界模型</h1>
+    <p class="subtitle">World Models for Embodied Systems · 对应讲义 Lecture 9（共 138 页）· 世界模型谱系 + 论文导读（具身方向重点章）</p>
+    <ul class="hero-tags">
+      <li><strong>对应讲义</strong> Lecture 9: World Models for Embodied Systems</li>
+      <li><strong>考点权重</strong> ★★★★★</li>
+      <li><strong>核心内容</strong> 世界模型定义 / 自动驾驶世界模型 / ReSim / 评估与 scaling / 具身策略优化</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">本章对应讲义 Lecture 9，主题是「让智能体先在脑子里预演未来，再决定怎么动」。前半部分是一条清晰的技术谱系：从 Ha 与 Schmidhuber 的 <em>World Models</em>（NIPS 2018）、Dreamer 系列的潜空间想象，到 LeCun 的自主智能体蓝图；从自动驾驶的视觉世界模型 GenAD、Vista、GAIA-1，到几何感知的 ViDAR，再到专攻「坏动作」的 ReSim。后半部分（讲义 p130–p137）是 2025–2026 年具身世界模型的最新论文群：RISE、VLAW、WMPO、GigaBrain-0.5M*、World-VLA-Loop、Failure-Aware RL 与 Prophet。考虑到这一章后续要用来带读论文，本章按「论文导读」的标准来写：每篇都给出元信息、一句话结论、方法核心、数据与实验、局限与开放问题、阅读路线与带读思考题，方便逐篇精读。复习时抓住三条主线：<strong>预测什么表征</strong>（像素 / 几何 / 潜空间）、<strong>怎么把预测变成动作</strong>（规划、策略优化、数据引擎）、<strong>怎么证明它有用</strong>（评估与闭环指标）。</p>
+
+  <div class="callout note">
+    <div class="callout-label">本章导览</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>小节</th><th>对应讲义页</th><th>核心内容</th><th>论文导读</th></tr></thead>
+        <tbody>
+          <tr><td>7.1 定义与动机</td><td>p3–p13</td><td>世界模型定义、LeCun 智能体大图、表征选择、RSSM</td><td>Ha 2018 · Dreamer V3 · LeCun 2022</td></tr>
+          <tr><td>7.2 预测式与生成式</td><td>p14–p47</td><td>自动驾驶路线图、GenAD、Vista、规则 vs 真实性</td><td>GenAD · Vista</td></tr>
+          <tr><td>7.3 几何式与自回归式</td><td>p48–p88</td><td>ViDAR 点云预测、GAIA-1 token 预测、想象-决策</td><td>ViDAR · GAIA-1 · Drive-WM</td></tr>
+          <tr><td>7.4 可靠仿真</td><td>p89–p114</td><td>真实 + 仿真联合训练、Video2Reward、应用</td><td>ReSim</td></tr>
+          <tr><td>7.5 评估与 scaling</td><td>p115–p129</td><td>评估指标、数据/模型挑战、scaling law、基础世界模型</td><td>—</td></tr>
+          <tr><td>7.6 具身世界模型</td><td>p130–p137</td><td>策略优化、数据引擎、在线决策、表征学习</td><td>RISE · VLAW · WMPO · GigaBrain · World-VLA-Loop · FARL · Prophet</td></tr>
+          <tr><td>7.7 小结与延伸阅读</td><td>p138</td><td>全章知识表、复习清单、论文与资料清单</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ 7.1 世界模型：定义、动机与智能体大图 ============ -->
+  <h2>7.1 世界模型：定义、动机与智能体大图</h2>
+
+  <p>讲义开篇问了一个非常朴素的问题：<strong>「如果我直着往前开，会发生什么？」</strong>（What happens if I go straight?）这个问题同时包含了三件事——我对世界当前状态有一个估计、我有一个候选动作、我能预演这个动作之后的世界。世界模型（world model）就是把第三件事显式地写成一个可学习的函数。</p>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><strong>世界模型（World Model）</strong>：环境的一个抽象（abstraction），它能够<strong>根据历史状态与候选动作预测未来状态</strong>，即学习一个近似转移分布</p>
+    <p>$$ \hat{s}_{t+1} \sim p_\theta\big(s_{t+1}\mid s_{\le t},\, a_{\le t}\big) \quad\text{或}\quad \hat{s}_{t+1}=f_\theta(s_t,a_t) $$</p>
+    <p>其中 $s_t$ 是对环境状态的表示（可以是像素、几何、潜变量或语言描述），$a_t$ 是动作（驾驶场景里是油门/刹车/转向，机器人场景里是关节或末端位姿增量）。讲义原文的表述是：world model is an abstraction of an environment that predicts future states based on previous states and action proposal.</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p003.jpg" alt="World Models 定义：给定当前状态 st 与动作 at，世界模型想象出 st+1">
+    <figcaption><b>图 7-1</b>：世界模型的最小示意——给定当前状态 $s_t$ 与动作 $a_t$，模型「想象」出下一状态 $s_{t+1}$（原讲义第 3 页，引自 Ha et al., World Models, NIPS 2018）。</figcaption>
+  </figure>
+
+  <p>这个定义看起来简单，但它藏着三个必须回答的问题，也是本章反复出现的三条主线。</p>
+  <ol class="steps">
+    <li><strong>表征（representation）</strong>：$s_t$ 到底是什么？像素、几何（点云/BEV）、潜变量、还是语言/语义？讲义 p11 把这个问题直接做成了课堂讨论题。</li>
+    <li><strong>数据（data）</strong>：预测能力来自数据。给定固定预算，应该买真实视频、机器人轨迹、还是仿真环境？讲义 p20 是第二个讨论题。</li>
+    <li><strong>用途（usage）</strong>：预测出来之后怎么用？做规划（MPC/CEM）、做策略优化（model-based RL）、还是造数据训练策略（data engine）？</li>
+  </ol>
+
+  <h3>7.1.1 为什么需要预测：安全、显式动态建模与可解释规划</h3>
+  <p>讲义 p7 给出了自动驾驶语境下的三条理由，值得逐条展开：</p>
+  <ul>
+    <li><strong>降低风险（reduce risks）</strong>：在安全关键系统（safety-critical system）里，最危险的是「没预想到」。世界模型可以在动作执行前枚举几种未来，把「前车急刹」「行人横穿」这类场景在潜空间里先演练一遍，提前触发保守策略。</li>
+    <li><strong>显式建模周围动态环境（explicitly model the surrounding dynamic environment）</strong>：传统端到端（end-to-end, E2E）驾驶模型把感知、预测、规划压进一个网络，中间过程不可见；世界模型把「环境如何演化」单独建模，让不确定性可以被量化与传播，从而<strong>降低决策系统的不确定性</strong>。</li>
+    <li><strong>让规划轨迹更可解释（make planning trajectory more interpretable）</strong>：如果我能展示「按这个动作走下去未来 3 秒会长这样」，那我的决策就有依据可查——这是黑盒策略很难提供的。</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>把世界模型想成<strong>「脑内沙盘」</strong>：真实环境交互昂贵且有风险（撞一次就结束），而沙盘可以无限次重来、可以故意做危险动作、可以在几毫秒内跑完 3 秒的未来。智能的关键不是「反应快」，而是「能在行动前低成本地试错」。这也是 LeCun 反复强调 simulate the world, rehearse in the mind 的含义。</p>
+  </div>
+
+  <h3>7.1.2 三类世界模型：潜空间、像素与几何</h3>
+  <p>虽然定义统一，但「$s_t$ 选什么」决定了完全不同的技术路线，也决定了算力与用途。下表把本章要讲的代表工作放进同一张对照表：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>路线</th><th>状态 $s_t$ 的形式</th><th>预测目标</th><th>代表工作</th><th>优点 / 代价</th></tr></thead>
+      <tbody>
+        <tr><td>潜空间世界模型（latent）</td><td>低维随机隐变量 $z_t$ + 确定性隐状态 $h_t$</td><td>隐状态的转移与奖励</td><td>World Models (2018)、Dreamer 系列、TD-MPC</td><td>推理快、可直接接 RL；但不可视、难人工检查</td></tr>
+        <tr><td>像素/视频世界模型（pixel）</td><td>RGB 视频帧</td><td>未来帧</td><td>GenAD、Vista、GAIA-1、Drive-WM、ReSim</td><td>直观、可做可视化仿真；但高维、慢、易「好看但物理错」</td></tr>
+        <tr><td>几何世界模型（geometry）</td><td>点云 / BEV 特征 / 深度</td><td>未来点云</td><td>ViDAR</td><td>天然带 3D 约束、可直接监督；但语义弱、可视化差</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>7.1.3 LeCun 的自主智能体蓝图：世界模型站在什么位置</h3>
+  <p>讲义 p8–p10 引用了 Yann LeCun 的立场论文 <em>A Path Towards Autonomous Machine Intelligence</em>（2022）。这篇论文不是提出某个具体模型，而是给「自主智能体」画了一张系统架构图。讲义把其中的任务目标概括为两点：</p>
+  <ul>
+    <li><strong>表征世界并学会预测与反应</strong>（represent the world and learn to predict and re-act）；</li>
+    <li><strong>不依赖与真实世界交互就能模拟世界</strong>（simulate the world without real interaction with the world）。</li>
+  </ul>
+  <p>在 LeCun 的架构里，一个智能体由若干模块组成，它们构成一个闭环（讲义 p10 把它称为 the big picture of world model）：</p>
+  <ol class="steps">
+    <li><strong>感知模块（Perception）</strong>：从观测 $x_t$ 估计当前状态 $s_t$；</li>
+    <li><strong>世界模型（World Model）</strong>：给定动作序列，预测未来状态序列（以及不确定性）；</li>
+    <li><strong>代价/奖励模块（Cost / Reward）</strong>：给未来状态打「代价」分，目标是最小化代价（讲义原文：compute penalty, GOAL: minimize penalty）；</li>
+    <li><strong>执行器/动作模块（Actor）</strong>：提出动作 $a_t$；</li>
+    <li><strong>记忆（Memory）</strong>：跟踪状态与历史代价；</li>
+    <li><strong>配置器（Configurator）</strong>：根据当前任务「配置」其它模块，相当于任务级的元控制。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f02_agent_loop.png" alt="感知-世界模型-代价-行动的智能体闭环示意">
+    <figcaption><b>图 7-2</b>：把 LeCun 大图重画成闭环：感知给出状态，世界模型预测未来，代价模块为未来打分，执行器输出动作；规划模块在想象中搜索动作序列，记忆保存历史，配置器切换任务模式（自制示意图，依据讲义 p8–p10）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p010.jpg" alt="讲义原图：Intelligent Agent 的模块组成与外部世界交互">
+    <figcaption><b>图 7-3</b>：讲义原版「智能体大图」：Perception / World model / Memory / Control-Action 与 External world 的关系（原讲义第 10 页，引自 <em>World Models for Autonomous Driving: An Initial Survey</em>）。</figcaption>
+  </figure>
+
+  <p>LeCun 版本里最有争议也最有影响力的一点，是他主张<strong>不要用像素级重建来训练世界模型</strong>，而应该在<strong>联合嵌入空间（joint embedding）</strong>里预测——这就是 JEPA（Joint Embedding Predictive Architecture）。理由很直接：视频里大量像素细节是不可预测的（树叶晃动、反光闪烁），如果损失函数强迫模型重建这些细节，模型会把容量浪费在无用信息上；真正对决策有用的是「语义与几何层面的、可预测的那部分」。这个概念在后面 Vista / ViDAR / ReSim 里都能看到影子，也是 2025 年 V-JEPA 2 的核心思路。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>JEPA 的简化目标：编码器 $E$ 把观测映射到嵌入，预测器 $P$ 在嵌入空间预测未来，目标是<strong>嵌入空间的距离</strong>而不是像素空间的距离：</p>
+    <p>$$ \mathcal{L}_{\text{JEPA}}=\big\|P\big(E(x_{t})\big)-\operatorname{sg}\big(E(x_{t+1})\big)\big\|^{2} $$</p>
+    <p>其中 $\operatorname{sg}(\cdot)$ 是 stop-gradient（不回传梯度）。没有 stop-gradient 或 EMA 目标，编码器会「表征坍塌」（collapse）——把所有输入编码成同一个常数，距离损失自然为 0。这是 JEPA 类方法必须处理的核心工程问题。</p>
+  </div>
+
+  <h3>7.1.4 讨论题 1：世界模型究竟该预测什么？</h3>
+  <p>讲义 p11 的讨论题是：What should a world model predict? Pixels / Geometry / Latent states / Actions——如果做自动驾驶或机器人控制，你选哪种表征？这道题没有标准答案，但有一套很好的分析框架：</p>
+  <div class="kv-grid">
+    <div class="kv-card"><h4>预测像素</h4><p>信息量最大、最直观，可以直接当仿真器看；但高维冗余、预测误差会被无关细节主导，且推理慢，对接 RL 需要额外编码。</p></div>
+    <div class="kv-card"><h4>预测几何</h4><p>点云/BEV 天然带 3D 约束与自监督信号（无需标注），对安全（距离、碰撞）最直接；但缺乏外观与语义，难做视觉审核。</p></div>
+    <div class="kv-card"><h4>预测潜状态</h4><p>维度低、速度快、最适合 RL 与规划；但不可解释，且需要设计「什么该保留」的瓶颈，容易丢失关键细节。</p></div>
+    <div class="kv-card"><h4>预测动作</h4><p>直接给动作就退化成策略/逆动力学（inverse dynamics），失去了「评估多种未来」的能力；通常作为世界模型的下游读出。</p></div>
+  </div>
+  <p>一个实用的结论：<strong>表征要跟用途匹配</strong>。如果目标是「训练策略」，用潜空间（Dreamer）；如果目标是「做可控仿真给人看/做数据引擎」，用像素（Vista、ReSim）；如果目标是「给下游 E2E 模型提供预训练信号」，用几何（ViDAR）。</p>
+
+  <h3>7.1.5 论文导读：Ha &amp; Schmidhuber, World Models（NIPS 2018）</h3>
+  <p class="paper-meta">David Ha, Jürgen Schmidhuber · NIPS 2018 · arXiv 1803.10122 · 关键词：VAE、MDN-RNN、controller、CarRacing、VizDoom</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>把一个智能体拆成「视觉编码 V、记忆/动力学 M、控制器 C」三件套，先在 V-M 构成的「梦」里训练控制器，再把控制器放回真实环境，就能用极小的参数量解决赛车、射击游戏等任务。</p>
+    <p><strong>要解决的问题：</strong>2018 年前后的 RL 智能体（如 A3C、PPO）需要在真实环境里试错上百万步，采样效率极低；而人类可以在「想象」中学习。论文问：能不能让智能体先学一个环境的压缩模型，然后在模型内部训练策略？</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>V：变分自编码器（VAE）</strong>把每帧图像 $x_t$ 压成低维隐向量 $z_t$（CarRacing 里是 32 维），训练目标 = 重建损失 + KL 正则；这一步只学「当前帧长什么样」。</li>
+    <li><strong>M：RNN + 混合密度网络（MDN-RNN）</strong>学状态转移 $p(z_{t+1}\mid z_t, a_t, h_t)$。用 MDN（高斯混合）输出分布而不是点估计，因此可以<strong>采样多个可能的未来</strong>——这正是「世界模型」能表达不确定性的关键。</li>
+    <li><strong>C：控制器</strong>是一个极小的线性/单层网络，输入 $[z_t, h_t]$，输出动作 $a_t$。它可以在真实环境里用 CMA-ES 进化训练，也可以完全在 M 的「想象」中训练。</li>
+    <li><strong>温度参数 $\tau$</strong>：在想象中训练时提高 M 的采样温度，相当于给模型加不确定性扰动，防止控制器过拟合到模型的偏差上（这是很实用的 trick）。</li>
+    <li><strong>与课程的联系</strong>：V 对应第 3 章的自编码器/CNN，M 对应第 2 章的 RNN 与概率输出，C 对应第 1 章的线性模型与进化策略；三者组合展示了「生成模型 + 序列模型 + 策略」的经典分层。</li>
+  </ol>
+
+  <p><strong>数据与实验：</strong>在 CarRacing（基于像素的赛车）与 VizDoom（第一人称射击）两个环境中验证。核心结论：在 CarRacing 上，<strong>完全在「梦」里训练的控制器</strong>可以迁移回真实环境并完成赛道；把 V-M-C 的规模增大后性能还能继续提升；VizDoom 上则展示了世界模型可以辅助策略学习。论文与代码开源（worldmodels.github.io），是「model-based RL 想象训练」的标志性起点。对应讲义截图见本章开头的图 7-1（Ha et al., NIPS 2018）。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>M 的误差会在长 rollout 中累积，想象越长越不可靠；论文主要做短时想象。</li>
+      <li>VAE 的重建损失迫使模型记住纹理细节，容量利用效率不高（这正是 LeCun 后来主张 JEPA 的出发点）。</li>
+      <li>只在小游戏上验证，离自动驾驶/真实机器人还有很大差距（样本复杂度、安全性、分布偏移都未解决）。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>§2（VAE 的损失与重参数化）→ §3（MDN-RNN 与温度参数）→ §4（在梦中训练控制器）；图 3 的「梦境训练」流程是全文骨架。<strong>前置知识：</strong>变分推断、RNN、混合高斯、CMA-ES（看懂算法 1 即可）。</p>
+    <ol>
+      <li>为什么 M 要用 MDN 输出分布而不是直接回归 $z_{t+1}$？如果改成点估计，想象训练会出什么问题？</li>
+      <li>温度参数 $\tau$ 的作用与 RL 里的 exploration 温度是同一件事吗？调大调小分别有什么风险？</li>
+      <li>如果今天让你把这篇论文的思路搬到「机械臂抓取」，你会怎么改 V 和 M？会遇到哪些新问题？</li>
+    </ol>
+  </div>
+
+  <h3>7.1.6 论文导读：Dreamer V3（Nature 2025）</h3>
+  <p class="paper-meta">Danijar Hafner, Jurgis Pasukonis, Jimmy Ba, Timothy Lillicrap · Nature 2025（arXiv 2301.04104, 2023）· 关键词：latent imagination、RSSM、symlog、两热编码、跨域通用</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>一个<strong>超参数固定</strong>的世界模型智能体 Dreamer V3，在 150 多个差异极大的任务（Atari、DMC、Minecraft、机器人）上用同一套配置达到或超过专门调参的方法，并且<strong>从零开始</strong>在 Minecraft 里挖到钻石（此前只有依赖人类示范数据的方法做到）。</p>
+    <p><strong>要解决的问题：</strong>model-based RL 长期被诟病「换一个任务就要重调一遍超参」。Dreamer V3 的目标不是刷某个榜单，而是回答：能不能用一个鲁棒的世界模型算法，跨域通用？</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>RSSM 作为世界模型</strong>：确定性隐状态 $h_t$（GRU）记录历史，随机隐状态 $z_t$ 表示不确定性；编码器从观测得到后验 $q(z_t\mid h_t,x_t)$，转移先验 $p(z_t\mid h_t)$ 用于想象；解码器重建观测、奖励与终止信号。</li>
+    <li><strong>潜空间想象（latent imagination）</strong>：策略（actor）在 $h_t,z_t$ 上输出动作，世界模型用<strong>先验</strong>（而不是后验）向前推演若干步，critic 在想象轨迹上估计价值，梯度只回传到 actor/critic，不回传到世界模型——这是 Dreamer 系列的核心训练范式。</li>
+    <li><strong>鲁棒性技巧</strong>：用 <strong>symlog</strong> 变换压缩大幅度信号（$\mathrm{symlog}(x)=\mathrm{sign}(x)\ln(1+|x|)$），用<strong>两热编码（two-hot）</strong>做分类式回归，用<strong>百分位归一化</strong>（return normalization）把奖励统一到稳定区间，用<strong>KL 平衡</strong>（0.1 权重）+ free bits 防止后验塌缩。</li>
+    <li><strong>模型规模</strong>：论文强调「世界模型的规模」与「鲁棒性」可以同时要——放大模型并不破坏训练稳定性。</li>
+    <li><strong>与课程的联系</strong>：RSSM = 变分自编码器（第 3 章）+ RNN/Kalman 滤波思想 + 策略梯度（第 1 章）；symlog 与两热编码则是「数值稳定 + 分类代替回归」的经典工程手法。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p005.jpg" alt="Dreamer V3 与 UniSim、Navigation World Models 等跨域世界模型">
+    <figcaption><b>图 7-4</b>：讲义把 Dreamer V3（Nature 2025）、UniSim（ICLR 2024）、Navigation World Models（CVPR 2025）并列，说明世界模型已在控制、机器人、导航等多个领域被证明有效（原讲义第 5 页）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>论文在 8 个领域、150 多个任务上评测，包括 Atari 100k（低数据预算）、DeepMind Control Suite、ProcGen、DMLab、Minecraft、BSuite 等；单一配置下多数任务优于或持平强基线，Minecraft 首次实现「无人类数据从零挖钻石」。Nature 论文同时强调了采样效率：在部分任务上样本效率优于 Dreamer V2。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>依赖精确的奖励信号；现实任务往往只有稀疏奖励或人类偏好，需要额外的奖励建模（详见 7.4 的 Video2Reward）。</li>
+      <li>潜空间世界模型不适合「可视化仿真」；也不保证物理一致，只是对控制够用。</li>
+      <li>长时程想象仍会漂移，Dreamer 主要做几十步的短想象。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>方法章的「World model learning」「Actor-critic learning」两小节 + 附录的 symlog/two-hot/KL balancing 实现细节；图 1 展示了完整的「数据→学模型→想象→更新策略→收集数据」循环。<strong>前置知识：</strong>变分自编码器、GRU、actor-critic、KL 正则。</p>
+    <ol>
+      <li>为什么策略更新时要把梯度从世界模型上切断（stop-gradient）？如果一起训练会有什么风险？</li>
+      <li>free bits 解决的是什么问题？把它设为 0 会发生什么？</li>
+      <li>Dreamer 的「想象」与 7.3 里 Drive-WM 的「想象」在成本与用途上有什么本质区别？</li>
+    </ol>
+  </div>
+
+  <h3>7.1.7 论文导读：LeCun, A Path Towards Autonomous Machine Intelligence（2022 立场论文）</h3>
+  <p class="paper-meta">Yann LeCun · 2022 · OpenReview 立场论文（Version 0.9.2, 2022-06-27）· 关键词：JEPA、H-JEPA、世界模型、配置器、代价模块</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>通用人工智能的路线不是「更大的自回归语言模型」，而是<strong>能预测世界、能在抽象空间里规划、能通过配置器组合技能的智能体架构</strong>；其中世界模型与 JEPA 是核心。</p>
+    <p><strong>要解决的问题：</strong>当前机器学习在感知上很成功，但在「预测、推理、规划」上远不如动物；作者要提出一个统一的模块化架构，并解释为什么现在的自回归 LLM 路线缺少的东西恰好是世界模型与分层规划。</p>
+  </div>
+  <p><strong>方法核心（六模块 + 一个核心主张）</strong></p>
+  <ol class="steps">
+    <li><strong>六个模块</strong>：感知（perception）、世界模型（world model）、代价模块（cost module）、执行器（actor）、短期记忆（short-term memory）、配置器（configurator）。</li>
+    <li><strong>世界模型要分层</strong>：底层预测短期细节，高层预测长期抽象（H-JEPA，Hierarchical JEPA），从而在多个时间尺度上做规划。</li>
+    <li><strong>在表征空间预测</strong>：用 JEPA 在嵌入空间预测未来，避免重建不可预测的像素细节；同时用隐变量表示不确定性。</li>
+    <li><strong>代价模块内建「硬约束」</strong>：把安全/不可逆的约束写成不可逾越的代价（infinite cost），规划器在满足约束的动作集合里搜索。</li>
+    <li><strong>规划 = 优化</strong>：把动作序列当作可微或可搜索的变量，在想象中最小化代价；可以梯度下降（若模型可微）也可以用无梯度方法（CEM 等）。</li>
+    <li><strong>与课程的联系</strong>：这篇论文是理解「为什么世界模型如此重要」的最佳框架，也是 7.6 中所有具身论文的共同背景；它把监督学习、自监督学习、RL、控制理论串成了一条线。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p008.jpg" alt="LeCun 立场论文世界模型的任务目标">
+    <figcaption><b>图 7-5</b>：讲义对 LeCun 立场论文的概括：世界模型的任务是「表征世界 + 学会预测与反应」，并在不与真实世界交互的情况下模拟世界（原讲义第 8 页）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>这是<strong>立场论文（position paper）</strong>，没有实验。它的价值在于概念框架与路线预测——JEPA 后来被 V-JEPA、V-JEPA 2、I-JEPA 等工作实现，配置器与分层规划则成为后续具身智能研究的重要方向。讲义 p14 把它放进了自动驾驶世界模型路线图的起点位置（2022.6）。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>没有给出可运行的完整系统；各模块如何联合训练、如何规模化都留白。</li>
+      <li>JEPA 的 collapse 问题（表征坍塌）在论文中讨论充分但工程解法（EMA、VICReg 等）是后续工作补上的。</li>
+      <li>对「世界模型是否必须显式」仍有争议：Sora 这类大规模视频生成模型展示了另一种「隐式世界模型」的可行性。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>§2（架构总览，图 2）、§3（JEPA 与能量模型）、§4（配置器与分层规划）；可以跳过数学附录里能量模型的形式化推导。<strong>前置知识：</strong>能量模型（energy-based model）、自监督学习、MPC 的基本概念。</p>
+    <ol>
+      <li>JEPA 与 VAE 在「预测什么」上的根本区别是什么？各自适合什么任务？</li>
+      <li>代价模块里的「硬约束」在工程上如何实现？与 RL 里的 reward shaping 相比有什么优势？</li>
+      <li>如果今天要用现代工具实现这篇论文的一个子集（比如「感知 + JEPA 世界模型 + CEM 规划」），你会选哪些开源组件？</li>
+    </ol>
+  </div>
+
+  <h3>7.1.8 补充理论：RSSM 与潜空间世界模型</h3>
+  <p>Dreamer 系列与 Ha 2018 的 M 模块都属于「潜空间世界模型」，其中最具代表性的结构是 <strong>RSSM（Recurrent State-Space Model）</strong>。它的设计动机是：世界既是<strong>确定性的</strong>（物理规律连续演化），又是<strong>随机的</strong>（未来的多种可能性）。用两个隐变量分别承载这两部分：</p>
+  <ul>
+    <li>$h_t$：确定性隐状态，由 GRU 从 $h_{t-1},z_{t-1},a_{t-1}$ 递推得到，负责「记忆」；</li>
+    <li>$z_t$：随机隐状态，负责「不确定性」，有两个分布——训练时用后验 $q(z_t\mid h_t,x_t)$（看到了观测），想象时用先验 $p(z_t\mid h_t)$（没有观测）。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f03_rssm.png" alt="RSSM 结构：确定性隐状态 h、随机隐状态 z、先验与后验、KL 对齐">
+    <figcaption><b>图 7-6</b>：RSSM 结构。关键在 KL 项：训练时把「先验」拉向「后验」，这样想象时（没有观测）先验也能给出合理的 $z_t$（自制示意图，依据 Dreamer 系列）。</figcaption>
+  </figure>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>世界模型的联合训练目标（Dreamer 风格）：</p>
+    <p>$$ \mathcal{L}=\underbrace{\mathbb{E}\Big[\sum_t -\ln p_\theta(x_t\mid h_t,z_t)\Big]}_{\text{重建}}+\underbrace{\mathbb{E}\Big[\sum_t \beta\, D_{KL}\big[q_\phi(z_t\mid h_t,x_t)\,\Vert\,p_\theta(z_t\mid h_t)\big]\Big]}_{\text{先验—后验对齐（正则）}}+\underbrace{\mathcal{L}_{\text{reward}}+\mathcal{L}_{\text{continue}}}_{\text{奖励与终止预测}} $$</p>
+    <p>符号：$x_t$ 观测，$a_t$ 动作，$h_t$ 确定性隐状态，$z_t$ 随机隐状态；$\beta$ 控制 KL 权重（Dreamer V3 用 0.1 并配合 free bits）。重建项学「世界长什么样」，KL 项保证「不用未来观测也能采样出合理的未来」，奖励/终止项让模型可以直接用于规划。</p>
+  </div>
+
+  <p>本章代码可直接复制运行；如果对 Python/NumPy 不熟，先看 <a href="python-basics.html"><b>Python / NumPy 速成与代码导读</b></a>。</p>
+
+  <div class="code-block"><pre><code class="language-python"># RSSM 玩具：编码器-转移-解码器 + KL 对齐（PyTorch）
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class RSSM(nn.Module):
+    """确定性隐状态 h（GRU）+ 随机隐状态 z（高斯）；训练用后验，想象用先验。"""
+    def __init__(self, obs_dim=8, h_dim=32, z_dim=4):
+        super().__init__()
+        self.enc = nn.Linear(obs_dim, 32)          # 观测 -> 似然特征
+        self.gru = nn.GRUCell(z_dim + 1, h_dim)    # 输入: [z_{t-1}, a_{t-1}]
+        self.prior = nn.Linear(h_dim, 2 * z_dim)   # 均值 + log 方差
+        self.post = nn.Linear(h_dim + 32, 2 * z_dim)
+        self.dec = nn.Linear(h_dim + z_dim, obs_dim)
+        self.z_dim = z_dim
+
+    def forward(self, obs, act):
+        # obs: (B, T, D)   act: (B, T, 1)
+        B, T, D = obs.shape
+        h = torch.zeros(B, self.gru.hidden_size)
+        z = torch.zeros(B, self.z_dim)
+        recs, kls = [], []
+        for t in range(T):
+            h = self.gru(torch.cat([z, act[:, t]], -1), h)         # (B,h_dim)
+            prior_mu, prior_lv = self.prior(h).chunk(2, -1)
+            e = F.relu(self.enc(obs[:, t]))                        # (B,32)
+            post_mu, post_lv = self.post(torch.cat([h, e], -1)).chunk(2, -1)
+            post_std = F.softplus(post_lv) + 1e-4
+            z = post_mu + post_std * torch.randn_like(post_std)    # 重参数化采样
+            prior_std = F.softplus(prior_lv) + 1e-4
+            kl = torch.distributions.kl_divergence(                # KL(q || p)，逐样本求和
+                torch.distributions.Normal(post_mu, post_std),
+                torch.distributions.Normal(prior_mu, prior_std)).sum(-1)
+            rec = F.mse_loss(self.dec(torch.cat([h, z], -1)), obs[:, t], reduction='none').sum(-1)
+            recs.append(rec)
+            kls.append(kl)
+        return torch.stack(recs).mean(), torch.stack(kls).mean(), (h, z)
+
+torch.manual_seed(0)
+# 造一个"被动作推着走"的小世界：位置 pos、速度 vel，观测是 8 维函数
+T, B, D = 20, 16, 8
+pos, vel = torch.zeros(B, 1), torch.zeros(B, 1)
+obs_seq, act_seq = [], []
+for t in range(T):
+    a = torch.randn(B, 1) * 0.5
+    vel = 0.9 * vel + a
+    pos = pos + vel
+    s = torch.cat([pos, vel, torch.sin(pos), torch.cos(pos),
+                   vel ** 2, a, torch.ones(B, 1), pos * vel], -1)   # (B,8)
+    obs_seq.append(s)
+    act_seq.append(a)
+obs = torch.stack(obs_seq, 1)
+act = torch.stack(act_seq, 1)
+obs = (obs - obs.mean((0, 1))) / (obs.std((0, 1)) + 1e-6)           # 归一化
+
+model = RSSM(obs_dim=D)
+opt = torch.optim.Adam(model.parameters(), lr=3e-3)
+for it in range(300):
+    rec, kl, _ = model(obs, act)
+    loss = rec + 1e-2 * kl            # 重建 + beta * KL（beta 小一些，缓解后验塌缩）
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+print('重建 MSE = %.4f, KL = %.4f' % (rec.item(), kl.item()))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应 7.1.8 RSSM</span></p>
+    <p><b>这段在做什么：</b>从零实现一个最小 RSSM（编码器 → GRU 转移 → 解码器），喂它一段「位置/速度」观测序列，训练时把重建损失与「先验—后验 KL」加起来；最后打印两个数，检查模型确实在学。</p>
+    <p><b>输入/输出形状：</b>观测 <code>obs</code> 是 (B,T,D) = (16,20,8)；动作 <code>act</code> 是 (16,20,1)；每个时刻的确定性隐状态 <code>h</code> 是 (16,32)、随机隐状态 <code>z</code> 是 (16,4)；函数返回三个标量（重建误差、KL、最后状态）。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>h = self.gru(torch.cat([z, act[:, t]], -1), h)</code> —— 把「上一步的 z + 当前动作」拼成 5 维向量送进 GRU，得到新的 h。这一步是「世界模型如何随时间演化」。</li>
+      <li><b>关键行 2：</b><code>z = post_mu + post_std * torch.randn_like(post_std)</code> —— 重参数化采样：z = μ + σ·ε，这样梯度能穿过去（ε 是随机噪声）。</li>
+      <li><b>关键行 3：</b><code>kl_divergence(Normal(post_mu, post_std), Normal(prior_mu, prior_std)).sum(-1)</code> —— KL 项 = 后验 q(z|h,x) 到先验 p(z|h) 的距离；它是 7.1.8 公式的第二项。</li>
+      <li><b>关键行 4：</b><code>loss = rec + 1e-2 * kl</code> —— 总损失 = 重建 + β·KL（这里 β=0.01，取小值防止后验塌缩）。</li>
+    </ul>
+    <p><b>预期输出：</b>两行数字，形如 <code>重建 MSE = 0.0436, KL = 7.0772</code>（具体数值随随机种子略有波动；MSE 明显下降说明模型确实学到了动力学）。</p>
+    <p><b>公式对应：</b>循环体里的重参数化对应 $z_t\sim q_\phi(z_t\mid h_t,x_t)$；<code>kl_divergence(...)</code> 对应 $\beta D_{KL}[q\,\Vert\,p]$；<code>F.mse_loss(dec(...), obs)</code> 对应重建项 $-\ln p_\theta(x_t\mid h_t,z_t)$。易错：先验/后验网络输出的是 <em>log 方差</em>，必须过 softplus 换成正的标准差；β 太大 → 后验塌缩（KL=0 但重建差），太小 → 想象时先验没用。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#shape">张量形状 shape</a> · <a href="python-basics.html#read-code">五步读代码法（class / for 循环）</a> · <a href="python-basics.html#errors">报错急救表</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>RSSM 一步的损失 $L=\mathcal{L}_{\text{rec}}+\beta\,\mathcal{L}_{KL}$。设重建项（对像素求和的负对数似然）$\mathcal{L}_{\text{rec}}=1.20$；隐空间 4 维，每一维的先验为 $p=\mathcal{N}(0,1)$、后验为 $q=\mathcal{N}(0.5,0.5)$（即 $\mu_q=0.5,\ \sigma_q=0.5$）。求：(1) 单维 KL；(2) 总 KL；(3) $\beta=0.01/0.1/0.5/1.0$ 时的 $L$；(4) 若采用 free bits（每维 KL 下界 1.0 nat）时的 $L$。</p>
+    <ol class="steps">
+      <li><b>单维高斯 KL：</b>$\mathrm{KL}=\ln\frac{\sigma_p}{\sigma_q}+\frac{\sigma_q^2+(\mu_q-\mu_p)^2}{2\sigma_p^2}-\frac12=\ln\frac{1}{0.5}+\frac{0.25+0.25}{2\times1}-\frac12=0.6931+0.25-0.5=\mathbf{0.4431}$ nat。</li>
+      <li><b>4 维求和</b>（各维独立，KL 可加）：$\mathcal{L}_{KL}=4\times0.4431=\mathbf{1.7726}$。</li>
+      <li><b>代入 $\beta$：</b>$\beta=0.01$ → $L=1.20+0.01\times1.7726=1.2177$；$\beta=0.1$ → $1.20+0.1773=\mathbf{1.3773}$；$\beta=0.5$ → $1.20+0.8863=2.0863$；$\beta=1.0$ → $1.20+1.7726=\mathbf{2.9726}$。</li>
+      <li><b>free bits：</b>把每维 KL 用 $\max(\mathrm{KL}_i,1.0)$ 做下界，因 $0.4431<1.0$，故 $\mathcal{L}_{KL}^{(fb)}=4\times1.0=4.0$，$L=1.20+0.1\times4.0=\mathbf{1.60}$。</li>
+      <li><b>对照后验塌缩：</b>若 $q$ 完全等于 $p$（$\mathrm{KL}=0$），$\beta=0.1$ 时 $L=1.20$，看似更优；但此时 $z_t$ 不含任何信息量、重建会变差，这就是<b>后验塌缩（posterior collapse）</b>。</li>
+    </ol>
+    <p class="answer">答案：单维 KL ≈ 0.4431 nat，4 维总 KL ≈ 1.7726；$\beta=0.1$ 时 $L\approx1.377$，$\beta=1.0$ 时 $L\approx2.973$；加 free bits 后 $L=1.60$。</p>
+    <p>易错：KL 的单位是 nat（用 $\ln$）而不是 bit（用 $\log_2$，同一数值会变成 0.639）；$L_{KL}$ 是「逐维求和、逐样本求、再对 batch 取均值」，不能只算一维；free bits 是<strong>下界</strong>约束（防止不用 $z$），不是上界；$\beta$ 增大到 1 附近后 KL 项与重建项同量级，最容易出现塌缩。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>概念题：</strong>世界模型的定义（预测未来状态）、它与「策略」「仿真器」「视频生成模型」的关系与区别。</li>
+      <li><strong>简答题：</strong>为什么需要世界模型？三条理由（降低风险、显式建模动态、可解释规划）要能展开。</li>
+      <li><strong>对比题：</strong>像素 / 几何 / 潜空间三种表征的优缺点，及其对应的代表工作（GenAD-Vista / ViDAR / Dreamer）。</li>
+      <li><strong>LeCun 大图：</strong>六个模块的名字与作用；JEPA 的核心主张（在嵌入空间预测而不是重建像素）；为什么需要 stop-gradient 防止 collapse。</li>
+      <li><strong>易错：</strong>Dreamer 的「想象」发生在<strong>潜空间</strong>，不是生成像素；Ha 2018 的 M 模块是 <strong>MDN-RNN</strong>，不是普通 RNN。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 7.2 自动驾驶世界模型谱系（一） ============ -->
+  <h2>7.2 自动驾驶世界模型谱系（一）：预测式 GenAD 与生成式 Vista</h2>
+
+  <p>从 7.1 的「脑内沙盘」到真正能跑的系统，最大的变化是<strong>数据与规模</strong>。自动驾驶提供了一个理想试验场：视频数据海量、动作（自车轨迹）天然可得、评价标准明确（安全与效率）。讲义 p12–p19 用一条时间轴串起了 2018 到 2025 的工作，本节先给出全局地图，再精读其中两篇——GenAD（预测式、以视频预测为预训练）与 Vista（生成式、以可控未来生成为核心）。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f01_landscape.png" alt="世界模型技术谱系：RL 潜空间、视觉生成式、几何与具身三条泳道">
+    <figcaption><b>图 7-7</b>：世界模型技术谱系（按讲义 p12–p19、p44–p46、p88–p89、p130–p137 整理）：三条泳道分别是 RL/潜空间世界模型、视觉生成式世界模型、几何/具身世界模型（自制示意图）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p012.jpg" alt="讲义时间轴：从 World Models 2018 到 Vista 2024.5">
+    <figcaption><b>图 7-8</b>：讲义原版时间轴。注意三个阶段的颜色标记：RL Agents（2018.3 World Models → 2020.3 Dreamer）→ Vision（2022.6 LeCun 立场论文）→ Driving（2023.6 Tesla 通用世界模型、23.9 GAIA-1、23.11 Drive-WM、24.3 GenAD、24.5 Vista）（原讲义第 12 页，引自 <em>A Comprehensive Survey on General World Models and Beyond</em>）。</figcaption>
+  </figure>
+
+  <h3>7.2.1 从「规则」到「真实感」：两种世界观的拉扯</h3>
+  <p>讲义 p44–p46 用两页中文幻灯片总结了世界模型的发展路径，这个框架对理解整章至关重要：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>规则派（rule-based）</th><th>真实感派（realism-based）</th></tr></thead>
+      <tbody>
+        <tr><td>典型代表</td><td>CARLA、SAPIEN、Isaac Gym、AirSim、MineDojo、MetaUrban 等物理仿真器</td><td>Sora、Stable Video Diffusion、GAIA-1、GenAD、Vista</td></tr>
+        <tr><td>状态转移</td><td>基于物理规则 / 人工建模，可解释、可控</td><td>数据驱动，从海量视频里「拟合」出世界如何演化</td></tr>
+        <tr><td>优势</td><td>物理一致、可精确标注、可复现实验、安全</td><td>画面真实、覆盖长尾场景、无需人工建模</td></tr>
+        <tr><td>短板</td><td>Sim2Real 差距大、场景固定、难泛化</td><td>不符合自然规律、缺乏因果推理、可能违反物理</td></tr>
+        <tr><td>评价方式</td><td>任务成功率、物理一致性</td><td>FVD/FID 等视觉指标、人类偏好</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>讲义给出的判断是：<strong>未来的通用世界模型 = 规则（自然规律、刚性约束）+ 理论（物理知识）+ 高质量视频数据（通识）+ 人类价值对齐</strong>。换句话说，「好看」与「守规矩」不能二选一，ReSim（7.4）正是朝这个方向走的一步——用仿真补齐规则与危险场景，用真实数据补齐视觉真实感。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p045.jpg" alt="讲义中文页：世界模型规则性 vs 真实性">
+    <figcaption><b>图 7-9</b>：规则性 vs 真实性两条发展路径：左边是强化学习时代的物理仿真器（Small GANs → 高质量视频数据 → Large Diffusers），右边是视觉世界模型路线（原讲义第 45 页）。</figcaption>
+  </figure>
+
+  <h3>7.2.2 论文导读：GenAD（CVPR 2024 Highlight）</h3>
+  <p class="paper-meta">Jiazhi Yang, Shenyuan Gao, Yihang Qiu, Li Chen, Tianyu Li, Bo Dai, Kashyap Chitta, Penghao Wu, Jia Zeng, Ping Luo, Jun Zhang, Andreas Geiger, Yu Qiao, Hongyang Li · CVPR 2024（Highlight）· arXiv 2403.09630 · 关键词：视频预测、OpenDV-2K、零样本泛化、动作条件、规划</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>用「网络规模的无标注驾驶视频 + 视频预测任务」预训练一个 59 亿参数的视频生成模型 GenAD，就能在没见过 Waymo/KITTI/Cityscapes 的情况下零样本预测未来，并进一步改造成语言条件预测、动作条件仿真与轻量规划器。</p>
+    <p><strong>要解决的问题：</strong>现有自动驾驶模型依赖<strong>带标注数据</strong>（3D 框、地图、轨迹），采集与标注昂贵、难以规模化，导致泛化差。LLM 的经验是「海量无标注数据 + 自监督目标」能带来泛化；GenAD 想在驾驶领域复刻这条路径——把「预测未来视频」当作预训练任务。</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>数据即方法</strong>：从 YouTube 收集全球驾驶视频，构建 <strong>OpenDV-2K</strong> 数据集，并用 VLM/LLM 自动生成配对的文本描述（command/context）——这样「无标注视频」变成了「弱标注」。</li>
+    <li><strong>任务即预训练</strong>：把世界模型学习写成<strong>视频预测</strong>：给定历史帧（和可选文本命令），预测未来若干帧。不需要任何 3D 标注，损失就是去噪扩散损失。</li>
+    <li><strong>模型结构</strong>：GenAD = SDXL（2.7B）+ 时序推理块（Temporal Reasoning Blocks，2.5B）+ CLIP-Text（0.7B），总计约 5.9B；在 SDXL 的图像先验上通过时空注意力学驾驶动态，比从头训视频模型便宜得多。</li>
+    <li><strong>多任务改造</strong>：① 零样本预测（不微调直接预测新数据集）；② 语言条件预测（自由文本指令控制未来）；③ 动作条件预测（未来轨迹条件化，当仿真器用）；④ 规划（用 GenAD 的预测能力为候选轨迹打分/引导，训练过程比 UniAD 快约 3400 倍，是 CVPR 最佳论文 UniAD 的高效替代路线）。</li>
+    <li><strong>与课程的联系</strong>：SDXL 属于潜空间扩散（第 3 章生成模型 + 第 4 章基础模型的结合）；「预训练 + 下游适配」正是第 4 章 LLM 范式的驾驶版本。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p029.jpg" alt="GenAD 总览：OpenDV-2K 数据、GenAD 模型、四类任务">
+    <figcaption><b>图 7-10</b>：GenAD 总览：左边是 OpenDV-2K 数据（YouTube 视频 + 公共数据集 + VLM 生成的配对文本），中间是 GenAD 迭代去噪预测未来帧，右边是四类任务（零样本泛化、语言条件、动作条件仿真、规划）（原讲义第 29 页，引自 GenAD, CVPR 2024）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>OpenDV-2K 是当时最大的自动驾驶视频数据集：讲义 p31 给出 <strong>2059 小时、709 个地区</strong>（另有一处讲义页记作 1700 小时、244 城市，属于不同版本的统计口径；论文摘要表述为 over 2000 hours）。评测覆盖零样本视频预测（对比通用视频生成与驾驶专用方法，指标 FVD/FID 与人类偏好）、语言条件预测、动作条件仿真，以及规划受益。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p032.jpg" alt="GenAD 模型构成：5.9B = SDXL + Temporal Reasoning Blocks + CLIP-Text">
+    <figcaption><b>图 7-11</b>：GenAD 的模型构成与训练策略：以图像生成模型 SDXL 为基础，加入时序推理块改造为视频预测模型（原讲义第 32 页）。</figcaption>
+  </figure>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>视频预测的损失在像素/潜空间，<strong>不保证物理正确</strong>：模型可能生成「看起来合理但动力学错误」的未来。</li>
+      <li>推理昂贵（5.9B 扩散模型），难以直接进车端实时闭环；规划应用需要蒸馏或轻量化。</li>
+      <li>OpenDV 的视频主要来自网络，视角、标定、动作质量参差不齐，训练数据的「动作」其实是从视频反推的（弱监督）。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>§3（数据构建与视频预测任务）→ §4（模型结构与训练）→ §5（四类任务实验）；重点看图 2（总览）与表 1/2（零样本对比）。<strong>前置知识：</strong>潜空间扩散模型、CLIP、视频预测的 FVD 指标。</p>
+    <ol>
+      <li>为什么「视频预测」可以作为自动驾驶的预训练任务？它隐式地学到了哪些能力（语义、几何、动力学）？</li>
+      <li>零样本泛化到 Waymo/KITTI 时，模型靠的是什么不变性？如果换成夜间暴雨场景，还会成立吗？</li>
+      <li>GenAD 的「规划」与 UniAD 的端到端规划在计算上差 3400 倍，这个数字背后的机制是什么？代价是什么？</li>
+    </ol>
+  </div>
+
+  <h3>7.2.3 代码实验：视频预测玩具（一维世界模型）</h3>
+  <p>GenAD 的核心是「用历史帧预测未来帧」。为了看清「世界模型是否真的学到了动力学」，我们做一个极小的一维实验：视频里只有一个高斯亮斑以恒定速度右移，比较<strong>「复制最后一帧」的基线</strong>和<strong>「从历史帧学到的线性世界模型」</strong>在多步预测上的差别。</p>
+
+  <div class="code-block"><pre><code class="language-python"># 一维"视频"预测玩具：比较复制基线与学到的世界模型（numpy，无需 torch）
+import numpy as np
+np.random.seed(0)
+
+W, T = 48, 30
+
+def make_video(speed=0.6, noise=0.05):
+    """一维视频：高斯亮斑以 speed 像素/帧向右移动，带观测噪声。"""
+    frames = []
+    for t in range(T):
+        x = np.arange(W)
+        center = (4 + speed * t) % W
+        frames.append(np.exp(-0.5 * ((x - center) / 2.5) ** 2) + noise * np.random.randn(W))
+    return np.array(frames)                       # (T, W)
+
+def make_pairs(video, k=3):
+    """用前 k 帧预测下一帧。"""
+    X = np.stack([video[i - k:i] for i in range(k, len(video))])   # (N, k, W)
+    y = video[k:]                                                   # (N, W)
+    return X, y
+
+def fit_linear(X, y, lr=0.01, steps=3000):
+    """线性世界模型：concat 前 k 帧 -> 下一帧。"""
+    N, k, Wd = X.shape
+    Wm = np.zeros((Wd, k * Wd))
+    b = np.zeros(Wd)
+    for _ in range(steps):
+        Xf = X.reshape(N, -1)
+        pred = Xf @ Wm.T + b
+        grad = 2 * (pred - y) / N                 # dL/dpred, L = MSE
+        Wm -= lr * (grad.T @ Xf) / k
+        b -= lr * grad.sum(0)
+    return Wm, b
+
+def rollout(Wm, b, hist, steps):
+    """自回归多步 rollout：把自己的预测当作下一步的输入。"""
+    hist = hist.copy()
+    preds = []
+    for _ in range(steps):
+        nxt = (hist.reshape(1, -1) @ Wm.T + b)[0]
+        preds.append(nxt)
+        hist = np.vstack([hist[1:], nxt])          # 滑动窗口
+    return np.array(preds)
+
+mse = lambda p, q: float(np.mean((p - q) ** 2))
+X, y = make_pairs(make_video(0.6))
+Wm, b = fit_linear(X, y)
+
+def evaluate(speed, tag):
+    """在同一运动速度（speed）下评测：单步误差 + 10 步 rollout 误差。"""
+    Xt, yt = make_pairs(make_video(speed))
+    copy_baseline = np.array([Xt[i, -1] for i in range(len(Xt))])   # 复制最后一帧
+    wm_pred = Xt.reshape(len(Xt), -1) @ Wm.T + b
+    roll = rollout(Wm, b, Xt[0], steps=10)
+    print('%s（速度 %.2f）单步: 复制基线 %.4f | 世界模型 %.4f ；10 步 rollout 误差 %.4f'
+          % (tag, speed, mse(copy_baseline, yt), mse(wm_pred, yt), mse(roll, yt[:10])))
+
+evaluate(0.6, '同分布')      # 与训练集相同速度
+evaluate(0.15, '分布偏移')   # 速度变了：世界模型的优势会消失
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 7.2.3 视频预测玩具</span></p>
+    <p><b>这段在做什么：</b>造一段「一维视频」（高斯亮斑匀速右移），用最近 3 帧学一个线性世界模型预测下一帧；然后分别在与训练同速、以及换了速度（分布偏移）两种情况下，和「复制最后一帧」的基线比误差，最后做 10 步自回归 rollout 看误差如何累积。</p>
+    <p><b>输入/输出形状：</b>视频 <code>video</code> 是 (T,W) = (30,48)；训练样本 <code>X</code> 是 (27,3,48)（27 个样本、每个含 3 帧、每帧 48 列）、标签 <code>y</code> 是 (27,48)；<code>Wm</code> 是 (48,144)、<code>b</code> 是 (48,)；输出是若干 MSE 浮点数。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>frames.append(np.exp(-0.5*((x-center)/2.5)**2) + noise*np.random.randn(W))</code> —— 用一个高斯函数画出「亮斑」，这就是一维视频的一帧，代码里的「世界」就这三行。</li>
+      <li><b>关键行 2：</b><code>pred = Xf @ Wm.T + b</code> —— 一次矩阵乘法同时算 27 个样本的预测，是 NumPy 最常用的「批量」写法。</li>
+      <li><b>关键行 3：</b><code>hist = np.vstack([hist[1:], nxt])</code> —— 滑动窗口：把最老的一帧丢掉、把新预测接在末尾，这就是自回归 rollout。</li>
+      <li><b>关键行 4：</b><code>mse(copy_baseline, yt)</code> 与 <code>mse(wm_pred, yt)</code> —— 同一套数据上比「复制基线」与「学到的世界模型」，只看单步会误判，要结合 rollout 一起看。</li>
+    </ul>
+    <p><b>预期输出：</b>四行左右，形如「同分布（速度 0.60）单步：复制基线 0.0072 | 世界模型 0.0029；10 步 rollout 误差 0.0033」与「分布偏移（速度 0.15）：0.0053 | 0.0100；rollout 0.0585」——同分布时世界模型更好，换了速度后优势消失，说明它学的是训练分布内的动力学。</p>
+    <p><b>公式对应：</b><code>fit_linear</code> 训练的是 $p_\theta(x_{t+1}\mid x_{t-k+1..t})$ 的线性近似；<code>rollout</code> 就是「想象」。补充两点：①「复制最后一帧」是很强的基线，很多视频预测模型单步都打不过它；② rollout 越长误差越大且不可逆，这正是 Vista 用 latent replacement、ReSim 用高噪声采样的原因。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#numpy">NumPy 数组</a> · <a href="python-basics.html#broadcast">广播与矩阵乘法 @</a> · <a href="python-basics.html#index">切片 [1:]、[:10]</a>。</p>
+  </div>
+
+  <h3>7.2.4 论文导读：Vista（NeurIPS 2024）</h3>
+  <p class="paper-meta">Shenyuan Gao, Jiazhi Yang, Li Chen, Kashyap Chitta, Yihang Qiu, Andreas Geiger, Jun Zhang, Hongyang Li · NeurIPS 2024 · arXiv 2405.17398 · 关键词：高保真未来生成、统一条件、多模态动作控制、长时 rollout、reward model</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>Vista 把「驾驶世界模型」做成一个高保真、可长时 rollout、且能用<strong>多种动作模态</strong>（高层命令/目标点，低层轨迹/角度/速度）控制的未来视频生成器，并首次证明它自身可以充当<strong>可泛化的奖励模型</strong>来评估真实动作。</p>
+    <p><strong>要解决的问题：</strong>已有驾驶世界模型有三个硬伤：泛化不到没见过的环境、关键细节（运动物体、结构）预测不准、动作可控性单一。Vista 逐条给出工程解法。</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>两阶段训练</strong>：Stage 1 在 OpenDV（大规模无标注视频）上学「预测与泛化」；Stage 2 在 OpenDV + nuScenes（有标注、有动作）上学「可控性」。数据组合（data composition）是关键 #2。</li>
+    <li><strong>统一条件注入（unified conditioning）</strong>：把高层意图（command、goal point）与低层机动（trajectory、angle、speed）都编码成控制信号，通过 projection + zero-init 注入扩散模型——这是关键 #1。zero-init 保证训练初期不破坏预训练权重。</li>
+    <li><strong>两个新损失</strong>：针对运动实例（moving instances）与结构信息（structural information）设计额外损失，提高高分辨率下关键细节的保真度。</li>
+    <li><strong>长时 rollout 的 latent replacement</strong>：把历史帧的 latent 注入当前生成，作为一致性先验，避免自回归生成越走越糊。</li>
+    <li><strong>自建奖励</strong>：用 Vista 自己对不同动作未来的预测质量构造可泛化 reward，用于真实动作评估（不需要 ground-truth 动作）。</li>
+    <li><strong>与课程的联系：</strong>扩散模型的 score matching、条件注入（classifier-free guidance 的变体）、预训练-微调范式；也是第 3 章生成模型在驾驶场景的完整落地案例。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p040.jpg" alt="Vista 两阶段训练与统一条件注入">
+    <figcaption><b>图 7-12</b>：Vista 的两阶段训练：Stage 1 在 OpenDV 上学泛化，Stage 2 用 LoRA 在 OpenDV + nuScenes 上学可控性；右侧是统一条件注入（zero-init projection + 多模态动作控制）（原讲义第 40 页，引自 Vista, NeurIPS 2024）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>训练数据规模：讲义 p18 记录为约 <strong>2k 小时 YouTube 驾驶视频</strong>（Stage 1）+ nuScenes 标注数据（Stage 2）。论文报告：在超过 70% 的对比中优于最先进的通用视频生成器；相比最好的驾驶世界模型，<strong>FID 改善 55%、FVD 改善 27%</strong>；并用自建 reward 在真实动作评估上验证。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p043.jpg" alt="Vista 失败案例页">
+    <figcaption><b>图 7-13</b>：讲义专门留下一页讲 Vista 的失败案例——即使是最好的驾驶世界模型，在长时 rollout、遮挡与极端场景下仍会崩坏；「生成得好看」不等于「世界模型可靠」（原讲义第 43 页）。</figcaption>
+  </figure>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>长时 rollout 仍会漂移（讲义 p43 的 failures 页就是证据）；latent replacement 只能缓解，不能根治。</li>
+      <li>动作条件依赖标注数据（nuScenes 规模有限），在真实世界动作空间上的泛化仍受数据约束。</li>
+      <li>生成速度慢；作为在线规划器的成本高，更多作为「离线仿真/评估器」使用。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>§3.1（两阶段训练与数据组合）→ §3.2（统一条件与两种损失）→ §3.3（latent replacement）→ §4（奖励模型实验）；重点看图 2 与「action controllability」实验。<strong>前置知识：</strong>扩散模型条件生成、LoRA、FVD/FID。</p>
+    <ol>
+      <li>为什么条件注入要用 zero-init projection？如果直接随机初始化会怎样？</li>
+      <li>Vista 的 reward 是「用生成质量给动作打分」，这与 ReSim 的 Video2Reward（用仿真器违规分数监督）有什么本质差别？</li>
+      <li>如果只能保留一个设计，你会保留「统一条件」还是「latent replacement」？说明理由。</li>
+    </ol>
+  </div>
+
+  <h3>7.2.5 讨论题 2：固定数据预算怎么分配？</h3>
+  <p>讲义 p20 的讨论题：给定固定数据预算，你会把钱花在<strong>大规模视频</strong>、<strong>机器人/驾驶轨迹</strong>，还是<strong>两者混合</strong>？每种数据能教什么、还缺什么？结合本章工作可以给出一张实用的对照：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>数据源</th><th>能教会世界模型什么</th><th>缺什么</th><th>代表使用者</th></tr></thead>
+      <tbody>
+        <tr><td>网络驾驶视频（无标注）</td><td>视觉真实感、场景多样性、长尾天气/城市</td><td>精确动作、3D 几何、危险/非专家行为</td><td>GenAD、Vista Stage 1</td></tr>
+        <tr><td>带标注驾驶数据（nuScenes 等）</td><td>动作—结果对应、轨迹可控性</td><td>规模小、场景偏安全</td><td>Vista Stage 2、Drive-WM</td></tr>
+        <tr><td>物理仿真（CARLA）</td><td>非专家动作、碰撞、精确奖励信号</td><td>视觉不真实、Sim2Real 差距</td><td>ReSim、Failure-Aware RL</td></tr>
+        <tr><td>真实机器人轨迹</td><td>接触动力学、操作技能、失败恢复</td><td>规模极小、硬件成本高</td><td>RISE、VLAW、WMPO</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>结论：<strong>没有一种数据够用</strong>。合理做法是「真实数据提供真实感与常识、仿真数据提供危险动作与稠密奖励、真机数据校准接触物理」——这正是 7.4 ReSim 与 7.6 各篇具身论文的共同配方。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>数字记忆：</strong>GenAD 参数量约 5.9B（SDXL 2.7B + 时序块 2.5B + CLIP-Text 0.7B）；OpenDV-2K 约 2000+ 小时、709 个地区；GenAD 规划训练比 UniAD 快约 3400 倍。</li>
+      <li><strong>简答：</strong>GenAD 为什么用「视频预测」当预训练任务？它如何得到文本条件？</li>
+      <li><strong>简答：</strong>Vista 的三个关键设计（统一条件、数据组合、latent replacement）分别解决什么问题。</li>
+      <li><strong>对比：</strong>规则仿真器 vs 生成式世界模型的优缺点（7.2.1 的对照表）；为什么两者要结合。</li>
+      <li><strong>易错：</strong>GenAD 是 CVPR 2024 Highlight，Vista 是 NeurIPS 2024；Vista 不是「直接用动作控制」而是<strong>统一条件</strong>（含高层命令与低层机动）。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 7.3 自动驾驶世界模型谱系（二） ============ -->
+  <h2>7.3 自动驾驶世界模型谱系（二）：几何式 ViDAR、自回归 GAIA-1 与想象-决策 Drive-WM</h2>
+
+  <p>GenAD 与 Vista 是「预测式/生成式」的代表：目标是把未来<strong>画出来</strong>或<strong>生成出来</strong>。但视频预测有两个隐忧：一是像素级损失里塞满了不可预测的细节，学到的表征未必对控制有用；二是生成出来的未来<strong>有没有物理正确性</strong>没人保证。本节三条互补的路线：ViDAR 用<strong>几何</strong>（点云）当预测目标，GAIA-1 用<strong>离散 token 自回归</strong>统一视频/文本/动作，Drive-WM 则把预测直接接进<strong>决策</strong>闭环。</p>
+
+  <h3>7.3.1 论文导读：ViDAR（CVPR 2024）</h3>
+  <p class="paper-meta">Zetong Yang, Li Chen, Yanan Sun, Hongyang Li · CVPR 2024 · arXiv 2312.17655 · 关键词：视觉点云预测、自监督预训练、Latent Rendering、3D 几何、端到端驾驶</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>提出「视觉点云预测」（Visual Point Cloud Forecasting）作为预训练任务——只用历史多视角图像，预测未来点云；这个任务同时逼模型学<strong>语义 + 3D 几何 + 时序动态</strong>，从而显著提升下游 3D 检测、运动预测与规划。</p>
+    <p><strong>要解决的问题：</strong>通用视觉预训练（如 DINOv2）在驾驶场景不够用：它关注主要物体、忽略细节，也没有显式的 3D 几何与时序理解。而视觉驾驶模型恰恰需要 simultaneously 具备语义、3D 结构与时序动态。ViDAR 问：能不能设计一个<strong>不需要人工 3D 标注</strong>的预测式预训练任务，把这三件事一起学掉？</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>Motivation：数据配比</strong>：讲义 p50 指出，原始传感器数据占约 <strong>95%</strong>，而人工标注的轨迹数据仅约 <strong>5%</strong>。既然 95% 的数据没被利用，就应该设计一个能用原始几何数据自监督的预训练任务。</li>
+    <li><strong>任务定义</strong>：输入历史多帧多视角图像 $I_{t-K..t}$，输出未来若干帧的点云 $\hat{P}_{t+1..t+n}$；监督信号来自传感器（LiDAR）真值点云，不需要人工标注。</li>
+    <li><strong>History Encoder</strong>：从图像提取 BEV（鸟瞰图）特征，作为几何隐表示。</li>
+    <li><strong>Latent Rendering（核心创新）</strong>：在<strong>特征空间</strong>做体渲染（volume rendering in feature space），把 2D 图像特征「升维」到 3D 空间；并用 <strong>multi-group 设计</strong>处理同一条 BEV 射线上存在多个真值点的情况（深度歧义）。</li>
+    <li><strong>Future Decoder + 自回归</strong>：用 future BEV queries 与 <strong>ego-motion（自车运动）</strong>作为条件，迭代预测未来 BEV 特征并解码成点云；预测结果再作为下一步输入（自回归管线）。</li>
+    <li><strong>与课程的联系</strong>：NeRF 式体渲染（第 3 章几何/视觉）、BEV 表征、自监督预训练；ViDAR 是「用几何约束做表征学习」的典型范例，和 LeCun 的 JEPA 思路（在更有结构的目标空间预测）一脉相承。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p050.jpg" alt="ViDAR 动机：原始传感器数据约 95%，轨迹标注约 5%">
+    <figcaption><b>图 7-14</b>：ViDAR 的动机：原始传感器数据（约 95%）几乎没被用于预训练，而人工标注的轨迹数据只占约 5%（原讲义第 50 页，引自 ViDAR, CVPR 2024）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f05_vidar.png" alt="ViDAR 管线：History Encoder → Latent Rendering → Future Decoder → 未来点云">
+    <figcaption><b>图 7-15</b>：ViDAR 整体管线：多帧多视角图像经 History Encoder 得到 BEV 特征，在特征空间做体渲染（Latent Rendering）得到几何隐表示，再由受自车运动指导的 Future Decoder 自回归预测未来点云（自制示意图，依据讲义 p60–p67）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p060.jpg" alt="ViDAR 框架图：预训练任务与下游任务">
+    <figcaption><b>图 7-16</b>：讲义原版 ViDAR 框架：上半部分是「多帧多视角图像 → 视觉点云预测 → 多帧点云」的预训练任务，下半部分是 History Encoder / Latent Rendering / Future Decoder 的细节（原讲义第 60 页）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>在 nuScenes 等驾驶数据集上预训练，然后把预训练好的视觉编码器接到下游任务（3D 检测、运动预测、端到端规划）。论文报告：<strong>3D 检测 +3.1% NDS</strong>、运动预测误差约<strong>降低 10%</strong>、规划<strong>碰撞率约降低 15%</strong>。讲义还给了两个定性结论（p68–p71）：ViDAR 能有效建模<strong>自车相对运动</strong>（把自车运动作为条件后，预测出的点云会随动作改变）与其他物体的运动；并且强调了 takeaway：视觉世界模型的关键挑战是「不感知几何约束」，而 ViDAR 用点云预测把几何约束显式加了回来，但仍受数据与模型规模限制。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>点云预测的监督依赖 LiDAR；纯视觉车（无 LiDAR）如何获得高质量几何真值？可用深度估计或仿真替代，但会引入误差。</li>
+      <li>点云语义弱、可视化差，难以像视频世界模型那样直接做「人类可检查的仿真」。</li>
+      <li>论文自述仍受数据与模型规模限制——这是 7.5「scaling」讨论的伏笔（讲义 p117 甚至拿 ViDAR 的 200MB 参数量与 7B/30B/60B 大视觉模型对比）。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>§3（方法：History Encoder → Latent Rendering → Future Decoder）→ §4（下游实验）；重点看 Latent Rendering 的公式与 multi-group 设计（讲义 p64–p66）。<strong>前置知识：</strong>NeRF/体渲染、BEV 感知、点云表示与 Chamfer 距离。</p>
+    <ol>
+      <li>为什么在「特征空间」做体渲染，而不是先渲染成深度图再预测点云？</li>
+      <li>多条真值落在同一条 BEV 射线上时，如果不做 multi-group 会发生什么？</li>
+      <li>如果不用 LiDAR，能否用「预测未来深度」替代「预测未来点云」？两者的监督信号质量差在哪？</li>
+    </ol>
+  </div>
+
+  <h3>7.3.2 代码实验：点云的几何投影与自车运动</h3>
+  <p>ViDAR 的关键物理量是<strong>自车运动</strong>：世界是静止的，车在动，所以同一批点在车体坐标系下的坐标会反向变化。下面用 30 行代码复现这个几何关系，并计算预测点云与真值点云之间的 Chamfer 距离（点云预测的标准指标）。</p>
+
+  <div class="code-block"><pre><code class="language-python"># 点云预测的几何基础：自车运动变换 + 相机投影 + Chamfer 距离
+import numpy as np
+np.random.seed(0)
+
+def rotz(deg):
+    a = np.deg2rad(deg)
+    c, s = np.cos(a), np.sin(a)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+def make_T(R=np.eye(3), t=np.zeros(3)):
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = t
+    return T
+
+# 自车在相邻两帧之间：前进 1.0 m、偏航 2 度（车体坐标系下的相对运动）
+T_ego = make_T(rotz(2.0), np.array([1.0, 0.0, 0.0]))
+
+# 造 200 个 LiDAR 点（前方扇形，5~40 m）
+radius = np.random.uniform(5, 40, 200)
+theta = np.random.uniform(-np.pi / 3, np.pi / 3, 200)
+z = np.random.uniform(-1.5, 0.5, 200)
+P_t = np.stack([radius * np.cos(theta), radius * np.sin(theta), z], -1)   # (N,3)
+
+# 世界静止 + 自车运动 => t 帧的点在 t+1 帧车体系下的坐标
+P_h = np.concatenate([P_t, np.ones((len(P_t), 1))], -1)                   # (N,4) 齐次
+P_t1_pred = (np.linalg.inv(T_ego) @ P_h.T).T[:, :3]                       # 世界->新自车系
+
+# 用 t+1 帧相机把预测点投影回图像，验证几何一致性
+# 车体系约定：x 向前、y 向左、z 向上；相机系约定：x 向右、y 向下、z 向前
+R_cam = np.array([[0.0, 1.0, 0.0],
+                  [0.0, 0.0, -1.0],
+                  [1.0, 0.0, 0.0]])          # 车体系 -> 相机系
+K = np.array([[500.0, 0.0, 640.0],
+              [0.0, 500.0, 360.0],
+              [0.0, 0.0, 1.0]])              # 焦距 500，主点 (640, 360)
+def project(points, K, R=R_cam):
+    Pc = (R @ points.T).T                    # (N,3) 相机坐标系
+    uv = (K @ Pc.T).T
+    return uv[:, :2] / uv[:, 2:3], Pc[:, 2]  # 像素坐标, 深度
+
+uv, depth = project(P_t1_pred, K)
+print('预测点云 %d 个点，深度范围 %.1f ~ %.1f m' % (len(uv), depth.min(), depth.max()))
+print('前 3 个点的像素坐标:', np.round(uv[:3], 1).tolist())
+
+# Chamfer 距离（越小越好）：预测点云 vs 带噪声的"真值"
+def chamfer(A, B):
+    d2 = ((A[:, None, :] - B[None, :, :]) ** 2).sum(-1)   # (N,M) 成对平方距离
+    return float(d2.min(1).mean() + d2.min(0).mean())     # 双向最近邻平均
+
+P_gt = P_t1_pred + np.random.normal(0, 0.15, P_t1_pred.shape)   # 模拟 15 cm 预测误差
+print('Chamfer 距离 ≈ %.3f（与注入的 0.15 m 噪声同量级）' % chamfer(P_t1_pred, P_gt))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应 7.3.2 点云投影</span></p>
+    <p><b>这段在做什么：</b>自己「造」200 个 LiDAR 点，再把它们从这一帧的车体系变换到下一帧的车体系（模拟自车前进 1 m、偏航 2°），最后用相机内参投影成像素坐标、算一次 Chamfer 距离。整段就是 ViDAR「预测未来点云」的最小几何内核。</p>
+    <p><b>输入/输出形状：</b><code>P_t</code> 点云 (N,3) = (200,3)；齐次坐标 <code>P_h</code> (200,4)；自车变换 <code>T_ego</code> (4,4)；投影结果 <code>uv</code> (200,2)、<code>depth</code> (200,)；Chamfer 距离是一个标量。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>P_h = np.concatenate([P_t, np.ones((len(P_t), 1))], -1)</code> —— 给每个三维点补一个 1，变成 (x,y,z,1)，这样才能和 4×4 矩阵相乘（齐次坐标）。</li>
+      <li><b>关键行 2：</b><code>P_t1_pred = (np.linalg.inv(T_ego) @ P_h.T).T[:, :3]</code> —— 求逆 → 矩阵乘 → 转置回来 → 取前 3 列；<code>@</code> 就是矩阵乘法。</li>
+      <li><b>关键行 3：</b><code>uv = (K @ Pc.T).T; uv[:, :2] / uv[:, 2:3]</code> —— 先乘内参 K，再除以深度（齐次除法），得到像素坐标；公式就是 $u=f_xX/Z+c_x$。</li>
+      <li><b>关键行 4：</b><code>d2.min(1).mean() + d2.min(0).mean()</code> —— Chamfer：对每个点找对面最近点（沿第 1 维取 min）再平均，双向相加。</li>
+    </ul>
+    <p><b>预期输出：</b>三行左右：「预测点云 200 个点，深度范围 2.1 ~ 37.7 m」「前 3 个点的像素坐标 [[401.2, 376.6], [845.6, 353.3], [484.8, 387.1]]」「Chamfer 距离 ≈ 0.132」。</p>
+    <p><b>公式对应：</b>就是图上标注的 $d\,[u,v,1]^T=K(Rp_w+t)$；<code>T_ego</code> 是 4×4 齐次变换，取逆即「世界坐标 → 新自车坐标」。易错：车前进时前方静止点在车体系下应该<strong>向后移动</strong>（可用它检查矩阵乘的方向对不对）；Chamfer 对点云密度/顺序不敏感，是点云预测的标准指标，但不衡量表面是否光滑。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#numpy">NumPy 数组</a> · <a href="python-basics.html#index">切片 [:, :3]、[:, 2:3]</a> · <a href="python-basics.html#shape">形状 shape</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>相机内参 $f_x=f_y=500$，主点 $(c_x,c_y)=(640,360)$，图像分辨率 $1280\times720$。已知三个点在<strong>相机坐标系</strong>下的坐标（单位 m）：$P_1=(X,Y,Z)=(5,1,20)$、$P_2=(10,2,20)$、$P_3=(3,0,0)$。求每个点的像素坐标 $(u,v)$，并判断是否落在图像视野内。</p>
+    <ol class="steps">
+      <li><b>投影公式：</b>$u=f_x\frac{X}{Z}+c_x,\qquad v=f_y\frac{Y}{Z}+c_y$（要求 $Z&gt;0$，即点在相机前方）。</li>
+      <li><b>$P_1$：</b>$u=500\times\frac{5}{20}+640=125+640=\mathbf{765}$；$v=500\times\frac{1}{20}+360=25+360=\mathbf{385}$；深度 $Z=20$ m。因 $0\le u\le1279$、$0\le v\le719$，<b>在视野内</b>。</li>
+      <li><b>$P_2$：</b>$u=500\times\frac{10}{20}+640=250+640=\mathbf{890}$；$v=500\times\frac{2}{20}+360=50+360=\mathbf{410}$；同样<b>在视野内</b>，且比 $P_1$ 更靠右（横向偏移更大）。</li>
+      <li><b>$P_3$：</b>$Z=0$，投影会除以 0——<b>无效点</b>（位于相机平面上，物理上不可投影）。</li>
+      <li><b>车体系换算：</b>若点给在车体系（$x$ 前、$y$ 左、$z$ 上），需先换成相机系 $(X,Y,Z)=(y,-z,x)$。例：车体系 $(20,5,1)$（前方 20 m、左侧 5 m、高 1 m）→ 相机系 $(5,-1,20)$ → $u=765,\ v=500\times\frac{-1}{20}+360=\mathbf{335}$。</li>
+    </ol>
+    <p class="answer">答案：$P_1\to(765,385)$（视野内，深 20 m）；$P_2\to(890,410)$（视野内）；$P_3$ 无效（$Z=0$）；车体系点 $(20,5,1)\to(765,335)$。</p>
+    <p>易错：$f$ 与 $c$ 的单位必须一致（像素）；忘记判断 $Z\le0$ 会把车后方的点「投影」到错误位置；车体系与相机系的坐标轴约定不同（$y$ 左 vs $Y$ 下、$z$ 上 vs $Z$ 前），漏掉 $Y=-z$ 的负号会让 $v$ 上下颠倒。</p>
+  </div>
+
+  <h3>7.3.3 论文导读：GAIA-1（arXiv 2309.17080, 2023）</h3>
+  <p class="paper-meta">Anthony Hu, Lloyd Russell, Hudson Yeo, Zak Murez, George Fedoseev, Alex Kendall, Jamie Shotton, Gianluca Corrado（Wayve）· arXiv 2309.17080（2023，技术报告）· 关键词：生成式世界模型、自回归 Transformer、离散 token、文本/动作条件、视频解码器</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>把世界模型写成<strong>无监督序列建模</strong>——把视频帧、文本、动作都编码成离散 token，用自回归 Transformer 预测下一个图像 token，再由视频解码器还原成高时间分辨率视频，从而生成<strong>可控</strong>的逼真驾驶场景。</p>
+    <p><strong>要解决的问题：</strong>如何预测「车辆动作导致的各种可能未来」？现有方法的局限是：带标注数据难以规模化，仿真数据维度低、难以捕捉真实世界复杂性。GAIA-1 的目标是把世界模型与生成式视频生成结合，既保证真实感，又学到有意义的表示。</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>统一 token 化</strong>：图像/视频用 image tokenizer 编码成离散 token；文本（场景描述、驾驶意图）与动作（速度、曲率等自车控制量）也各自编码成 token 序列——所有输入落到同一个「词表」里。</li>
+    <li><strong>自回归 Transformer 世界模型</strong>：以过去的图像 token + 文本 token + 动作 token 为条件，预测下一个图像 token。本质上是把「世界演化」当成一句话来写。</li>
+    <li><strong>视频解码器</strong>：把预测出的图像 token 映射回像素空间，并在<strong>更高时间分辨率</strong>上生成视频（token 序列是低帧率的，解码器负责补帧）。</li>
+    <li><strong>DINO 蒸馏的 tokenizer</strong>：训练 image tokenizer 时，除了重建损失，还回归预训练 DINO 模型的隐特征——让压缩后的 token 保留<strong>语义</strong>而不只是像素。这是 GAIA-1 的「隐藏技巧」。</li>
+    <li><strong>top-k 采样</strong>：生成时从最可能的 k 个 token 中采样，兼顾<strong>多样性</strong>（同一场景的不同未来）与<strong>真实性</strong>。</li>
+    <li><strong>与课程的联系</strong>：自回归语言模型（第 4 章）→ 视觉 token（VQ-VAE，第 3 章）→ 世界模型；「把一切离散化后统一做下一 token 预测」是 2023–2024 年最重要的范式之一。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f04_gaia1.png" alt="GAIA-1 管线：视频/文本/动作编码成 token，自回归 Transformer 预测下一个图像 token，视频解码器还原">
+    <figcaption><b>图 7-17</b>：GAIA-1 管线：历史视频、文本描述、自车动作分别编码成 token 序列，自回归 Transformer 预测下一个图像 token，视频解码器把 token 还原为高时间分辨率的可控未来视频（自制示意图，依据讲义 p76–p78）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p077.jpg" alt="GAIA-1 方法：自回归 transformer 预测下一图像 token">
+    <figcaption><b>图 7-18</b>：讲义原版 GAIA-1 方法示意图：图像、动作、文本都被编码为 token 序列，world model 以自回归方式预测下一个图像 token（原讲义第 77 页，引自 GAIA-1, arXiv:2309.17080）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>GAIA-1 在约 <strong>4,700 小时</strong>的驾驶数据上训练（讲义 p16 记录为伦敦、香港等城市）。实验展示了粗粒度控制（如转向动作控制 ego 行为）与细粒度控制（文本描述场景），并分析了 emergent properties：模型自发学到了高层场景结构、场景动态、上下文理解与几何理解。论文为技术报告（没有统一的 benchmark 数字），重点在生成质量与可控性。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>自回归逐 token 生成很慢，实时性差；长视频的误差/一致性也难保证。</li>
+      <li>离散化会丢失细节，tokenizer 的重建误差直接成为世界模型的上限。</li>
+      <li>「生成得真实」不等于「物理正确」：GAIA-1 之后的 Discussion 3（p47）专门问这个问题。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>方法三小节（tokenizer → world model → video decoder，对应讲义 p76–p78）→ 实验里的可控性演示；重点看图 2 的 token 拼接方式。<strong>前置知识：</strong>VQ-VAE、自回归语言模型、top-k/top-p 采样。</p>
+    <ol>
+      <li>为什么要把动作和文本也变成 token，而不是作为连续向量注入？两种做法各有什么代价？</li>
+      <li>tokenizer 蒸馏 DINO 特征带来什么好处？如果不蒸馏，模型会优先保留哪类信息？</li>
+      <li>GAIA-1 的 top-k 采样与 LLM 的采样有什么相同的动机？k 太大/太小分别会怎样？</li>
+    </ol>
+  </div>
+
+  <h3>7.3.4 论文导读：Drive-WM / Driving into the Future（CVPR 2024）</h3>
+  <p class="paper-meta">Yuqi Wang, Jiawei He, Lue Fan, Hongxin Li, Yuntao Chen, Zhaoxiang Zhang · CVPR 2024 · arXiv 2311.17918 · 关键词：多视角视频预测、世界模型 + 规划、想象-决策、reward</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>提出第一个<strong>与现有端到端规划模型兼容</strong>的驾驶世界模型 Drive-WM：对每条候选轨迹生成多视角未来视频，用<strong>图像奖励</strong>评估哪个未来最好，从而在「先想象、再决策」的闭环里提升规划的安全性。</p>
+    <p><strong>要解决的问题：</strong>预测未来本身不是目的，<strong>用预测改进决策</strong>才是。但已有世界模型要么不能接规划器，要么只能生成单视角、低质量视频。Drive-WM 要回答：能不能把多视角未来预测直接插入 E2E 规划流程？</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>多视角联合时空建模</strong>：通过 view factorization（视角分解）把多个相机的视频放在一起生成，保证跨视角一致性——这是驾驶场景特有的约束（相邻相机必须有重叠、几何要对齐）。</li>
+    <li><strong>候选轨迹条件生成</strong>：从 E2E 规划器给出若干候选轨迹（如左转/直行/右转/上匝道），对每条轨迹生成对应的多视角未来视频。</li>
+    <li><strong>图像奖励 + 决策</strong>：用一个图像奖励模型给每个「想象出来的未来」打分（安全性、是否偏离车道等），选分数最高的轨迹执行。</li>
+    <li><strong>滚动（rolling）想象</strong>：讲义 p84 展示了「Time step T（真实）→ T+K（想象）」的多轮想象-决策循环：每一步都重新想象、重新打分，而不是一次性规划到底。</li>
+    <li><strong>与课程的联系</strong>：这是「世界模型 + MPC」的视觉版本；奖励模型的设计与 7.5 的评估指标、7.6 的 reward model 直接相关。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f07_imagine_decision.png" alt="想象-决策管线：候选动作 → rollout → 奖励打分 → 决策 → 滚动重规划">
+    <figcaption><b>图 7-19</b>：想象-决策管线（Drive-WM 风格）：候选动作集经世界模型并行展开，奖励模型打分后选择最优动作，执行一段后重新规划（自制示意图，依据讲义 p83–p86）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p084.jpg" alt="Drive into the Future 的想象与决策：多个候选选项、奖励与决策、滚动">
+    <figcaption><b>图 7-20</b>：讲义原版「Imagine &amp; Decision」：对 Option 1/2/3 分别想象未来，用 reward 与决策模块选出 Option 2，然后继续滚动；右侧展示多轮想象后的最终决策（原讲义第 84 页，引自 Drive-WM, CVPR 2024）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>在真实驾驶数据集（nuScenes 等）上训练与评测，论文报告生成的多视角视频具有高质量、跨视角一致、且可由不同驾驶机动控制；规划实验显示引入「想象-决策」后整体规划更稳健（讲义的表述是 imagination-then-decision pipeline enhances the overall soundness of planning）。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>生成质量与推理成本仍然是瓶颈：为每条候选轨迹生成多视角视频非常昂贵。</li>
+      <li>奖励模型本身可能被「生成得好看」欺骗（reward hacking），需要真实闭环校准。</li>
+      <li>只做短期想象（K 步），长尾/远距离风险仍难覆盖。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>方法（view factorization + 轨迹条件生成）→ 规划实验（imagination-then-decision）；重点看讲义 p84 的流程图与论文图 3。<strong>前置知识：</strong>扩散视频生成、E2E 规划、奖励模型。</p>
+    <ol>
+      <li>「先想象再决策」与「联合预测未来与动作」的取舍是什么（讲义 p87 讨论题 4）？</li>
+      <li>多视角一致性为什么重要？如果不做 view factorization，会看到什么伪影？</li>
+      <li>如果图像奖励模型可以离线训练，你会用什么数据来监督「安全」？</li>
+    </ol>
+  </div>
+
+  <h3>7.3.5 补充理论：自回归 vs 扩散——两条生成路线的取舍</h3>
+  <p>本章的世界模型在实现上基本落在两条路线上，理解它们的差异是答对比题的关键：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>自回归（Autoregressive）</th><th>扩散（Diffusion）</th></tr></thead>
+      <tbody>
+        <tr><td>代表工作</td><td>GAIA-1、ViDAR 的 future decoder</td><td>GenAD、Vista、ReSim</td></tr>
+        <tr><td>生成方式</td><td>逐 token 串行采样，$p(x_n\mid x_{1:n-1})$</td><td>整帧并行去噪，$\epsilon_\theta(x_t,t)$</td></tr>
+        <tr><td>训练目标</td><td>交叉熵（下一 token 分类）</td><td>噪声预测的 MSE（或 flow matching）</td></tr>
+        <tr><td>优势</td><td>可任意长、概率建模自然、支持多模态条件</td><td>高保真、并行、条件注入灵活</td></tr>
+        <tr><td>短板</td><td>串行慢、误差累积、离散化有损</td><td>步数多、长时一致性与可控性难</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f11_ar_vs_diff.png" alt="自回归逐 token 生成 vs 扩散并行去噪">
+    <figcaption><b>图 7-21</b>：两条路线的直观对比：自回归像语言模型逐词写句子，扩散像从噪声里一步步「雕」出画面；混合路线（扩散 + 自回归延长、latent diffusion + 动作条件）在实践中更常见（自制示意图）。</figcaption>
+  </figure>
+
+  <p>扩散模型的训练与采样可以浓缩成一个极小的玩具：前向过程把数据逐步加噪成标准高斯，反向过程从噪声出发逐步去噪；训练目标是让网络 $\epsilon_\theta(x_t,t)$ 预测「这一步加的噪声」。下图左侧是用真实公式计算的 $q(x_t\mid x_0)$ 如何从双峰分布扩散成宽高斯，右侧是 DDPM 的反向采样流程。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f08_diffusion.png" alt="前向扩散的真实概率密度演化 + DDPM 反向去噪流程">
+    <figcaption><b>图 7-22</b>：左：前向扩散 $q(x_t\mid x_0)$ 的真实概率密度演化（双峰数据逐渐被噪声淹没）；右：DDPM 反向去噪流程与训练目标（自制图，左侧曲线由真实公式计算，不是拟合结果）。</figcaption>
+  </figure>
+
+  <div class="code-block"><pre><code class="language-python"># DDPM 一维玩具：前向加噪 + 训练 epsilon 预测器 + 反向采样（PyTorch，约 10 秒跑完）
+import torch
+import torch.nn as nn
+
+torch.manual_seed(0)
+
+# 1) 数据：双峰分布，代表"两种可能的未来"
+def sample_data(n):
+    # 用 randint 生成 0/1 掩码（同时避免 HTML 代码块里的转义字符）
+    mix = torch.randint(0, 2, (n,)).bool()
+    return torch.where(mix, torch.randn(n) * 0.25 - 1.5, torch.randn(n) * 0.25 + 1.5)
+
+T = 100
+betas = torch.linspace(1e-3, 0.05, T)          # 噪声调度
+alphas = 1.0 - betas
+abar = torch.cumprod(alphas, 0)                # alpha_bar_t
+
+def q_sample(x0, t, eps):
+    """前向：x_t = sqrt(abar_t) * x0 + sqrt(1-abar_t) * eps"""
+    a = abar[t].unsqueeze(-1)
+    return a.sqrt() * x0 + (1.0 - a).sqrt() * eps
+
+net = nn.Sequential(
+    nn.Linear(2, 64), nn.SiLU(),
+    nn.Linear(64, 64), nn.SiLU(),
+    nn.Linear(64, 1),
+)
+opt = torch.optim.Adam(net.parameters(), lr=2e-3)
+for it in range(2000):
+    x0 = sample_data(256).unsqueeze(-1)          # (B,1)
+    t = torch.randint(0, T, (256,))
+    eps = torch.randn_like(x0)
+    xt = q_sample(x0, t, eps)
+    t_emb = t.float().unsqueeze(-1) / T * 2 - 1   # 简单时间嵌入
+    pred = net(torch.cat([xt, t_emb], -1))        # 预测噪声
+    loss = ((pred - eps) ** 2).mean()             # 论文公式 L = E||eps - eps_theta||^2
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+
+# 2) 反向采样：从纯噪声出发，逐步去噪回 x_0
+x = torch.randn(1000, 1)
+with torch.no_grad():
+    for t in reversed(range(T)):
+        tt = torch.full((x.shape[0], 1), t / T * 2 - 1)
+        eps = net(torch.cat([x, tt], -1))
+        a, ab = alphas[t], abar[t]
+        mean = (x - betas[t] / (1 - ab).sqrt() * eps) / a.sqrt()
+        if t > 0:
+            var = betas[t] * (1 - abar[t - 1]) / (1 - ab)
+            x = mean + var.sqrt() * torch.randn_like(x)
+        else:
+            x = mean
+print('生成样本均值 %.3f，标准差 %.3f（真值：双峰 ±1.5，总体均值 0）'
+      % (x.mean().item(), x.std().item()))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 7.3.5 DDPM</span></p>
+    <p><b>这段在做什么：</b>在一个一维双峰分布上训练一个很小的 MLP 去预测「这一步加了多少噪声」，训练好以后从纯高斯噪声出发、倒着走 100 步去噪，看能不能把双峰样本「雕」回来。这是 DDPM 的最小完整闭环（训练 + 采样）。</p>
+    <p><b>输入/输出形状：</b>batch 数据 <code>x0</code>/<code>eps</code>/<code>xt</code> 都是 (256,1)；时间步 <code>t</code> 是 (256,)；网络输入是 <code>xt</code> 与时间嵌入拼成的 (256,2)，输出 (256,1)；采样时 <code>x</code> 是 (1000,1)。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>abar = torch.cumprod(alphas, 0)</code> —— $\bar\alpha_t=\alpha_1\cdots\alpha_t$，是「累乘」不是累加（这是最常见的错）。</li>
+      <li><b>关键行 2：</b><code>xt = a.sqrt()*x0 + (1-a).sqrt()*eps</code> —— 前向扩散：一次性跳到第 t 步，不需要循环加噪。</li>
+      <li><b>关键行 3：</b><code>loss = ((pred - eps)**2).mean()</code> —— 训练目标就是「预测的噪声 ≈ 真实加的噪声」。</li>
+      <li><b>关键行 4：</b><code>mean = (x - betas[t]/(1-ab).sqrt()*eps)/a.sqrt()</code> —— 反向一步的去噪均值，后面按 $t&gt;0$ 再加方差项 $\sigma_t z$。</li>
+    </ul>
+    <p><b>预期输出：</b>最后一行形如「生成样本均值 -0.131，标准差 1.470（真值：双峰 ±1.5，总体均值 0）」——标准差接近 1.5 说明双峰被恢复出来了。</p>
+    <p><b>公式对应：</b><code>q_sample</code> 对应 $x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\epsilon$；损失对应 $\|\epsilon-\epsilon_\theta(x_t,t)\|^2$；采样对应 $x_{t-1}=\frac{1}{\sqrt{\alpha_t}}\big(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\epsilon_\theta\big)+\sigma_t z$。易错：反向采样必须从 $t=T-1$ 倒着走、最后一步不加噪声、<code>torch.no_grad()</code> 不能漏。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#shape">张量形状</a> · <a href="python-basics.html#broadcast">广播（标量乘张量、unsqueeze）</a> · <a href="python-basics.html#read-code">for 循环与函数定义</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>DDPM 反向采样的一步。某时刻 $t$：$\beta_t=0.05$（故 $\alpha_t=1-\beta_t=0.95$），$\bar\alpha_t=0.81$，当前样本 $x_t=0.5$，网络预测噪声 $\epsilon_\theta(x_t,t)=0.2$。求：(1) $\bar\alpha_{t-1}$；(2) 去噪均值 $\mu_\theta(x_t,t)$；(3) 后验方差 $\tilde\beta_t$ 与标准差 $\sigma_t$；(4) 取随机数 $z=-1,0,1$ 时分别得到的 $x_{t-1}$。</p>
+    <ol class="steps">
+      <li><b>反推 $\bar\alpha_{t-1}$：</b>$\bar\alpha_t=\prod_{s\le t}\alpha_s=\alpha_t\bar\alpha_{t-1}$，所以 $\bar\alpha_{t-1}=0.81/0.95=\mathbf{0.8526}$；$1-\bar\alpha_t=0.19$，$\sqrt{1-\bar\alpha_t}=0.4359$。</li>
+      <li><b>均值（去噪公式）：</b>$\mu_\theta=\frac{1}{\sqrt{\alpha_t}}\Big(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\epsilon_\theta\Big)=\frac{1}{0.9747}\Big(0.5-\frac{0.05}{0.4359}\times0.2\Big)=1.0260\times(0.5-0.0229)=\mathbf{0.4895}$。</li>
+      <li><b>后验方差：</b>$\tilde\beta_t=\frac{\beta_t(1-\bar\alpha_{t-1})}{1-\bar\alpha_t}=\frac{0.05\times0.1474}{0.19}=0.03878$，故 $\sigma_t=\sqrt{0.03878}=\mathbf{0.1969}$。</li>
+      <li><b>加噪采样 $x_{t-1}=\mu_\theta+\sigma_t z$：</b>$z=-1\to0.4895-0.1969=\mathbf{0.2926}$；$z=0\to\mathbf{0.4895}$；$z=1\to0.4895+0.1969=\mathbf{0.6864}$。</li>
+      <li><b>顺带的 $x_0$ 估计</b>（训练时的目标）：$\hat x_0=\frac{x_t-\sqrt{1-\bar\alpha_t}\,\epsilon_\theta}{\sqrt{\bar\alpha_t}}=\frac{0.5-0.4359\times0.2}{0.9}=0.4587$（这说明本步把 $x_t$ 往「更小的 $x_0$」方向拉）。</li>
+    </ol>
+    <p class="answer">答案：$\bar\alpha_{t-1}\approx0.8526$；$\mu_\theta\approx0.4895$；$\tilde\beta_t\approx0.03878$（$\sigma_t\approx0.1969$）；$x_{t-1}$ 随 $z=-1/0/1$ 分别约 0.2926 / 0.4895 / 0.6864。</p>
+    <p>易错：$\alpha_t$ 与 $\bar\alpha_t$ 不要混用（前者是单步、后者是累乘）；$z$ 只在 $t&gt;0$ 时加，最后一步 $t=0$ 取 $x_0=\mu_\theta$；反向采样必须从 $t=T-1$ 倒着做；本算例中 $\bar\alpha_{t-1}=0.8526$ 是由假设的 $\bar\alpha_t$ 与 $\alpha_t$ <b>反推</b>出来的，实际训练时由噪声调度表直接给出。</p>
+  </div>
+
+  <h3>7.3.6 讨论题 3 与 4：真实视频等于理解物理吗？预测之后如何行动？</h3>
+  <p><strong>讨论题 3（讲义 p47）：Does realistic video imply a useful world model?</strong> 答案是<strong>不等于</strong>。判断标准至少看三条：</p>
+  <ul>
+    <li><strong>物理一致性（physical consistency）</strong>：物体质量、遮挡、接触、刚体运动是否守恒。一个能生成漂亮画面的模型可能让车「穿过」前车。</li>
+    <li><strong>动作敏感性（action sensitivity）</strong>：改变动作，未来是否<strong>合理地</strong>改变？如果模型忽略动作条件、永远生成同一条未来，它只是视频生成器，不是世界模型。</li>
+    <li><strong>长时准确性（long-term accuracy）</strong>：预测 10 秒后还对不对？视觉质量指标对长时误差几乎不敏感。</li>
+  </ul>
+  <p>一个典型的「视觉质量会漏掉」的失败案例：<strong>模型生成的画面里，后方车辆在 3 秒内以不合物理的速度追上并超过自车</strong>——单帧看毫无破绽，但动力学错了，基于它的规划会做出危险决策。</p>
+  <p><strong>讨论题 4（讲义 p87）：联合预测未来与动作，还是先想象再推断动作？</strong> 两种范式的对比如下：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>范式</th><th>做法</th><th>优势</th><th>代价</th></tr></thead>
+      <tbody>
+        <tr><td>联合预测（joint prediction）</td><td>模型同时输出未来状态与动作</td><td>一次前向、快；端到端可微</td><td>可控性弱；难以加入硬约束；无法枚举多种未来</td></tr>
+        <tr><td>逆动力学（inverse dynamics）</td><td>先预测未来视频，再用 IDM 反推动作</td><td>可复用现成世界模型；可解释</td><td>两步误差叠加；IDM 本身需要训练</td></tr>
+        <tr><td>想象-决策（imagine-then-decide）</td><td>采样候选动作 → 想象未来 → 打分 → 选择</td><td>可控、可加约束、可解释</td><td>推理贵（多次前向）；依赖奖励模型</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>ViDAR：</strong>任务名（visual point cloud forecasting）、三个模块（History Encoder / Latent Rendering / Future Decoder）、multi-group 解决什么问题、下游三项收益（3.1% NDS / ~10% / ~15%）。</li>
+      <li><strong>GAIA-1：</strong>「把世界模型写成下一 token 预测」的完整链路（多模态 token 化 → 自回归 Transformer → 视频解码器）；DINO 蒸馏 tokenizer、top-k 采样。</li>
+      <li><strong>Drive-WM：</strong>想象-决策管线三步（候选轨迹 → 多视角未来 → 图像奖励选择）；view factorization 的作用。</li>
+      <li><strong>对比：</strong>自回归 vs 扩散（7.3.5 的对照表）——训练目标、生成方式、优缺点各是什么；DDPM 的损失与采样公式。</li>
+      <li><strong>易错：</strong>「视觉真实」不代表「物理正确」；ViDAR 的预测目标是<strong>点云</strong>不是视频；GAIA-1 的动作是作为 token 条件而不是连续控制量。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 7.4 可靠仿真：ReSim ============ -->
+  <h2>7.4 可靠仿真：ReSim 与「从失败中学习」</h2>
+
+  <p>7.2 与 7.3 的世界模型有一个共同的隐含假设：<strong>训练数据里的动作都是「好动作」</strong>。网络驾驶视频、人类专家轨迹，几乎全是安全驾驶；模型因此很擅长「预测专家会怎么开」，却不擅长「预测如果我猛打方向或急刹会撞到什么」。但世界模型真正的价值恰恰在于<strong>评估坏动作</strong>——如果它只会美化未来，用它做规划等于自欺欺人。本节的主角 ReSim（Reliable World Simulation）就是正面解决这个问题的工作。</p>
+
+  <h3>7.4.1 问题：世界模型只会「正确驾驶」</h3>
+  <p>讲义 p93–p95 把问题拆得很清楚：</p>
+  <ul>
+    <li><strong>既有世界模型难以模拟劣质（non-expert）动作带来的后果</strong>；</li>
+    <li>根源在<strong>训练数据</strong>：它们只用人类驾驶员的专家数据；</li>
+    <li>而<strong>劣质动作与其后果（如碰撞）在真实数据中极其罕见</strong>——没人会为了采集数据故意撞车。</li>
+  </ul>
+  <p>结果是：在真实数据上训练的世界模型，到了推理阶段「fails to follow」——你给它一个危险动作，它仍然生成一条安全轨迹，仿佛动作没生效。这在策略评估（policy evaluation）任务里是致命的：你无法用它判断一个激进策略是否危险。</p>
+
+  <h3>7.4.2 论文导读：ReSim（NeurIPS 2025 Spotlight）</h3>
+  <p class="paper-meta">Jiazhi Yang, Kashyap Chitta, Shenyuan Gao, Long Chen, Yuqian Shao, Xiaosong Jia, Hongyang Li, Andreas Geiger, Xiangyu Yue, Li Chen · NeurIPS 2025（Spotlight）· arXiv 2506.09981 · 关键词：可靠世界仿真、真实+仿真联合训练、非专家动作、Video2Reward、扩散 Transformer</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>把真实驾驶数据（好看但只有专家动作）与仿真数据（难看但含大量非专家动作与碰撞）<strong>联合训练</strong>一个可控扩散世界模型，再在仿真器里用违规分数训练 <strong>Video2Reward</strong>，就得到一个「能可靠模拟任意动作、还能给动作打分」的世界模型，可直接用于规划与策略选择。</p>
+    <p><strong>要解决的问题：</strong>如何在<strong>广泛的 ego 驾驶行为</strong>（包括危险、非专家行为）下可靠地仿真未来驾驶场景？这是世界模型从「炫技视频生成」走向「策略评估/规划工具」的关键一步。</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>数据配方（Key ingredient #1）</strong>：真实数据（OpenDV、NAVSIM）画面真实但只有专家动作；CARLA 仿真数据画面差但可以任意采集<strong>非专家动作</strong>（急刹、压线、碰撞）。联合训练让模型把仿真的动力学迁移到真实场景。</li>
+    <li><strong>模型架构</strong>：以视频生成为基础、采用 <strong>Diffusion Transformer</strong> 架构的可控世界模型；条件包括语言指令（"Turn Left"）、轨迹（Trajectory Encoder）、以及条件增广（conditioning augmentation）。</li>
+    <li><strong>动力学损失 $\mathcal{L}_{dynamics}$</strong>：在扩散损失之外，额外约束「预测帧之间的时序差分」与「真值帧之间的时序差分」一致——直接惩罚运动学错误，而不只是像素差异。</li>
+    <li><strong>高噪声时间步采样</strong>：训练时更多地采样「高损坏（high corruption）」的扩散时间步，这些步对动作可控性最关键，从而提升对动作的敏感度。</li>
+    <li><strong>Video2Reward（Key ingredient #2）</strong>：在 CARLA 里用仿真器的 infraction score（违规分数）作为监督，训练一个「视频 → 奖励」的估计器；推理时用它在真实世界给世界模型预测的未来打分。</li>
+    <li><strong>应用</strong>：① 预测未来视频后用逆动力学模型（IDM）转成可执行轨迹；② 用 reward 从多条候选轨迹里选一条执行；③ 用生成的新观测让视觉策略「闭环」地接触新状态（策略评估/改进）。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f06_resim.png" alt="ReSim：真实数据 + 仿真非专家数据联合训练，Video2Reward 打分">
+    <figcaption><b>图 7-23</b>：ReSim 的两块拼图：左边是真实数据（真实感强、仅专家动作）与仿真数据（真实感弱、含非专家动作）的互补；中间是联合训练的扩散 Transformer；右边是可靠世界模型与 Video2Reward 在下游规划中的应用（自制示意图，依据讲义 p93–p114）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p097.jpg" alt="ReSim：不同数据的性质对照">
+    <figcaption><b>图 7-24</b>：讲义对两类数据的性质对照：真实数据「吸引人的画面、只有专家动作」，仿真数据「画面较差、但有专家与非专家动作」——ReSim 的核心就是 make the best of both worlds（原讲义第 97 页）。</figcaption>
+  </figure>
+
+  <p><strong>数据与训练规模</strong>（讲义 p102，论文有对应细节）：数据量为 OpenDV <strong>4M</strong> 片段、NAVSIM <strong>85K</strong>、CARLA <strong>88K</strong>；训练用了 <strong>40 张 A100 × 14 天</strong>。一个很重要的工程发现：<strong>在低分辨率上学习动作可控性比在高分辨率上更有效</strong>（Stage-2 学习策略；先低分辨率学控制，再高分辨率学细节）。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p101.jpg" alt="ReSim 模型结构：扩散损失 + 动力学损失，异构数据联合训练">
+    <figcaption><b>图 7-25</b>：ReSim 模型结构：异构数据（YouTube / CARLA / NAVSIM）联合训练，损失为 $\mathcal{L}_{diffusion}+\mathcal{L}_{dynamics}$；右侧给出动力学损失公式与「采样更多高损坏扩散步」的策略（原讲义第 101 页，引自 ReSim, arXiv:2506.09981）。</figcaption>
+  </figure>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>ReSim 的动力学损失（讲义 p101 原式）：</p>
+    <p>$$ \mathcal{L}_{dynamics}=\mathbb{E}_{x,\epsilon,t}\left[\sum_{j=1}^{K}\sum_{i=1}^{N-j}\frac{1}{s}\big\|(d^{i+j}-d^{i})-(x^{i+j}-x^{i})\big\|^{2}\right] $$</p>
+    <p>符号：$x$ 是真值帧序列，$d$ 是模型的预测/解码结果，$N$ 是序列长度，$K$ 是最大时间差，$s$ 是归一化系数。直观理解：不要求预测帧逐像素等于真值，而是要求<strong>「帧与帧之间的变化量」</strong>等于真值的变化量——这正是「动力学正确」的数学表达，也让模型更关注运动物体而不是静态背景。</p>
+  </div>
+
+  <p><strong>Video2Reward 与实验</strong>：可在仿真器里用 infraction score（违规分数）作为监督训练「视频 → 奖励」，推理时对真实世界生成的未来打分。论文报告的定量结果（论文摘要）：视觉保真度最高提升 <strong>44%</strong>，对专家与非专家动作的可控性提升 <strong>50% 以上</strong>，在 NAVSIM 上规划提升约 <strong>2%</strong>、策略选择提升约 <strong>25%</strong>。讲义 p110–p113 给出了应用侧的增益：仅用前视图时，比世界模型基线 <strong>+2.0</strong>、比端到端方法 <strong>+2.6</strong>；基于 reward 从两条候选轨迹中选一条，比去掉仿真数据的基线 <strong>+4.4</strong>、比用 Vista 的 reward <strong>+14.9</strong>。人 studies：在视觉真实感与轨迹跟随两项上偏好率约为基线 <strong>2 倍</strong>。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p107.jpg" alt="ReSim Video2Reward：在 CARLA 用违规分数监督训练">
+    <figcaption><b>图 7-26</b>：Video2Reward 的训练方式：在 CARLA 中用规则策略采集视频，仿真器的 infraction score 作为监督信号训练「视频 → 奖励」模型（原讲义第 107 页）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p113.jpg" alt="ReSim 应用：基于 reward 选择轨迹，比 Vista reward 提升 14.9">
+    <figcaption><b>图 7-27</b>：ReSim 的下游应用：基于奖励从两条候选轨迹中选择一条执行，比使用 Vista reward 的版本提升 +14.9（原讲义第 113 页）。</figcaption>
+  </figure>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>仿真数据与真实数据仍有域差距；动力学损失能缓解但不能消除 Sim2Real gap。</li>
+      <li>Video2Reward 的监督来自 CARLA 的规则分数，规则本身的偏差会被继承（reward 只和「仿真器认为的违规」一致）。</li>
+      <li>训练成本高（40×A100×14 天）；推理也慢，实时闭环仍困难。</li>
+      <li>基础世界模型（Foundation World Model）还需要「紧凑潜空间推理」与「物理接地」两项能力（讲义 p126–p128）。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>§3（数据构成与联合训练）→ §4（模型与两种损失）→ §5（Video2Reward）→ §6（应用实验）；重点对照讲义 p93–p97 的问题定义与 p101 的架构图。<strong>前置知识：</strong>扩散 Transformer（DiT）、逆动力学模型、CARLA 的评测指标（碰撞率、可行驶区域遵守率）。</p>
+    <ol>
+      <li>为什么只靠真实数据训不出「坏动作的未来」？能否用数据增强（比如把专家轨迹加噪声）替代仿真数据？</li>
+      <li>$\mathcal{L}_{dynamics}$ 与普通像素重建损失相比，为什么更关注「运动正确性」？</li>
+      <li>Video2Reward 用仿真器分数监督，如何论证它在真实世界的有效性？你会设计什么实验来验证？</li>
+    </ol>
+  </div>
+
+  <h3>7.4.3 补充理论：从视频到奖励（video-to-reward）</h3>
+  <p>世界模型只预测未来还不够，要用于决策必须有<strong>奖励/代价</strong>。Video2Reward 类方法的通用范式是：</p>
+  <ol class="steps">
+    <li>在<strong>有真值奖励的地方</strong>（仿真器、规则系统）采集「视频片段 → 分数」对；</li>
+    <li>训练一个视频理解模型 $R_\psi$，输入视频片段，输出标量奖励；</li>
+    <li>在<strong>没有真值奖励的地方</strong>（真实世界），用世界模型想象未来，再用 $R_\psi$ 给想象打分；</li>
+    <li>用打分结果做规划（选轨迹）或做策略优化（reward-weighted regression / GRPO 等）。</li>
+  </ol>
+  <p>这个范式的问题也很明显：奖励模型的偏差会被规划器「利用」（reward hacking），所以必须配合闭环验证（见 7.5 的评估）。</p>
+
+  <div class="code-block"><pre><code class="language-python"># Video2Reward 玩具：训练一步"视频片段 -> 奖励"的 3D CNN（PyTorch）
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+torch.manual_seed(0)
+
+class VideoReward(nn.Module):
+    """输入 (B,T,C,H,W) 视频片段，输出 (B,) 奖励分数。"""
+    def __init__(self, in_ch=3, dim=32):
+        super().__init__()
+        self.backbone = nn.Sequential(
+            nn.Conv3d(in_ch, dim, 3, stride=2, padding=1), nn.SiLU(),
+            nn.Conv3d(dim, dim * 2, 3, stride=2, padding=1), nn.SiLU(),
+            nn.Conv3d(dim * 2, dim * 4, 3, stride=2, padding=1), nn.SiLU(),
+        )
+        self.head = nn.Sequential(nn.Flatten(), nn.Linear(dim * 4, 1))
+
+    def forward(self, video):
+        # 输入 (B,T,C,H,W) -> Conv3d 需要 (B,C,T,H,W)，所以先交换 T 与 C
+        x = video.transpose(1, 2)              # (B,C,T,H,W)
+        feat = self.backbone(x)                # (B,128,T',H',W')
+        feat = feat.mean(dim=[2, 3, 4])        # 时空全局池化 -> (B,128)
+        return self.head(feat).squeeze(-1)     # (B,)
+
+B, T_, C_, H, W = 4, 8, 3, 32, 32
+video = torch.rand(B, T_, C_, H, W)            # 示意：8 帧 32x32 RGB
+score = torch.rand(B) * 10                     # 示意：仿真器 infraction score 作监督
+model = VideoReward()
+opt = torch.optim.Adam(model.parameters(), lr=1e-3)
+
+pred = model(video)
+loss = F.mse_loss(pred, score)
+opt.zero_grad()
+loss.backward()
+opt.step()
+print('一步训练 loss = %.3f' % loss.item())
+print('预测奖励:', [round(v, 2) for v in pred.tolist()])
+print('参数量: %.1fK' % (sum(p.numel() for p in model.parameters()) / 1000))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 7.4.3 Video2Reward</span></p>
+    <p><b>这段在做什么：</b>搭一个「视频片段 → 奖励分数」的小型 3D CNN（ReSim 里 Video2Reward 的最小骨架），喂一段随机视频，用随机分数当监督，跑一次前向 + 反向 + 参数更新——目的是看懂数据流与形状，而不是让它收敛。</p>
+    <p><b>输入/输出形状：</b>视频 <code>video</code> 是 (B,T,C,H,W) = (4,8,3,32,32)；注意 Conv3d 要的是 (B,C,T,H,W)，所以先 <code>transpose(1,2)</code> 变成 (4,3,8,32,32)；三层卷积后 (4,128,1,4,4)，池化后 (4,128)，最终输出 (4,)。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>x = video.transpose(1, 2)</code> —— 把时间维 T 和通道维 C 换个位置；3D 卷积把「时间」也当作一个空间维度来卷积。</li>
+      <li><b>关键行 2：</b><code>nn.Conv3d(dim*2, dim*4, 3, stride=2, padding=1)</code> —— 每层把 H、W、T 各缩小一半（stride=2），通道翻倍。</li>
+      <li><b>关键行 3：</b><code>feat.mean(dim=[2, 3, 4])</code> —— 把时空维全部平均掉，只留 128 个通道特征（全局池化），这样任意长度/分辨率的视频都能接同一个线性头。</li>
+      <li><b>关键行 4：</b><code>loss = F.mse_loss(pred, score)</code> —— 奖励回归用 MSE；若奖励是「好/坏」标签就换 <code>BCE</code>。</li>
+    </ul>
+    <p><b>预期输出：</b>「一步训练 loss = 35.364」「预测奖励: [0.01, 0.01, 0.01, 0.01]」「参数量: 279.4K」——只训练一步，所以预测接近 0、loss 还很大，这是正常的。</p>
+    <p><b>公式对应 / 概念：</b>这就是 ReSim 中 Video2Reward 的骨架：$R_\psi(\text{video})\to$ 标量奖励，再用它给世界模型想象的未来打分。易错：视频要归一化到 [0,1]；奖励尺度要归一化；真实实现会用 ViT / 时序 Transformer 代替小 CNN。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#shape">5 维张量与形状</a> · <a href="python-basics.html#read-code">class 与 nn.Sequential</a> · <a href="python-basics.html#index">dim=[2,3,4] 这类参数</a>。</p>
+  </div>
+
+  <h3>7.4.4 补充理论：model-based planning——CEM 与 MPC</h3>
+  <p>有了世界模型与代价函数，规划就是「在想象中搜索动作序列」。最常用的两种算法：</p>
+  <ul>
+    <li><strong>MPC（Model Predictive Control，模型预测控制）</strong>：每步求解一个有限时域优化问题，只执行第一步动作，然后观测真实状态、重新规划（rolling horizon）。它的鲁棒性来自「不断用真实观测纠偏」。</li>
+    <li><strong>CEM（Cross-Entropy Method，交叉熵方法）</strong>：无梯度优化。维护动作序列的高斯分布 $\mathcal{N}(\mu,\sigma^2)$，每轮采样一批候选序列、用世界模型 rollout 计算代价、取最优的精英集合更新 $\mu,\sigma$，迭代收敛。</li>
+  </ul>
+  <p>二者组合成 model-based 规划的经典配方：<strong>MPC 提供闭环框架，CEM 提供每一步的局部求解器</strong>。这正好对应 LeCun 大图里「世界模型 + 代价 + 规划」的组合，也是 Dreamer / TD-MPC / 具身世界模型（7.6）背后的通用逻辑。</p>
+
+  <div class="code-block"><pre><code class="language-python"># CEM 规划：用世界模型在想象中搜索动作序列（numpy）
+import numpy as np
+np.random.seed(0)
+
+# 线性世界模型：状态 s = [位置, 速度]
+A = np.array([[1.0, 0.1], [0.0, 0.95]])
+B = np.array([0.0, 0.1])             # 动作只影响速度
+H = 20                               # 规划时域
+n_pop, n_elite, n_iter = 200, 10, 8  # 种群规模、精英数、迭代次数
+
+def rollout(u, s0):
+    """在想象中执行动作序列 u，返回累计代价。"""
+    s = s0.copy()
+    cost = 0.0
+    for t in range(H):
+        s = A @ s + B * u[t]                       # 世界模型一步预测
+        cost += (s[0] - 5.0) ** 2 + 0.1 * s[1] ** 2 + 0.01 * u[t] ** 2
+    return cost
+
+s0 = np.array([0.0, 0.0])            # 初始状态：位置 0，速度 0
+mu, sigma = np.zeros(H), np.ones(H)  # CEM 的初始分布
+for it in range(n_iter):
+    U = np.clip(mu + sigma * np.random.randn(n_pop, H), -3.0, 3.0)
+    costs = np.array([rollout(u, s0) for u in U])   # 全部在想象中评估
+    elite = U[np.argsort(costs)[:n_elite]]          # 取代价最小的精英
+    mu, sigma = elite.mean(0), elite.std(0) + 1e-3  # 更新分布
+best_u = np.clip(mu, -3.0, 3.0)
+
+random_cost = np.mean([rollout(np.random.randn(H), s0) for _ in range(50)])
+print('CEM 规划代价 %.2f | 随机动作平均代价 %.2f' % (rollout(best_u, s0), random_cost))
+print('第一步动作 u0 = %.3f（MPC 只执行这一步，然后重新规划）' % best_u[0])
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 7.4.4 CEM 规划</span></p>
+    <p><b>这段在做什么：</b>在一个手写的线性世界模型（状态 = 位置 + 速度）里，用 CEM 搜索一段长度为 20 的动作序列，让累计代价最小；最后只取第一个动作（MPC 的 rolling horizon），并与「随机动作」的平均代价对比，验证搜索确实有效。</p>
+    <p><b>输入/输出形状：</b>状态 <code>s0</code> 是 (2,)；候选动作矩阵 <code>U</code> 是 (n_pop,H) = (200,20)；每条候选的代价 <code>costs</code> 是 (200,)；最优序列 <code>best_u</code> 是 (20,)；打印的是 3 个标量。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>s = A @ s + B * u[t]</code> —— 世界模型往前推一步：$s_{t+1}=As_t+Bu_t$，这就是「想象」的基本单元。</li>
+      <li><b>关键行 2：</b><code>costs = np.array([rollout(u, s0) for u in U])</code> —— 对 200 条候选各跑一次 rollout，用列表推导批量评估（Python 惯用法）。</li>
+      <li><b>关键行 3：</b><code>elite = U[np.argsort(costs)[:n_elite]]</code> —— 按代价从小到大排序、取前 10 条「精英」；<code>argsort</code> 返回的是<strong>下标</strong>而不是值。</li>
+      <li><b>关键行 4：</b><code>mu, sigma = elite.mean(0), elite.std(0) + 1e-3</code> —— 精英的均值/标准差成为下一轮采样分布；<code>mean(0)</code> 是「沿第 0 维（候选维）求平均」，得到每个时间步的均值和标准差。</li>
+    </ul>
+    <p><b>预期输出：</b>「CEM 规划代价 294.56 | 随机动作平均代价 499.80」「第一步动作 u0 = 2.999」——代价明显低于随机动作，说明在想象中搜索是有用的。</p>
+    <p><b>公式对应 / 概念：</b><code>rollout</code> = 世界模型 + 代价函数；CEM 四步 = 采样 → 评估 → 选精英 → 更新 $\mu,\sigma$；只执行 <code>best_u[0]</code> 就是 MPC。易错：动作要 <code>clip</code> 到可行范围；$\sigma$ 要加小常数防止塌缩到 0；时域 H 越大越「远视」但也越贵。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#numpy">NumPy 数组</a> · <a href="python-basics.html#axis">axis=0 与 mean(0)</a> · <a href="python-basics.html#index">argsort 与花式索引</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>CEM 的一轮迭代。一维状态、动作序列长度 $H=2$，为方便手算设单条序列的代价为 $c(a_1,a_2)=(a_1-1.2)^2+2(a_2-0.2)^2+0.1(a_1^2+a_2^2)$（真实系统里这个代价由世界模型 rollout + 奖励模型给出）。第一轮从 $\mu=(0,0)$、$\sigma=(1,1)$ 采样 5 条候选：$(0,1)$、$(1,0)$、$(2,2)$、$(0.5,1.5)$、$(1.5,0.5)$。求每条代价、精英 2 条、更新后的 $\mu,\sigma$，并写出下一轮采样分布。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>候选 $i$</th><th>$a_1$</th><th>$a_2$</th><th>代价 $c$</th><th>是否精英</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>0.0</td><td>1.0</td><td>2.82</td><td>—</td></tr>
+          <tr><td>2</td><td>1.0</td><td>0.0</td><td><b>0.22</b></td><td>✓（第 1 名）</td></tr>
+          <tr><td>3</td><td>2.0</td><td>2.0</td><td>7.92</td><td>—</td></tr>
+          <tr><td>4</td><td>0.5</td><td>1.5</td><td>4.12</td><td>—</td></tr>
+          <tr><td>5</td><td>1.5</td><td>0.5</td><td><b>0.52</b></td><td>✓（第 2 名）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ol class="steps">
+      <li><b>逐条算代价：</b>以候选 2 $(1,0)$ 为例：$(1-1.2)^2+2(0-0.2)^2+0.1(1^2+0^2)=0.04+0.08+0.10=0.22$；候选 5 $(1.5,0.5)$：$0.09+2\times0.09+0.1\times2.5=0.09+0.18+0.25=0.52$。</li>
+      <li><b>排序与取精英：</b>$0.22<0.52<2.82<4.12<7.92$，精英 2 条为 $(1.0,0.0)$ 与 $(1.5,0.5)$。</li>
+      <li><b>更新均值：</b>$\mu=\frac12[(1.0,0)+(1.5,0.5)]=\mathbf{(1.25,\ 0.25)}$。</li>
+      <li><b>更新标准差（总体标准差）：</b>$a_1$ 的两值 $1.0,1.5$ 均值 $1.25$，偏差 $\pm0.25$，$\sigma_1=\sqrt{0.0625}=\mathbf{0.25}$；同理 $\sigma_2=\mathbf{0.25}$。</li>
+      <li><b>下一轮采样分布：</b>$a_1\sim\mathcal{N}(1.25,\ 0.25^2)$、$a_2\sim\mathcal{N}(0.25,\ 0.25^2)$，再裁剪到 $[-3,3]$、$\sigma$ 加 $10^{-3}$ 防塌缩。</li>
+      <li><b>第二轮（继续演示收敛）：</b>从新分布采样 5 条，代价分别为 0.170、0.369、0.138、0.367、0.345，精英为 $(1.10,0.15)$ 与 $(1.25,0.25)$ → $\mu=(1.175,\ 0.20)$、$\sigma=(0.075,\ 0.05)$，已明显靠近最优点 $(1.2,0.2)$。</li>
+    </ol>
+    <p class="answer">答案：代价依次为 2.82 / 0.22 / 7.92 / 4.12 / 0.52；精英为 $(1.0,0.0)$ 与 $(1.5,0.5)$，更新后 $\mu=(1.25,0.25)$、$\sigma=(0.25,0.25)$；下一轮采样 $a_1\sim\mathcal{N}(1.25,0.25^2)$、$a_2\sim\mathcal{N}(0.25,0.25^2)$。</p>
+    <p>易错：CEM 更新的是<strong>标准差</strong> $\sigma$（代码里 <code>sigma</code> 也是标准差，不是方差）；标准差的缩放会随迭代迅速收缩，$\sigma\to0$ 时要加小常数；精英数 $n_{\text{elite}}$ 太小（如 1）会让方差立刻归零、过早收敛。</p>
+  </div>
+
+  <h3>7.4.5 讨论题 5：怎么知道世界模型真的提升了控制？</h3>
+  <p>讲义 p115 的最后一个讨论题：How do we know a world model actually improves control? 选项是视觉质量 / 预测误差 / 闭环成功率。设计一个能<strong>隔离预测价值</strong>的实验，思路如下：</p>
+  <ol class="steps">
+    <li><strong>固定策略、只换世界模型</strong>：用同一个规划器与奖励函数，分别接「真值环境」「世界模型 A」「世界模型 B」「随机扰动模型」，比较闭环成功率。若世界模型真的有用，成功率应显著高于随机扰动模型。</li>
+    <li><strong>消融动作条件</strong>：把动作输入置零/打乱，若性能不下降，说明模型根本没学到动作敏感性——它只是个视频生成器。</li>
+    <li><strong>控制变量</strong>：保持视觉质量（FVD）相同，只改动力学损失是否开启，看闭环收益是否变化——这能直接验证 $\mathcal{L}_{dynamics}$ 的价值。</li>
+    <li><strong>长尾与坏动作</strong>：专门在非专家动作（急刹、压线）上评估，否则世界模型会被「专家数据主导」的指标掩盖缺陷（ReSim 的出发点）。</li>
+  </ol>
+  <p>一个常见误区是只看 FVD/PSNR：这些指标与闭环收益的相关性往往很弱。讲义 p124–p125 甚至直接发问「我们真的需要视觉上漂亮的预测吗？」——这是 7.5 反思部分的引子。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>问题定义：</strong>为什么已有世界模型难以模拟非专家动作？（训练数据只有专家轨迹，危险场景罕见）ReSim 的两个关键配方（真实+仿真联合训练、Video2Reward）分别解决什么。</li>
+      <li><strong>公式：</strong>$\mathcal{L}_{dynamics}$ 的含义（时序差分一致性）；为什么它比像素重建更关注动力学。</li>
+      <li><strong>数字：</strong>数据 4M/85K/88K；训练 40 A100×14 天；论文摘要的 44% / 50%+ / +2% / +25%；讲义的 +2.0、+2.6、+4.4、+14.9。</li>
+      <li><strong>算法：</strong>CEM 四步与 MPC 的 rolling horizon；各自适用条件。</li>
+      <li><strong>简答：</strong>如何设计实验证明世界模型提升控制（隔离预测价值、动作条件消融、闭环成功率）。</li>
+      <li><strong>易错：</strong>ReSim 的奖励来自<strong>仿真器违规分数</strong>监督的 Video2Reward，而不是手工设计的 reward 函数；$\mathcal{L}_{dynamics}$ 不是对抗损失。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 7.5 评估、数据与 scaling ============ -->
+  <h2>7.5 评估、数据与 scaling：世界模型的「考试」</h2>
+
+  <p>这一节回答三个问题：<strong>怎么评价一个世界模型</strong>（指标与陷阱）、<strong>数据够不够</strong>（数据挑战）、<strong>模型怎么变大</strong>（scaling 与反思）。这部分在考试里非常适合出简答与对比题，也是理解全章「为什么各家做法不同」的钥匙。</p>
+
+  <h3>7.5.1 评估指标全图：从像素到闭环</h3>
+  <p>世界模型的评估指标可以按「离决策有多近」分成四层，越往下越重要、也越贵：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>层级</th><th>指标</th><th>衡量什么</th><th>陷阱</th></tr></thead>
+      <tbody>
+        <tr><td>像素级</td><td>PSNR、SSIM、LPIPS</td><td>单帧与真值的接近程度</td><td>对运动/物理错误不敏感；模糊的均值图像也能得高分</td></tr>
+        <tr><td>分布级</td><td>FID、FVD（视频）</td><td>生成分布与真实分布的差异</td><td>只看整体统计，不看单条轨迹是否物理正确</td></tr>
+        <tr><td>任务级</td><td>一致性（consistency）、可控性（controllability，指令跟随率）</td><td>长时是否漂移、动作条件是否真的生效</td><td>需要精心设计的条件测试集</td></tr>
+        <tr><td>决策级</td><td>闭环成功率、碰撞率、NAVSIM 等驾驶分数、人类偏好</td><td>用它做规划/评估是否真的更好</td><td>昂贵、难复现；不同论文协议不统一</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p><strong>PSNR</strong>（峰值信噪比，越大越好，单位 dB）：</p>
+    <p>$$ \mathrm{PSNR}=10\log_{10}\frac{\mathrm{MAX}^2}{\mathrm{MSE}},\qquad \mathrm{MSE}=\frac{1}{HW}\sum_{i,j}\big(x_{ij}-y_{ij}\big)^2 $$</p>
+    <p><strong>SSIM</strong>（结构相似性，越接近 1 越好）：</p>
+    <p>$$ \mathrm{SSIM}(x,y)=\frac{(2\mu_x\mu_y+C_1)(2\sigma_{xy}+C_2)}{(\mu_x^2+\mu_y^2+C_1)(\sigma_x^2+\sigma_y^2+C_2)} $$</p>
+    <p><strong>FVD / FID</strong>（Fréchet Distance，越小越好）：把真实视频与生成视频分别编码成特征，拟合两个多维高斯 $\mathcal{N}(\mu_1,\Sigma_1)$、$\mathcal{N}(\mu_2,\Sigma_2)$，计算</p>
+    <p>$$ \mathrm{FD}=\|\mu_1-\mu_2\|^2+\operatorname{Tr}\Big(\Sigma_1+\Sigma_2-2\big(\Sigma_1\Sigma_2\big)^{1/2}\Big) $$</p>
+    <p>符号：$\mu$ 为特征均值，$\Sigma$ 为协方差，$\operatorname{Tr}$ 为迹，$(\cdot)^{1/2}$ 为对称半正定矩阵的平方根。FID 用图像特征（Inception），FVD 用视频特征（I3D）；两者都假设特征服从高斯分布。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python"># 世界模型评估指标：PSNR / SSIM / Fréchet Distance（numpy 从零实现）
+import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
+
+np.random.seed(0)
+
+def psnr(x, y, data_range=1.0):
+    mse = np.mean((x - y) ** 2)
+    return 10 * np.log10(data_range ** 2 / mse) if mse > 0 else float('inf')
+
+def gaussian_kernel(size=11, sigma=1.5):
+    ax = np.arange(-(size // 2), size // 2 + 1)
+    g = np.exp(-(ax ** 2) / (2 * sigma ** 2))
+    k = np.outer(g, g)
+    return k / k.sum()
+
+def ssim(x, y, data_range=1.0):
+    """简化版 SSIM：局部均值/方差用高斯窗滤波，C1、C2 为稳定常数。"""
+    k = gaussian_kernel()
+    def local_mean(z):
+        return np.einsum('ijkl,kl->ij', sliding_window_view(z, k.shape), k)
+    mx, my = local_mean(x), local_mean(y)
+    mxx, myy, mxy = mx * mx, my * my, mx * my
+    sxx = local_mean(x * x) - mxx        # 局部方差（未做无偏修正）
+    syy = local_mean(y * y) - myy
+    sxy = local_mean(x * y) - mxy        # 局部协方差
+    C1, C2 = (0.01 * data_range) ** 2, (0.03 * data_range) ** 2
+    num = (2 * mx * my + C1) * (2 * sxy + C2)
+    den = (mxx + myy + C1) * (sxx + syy + C2)
+    return float(np.mean(num / den))
+
+def sqrtm_psd(A):
+    """对称半正定矩阵的平方根（用特征分解）。"""
+    w, V = np.linalg.eigh((A + A.T) / 2)
+    return V @ np.diag(np.sqrt(np.clip(w, 0, None))) @ V.T
+
+def frechet_distance(mu1, cov1, mu2, cov2):
+    """FVD/FID 的核心公式。"""
+    diff = mu1 - mu2
+    covmean = sqrtm_psd(cov1 @ cov2)
+    return float(diff @ diff + np.trace(cov1 + cov2 - 2.0 * covmean))
+
+# 用合成图像检验 PSNR/SSIM：噪声越大，两者都变差
+x = np.random.rand(64, 64) * 0.5 + 0.25
+for sigma in [0.0, 0.02, 0.1, 0.3]:
+    y = np.clip(x + np.random.randn(64, 64) * sigma, 0.0, 1.0)
+    print('噪声 %.2f -> PSNR %6.2f dB, SSIM %.3f' % (sigma, psnr(x, y), ssim(x, y)))
+
+# 用合成特征检验 Frechet Distance：分布越接近，FD 越小
+feat_a = np.random.randn(500, 8)
+feat_b_close = feat_a + 0.1 * np.random.randn(500, 8)
+feat_b_far = np.random.randn(500, 8) * 1.5 + 2.0
+def fit_gauss(f):
+    return f.mean(0), np.cov(f, rowvar=False)
+for name, fb in [('接近', feat_b_close), ('远离', feat_b_far)]:
+    m1, c1 = fit_gauss(feat_a)
+    m2, c2 = fit_gauss(fb)
+    print('特征分布%s: FVD/FID = %.3f' % (name, frechet_distance(m1, c1, m2, c2)))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应 7.5.1 评估指标</span></p>
+    <p><b>这段在做什么：</b>用 NumPy 从零实现世界模型评估最常用的三个指标——PSNR（逐像素误差）、SSIM（局部结构相似度）、Fréchet Distance（FVD/FID 的核心）；然后人为给图像加噪、造两组特征，看这三个数如何变化。</p>
+    <p><b>输入/输出形状：</b>灰度图 <code>x</code>/<code>y</code> 是 (64,64)；SSIM 的滑动窗口把图切成 (54,54,11,11) 的小块（11×11 的核）；特征矩阵 (500,8)，协方差矩阵 (8,8)；输出是三个浮点数。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>return 10*np.log10(data_range**2 / mse)</code> —— PSNR 的定义就是 $10\log_{10}(\mathrm{MAX}^2/\mathrm{MSE})$；注意是 <code>log10</code> 不是 <code>log</code>。</li>
+      <li><b>关键行 2：</b><code>C1, C2 = (0.01*data_range)**2, (0.03*data_range)**2</code> —— SSIM 分子分母里防止除零的稳定常数，必须跟着数据范围（0–1 还是 0–255）一起变。</li>
+      <li><b>关键行 3：</b><code>sliding_window_view(z, k.shape)</code> —— 把图像切成一个个 11×11 小窗口，再和 <code>k</code> 做 einsum 加权求和 = 局部均值；SSIM 是「逐窗口」算完再平均。</li>
+      <li><b>关键行 4：</b><code>w, V = np.linalg.eigh(...); V @ np.diag(np.sqrt(w)) @ V.T</code> —— 对称半正定矩阵开方（Fréchet 距离里的 $(\Sigma_1\Sigma_2)^{1/2}$），用特征分解实现。</li>
+    </ul>
+    <p><b>预期输出：</b>几行结果，形如「噪声 0.30 → PSNR 11.60 dB, SSIM 0.360」「特征分布接近: FVD/FID = 0.001」「特征分布远离: FVD/FID = 33.026」——噪声越大 PSNR/SSIM 越差、分布越远 FD 越大。</p>
+    <p><b>公式对应：</b><code>psnr</code> = PSNR 公式；<code>ssim</code> 用高斯窗算 $\mu_x,\mu_y,\sigma_x,\sigma_y,\sigma_{xy}$ 再套 SSIM；<code>frechet_distance</code> = $\|\mu_1-\mu_2\|^2+\operatorname{Tr}(\Sigma_1+\Sigma_2-2(\Sigma_1\Sigma_2)^{1/2})$。易错：PSNR 依赖 <code>data_range</code>（0–255 与 0–1 的口径要写清楚）；Fréchet 距离对特征尺度极敏感，必须用同一个编码器提特征。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#numpy">NumPy 数组与向量化</a> · <a href="python-basics.html#axis">axis / mean 沿哪一维</a> · <a href="python-basics.html#read-code">嵌套函数与局部函数</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>一张 $4\times4$ 的 8-bit 灰度图（像素 0–255），原图为</p>
+    <p>$$ X=\begin{bmatrix}10&amp;20&amp;30&amp;40\\50&amp;60&amp;70&amp;80\\90&amp;100&amp;110&amp;120\\130&amp;140&amp;150&amp;160\end{bmatrix} $$</p>
+    <p>两个重建：<b>方案 A</b> 每个像素都 $+2$（重建矩阵 $\hat X_A$ 见下）；<b>方案 B</b> 每个像素都 $+4$（即 $\hat X_B$ 的每个元素比原图大 4）。求两者的 MSE 与 PSNR，并说明 dB 差；再用「归一化口径」核对。(4) 另给一个 FVD 手算：特征 2 维，真实分布 $\mathcal{N}((0,0),I)$，生成分布 $\mathcal{N}((1,0),I)$，求 FD。</p>
+    <p>$$ \hat X_A=\begin{bmatrix}12&amp;22&amp;32&amp;42\\52&amp;62&amp;72&amp;82\\92&amp;102&amp;112&amp;122\\132&amp;142&amp;152&amp;162\end{bmatrix} $$</p>
+    <ol class="steps">
+      <li><b>方案 A 的 MSE：</b>16 个像素误差都是 2，$\mathrm{MSE}=\frac{1}{16}\sum(x-y)^2=\frac{16\times2^2}{16}=\frac{64}{16}=\mathbf{4}$。</li>
+      <li><b>方案 A 的 PSNR：</b>$\mathrm{PSNR}=10\log_{10}\frac{255^2}{4}=10\log_{10}16256.25=10\times4.2110=\mathbf{42.11\ dB}$。</li>
+      <li><b>方案 B 的 MSE / PSNR：</b>误差 4 → $\mathrm{MSE}=\frac{16\times16}{16}=\mathbf{16}$；$\mathrm{PSNR}=10\log_{10}\frac{65025}{16}=10\times3.6090=\mathbf{36.09\ dB}$。</li>
+      <li><b>dB 差：</b>$42.11-36.09=6.02\ \mathrm{dB}$。规律：<b>MSE 翻 4 倍 ⇒ PSNR 降 $10\log_{10}4=6.02$ dB</b>（等价于误差幅度翻倍，$20\log_{10}2$）。</li>
+      <li><b>归一化口径核对：</b>把像素除以 255 归一到 $[0,1]$，方案 A 的 $\mathrm{MSE}_{\text{norm}}=4/255^2=6.151\times10^{-5}$，$\mathrm{PSNR}=10\log_{10}\frac{1}{6.151\times10^{-5}}=42.11$ dB——<b>两种口径结果相同</b>，因为 MAX 与 MSE 同时缩放了 $255^2$。</li>
+      <li><b>FVD 简算：</b>$\|\mu_1-\mu_2\|^2=\|(-1,0)\|^2=1$；$\operatorname{Tr}(\Sigma_1+\Sigma_2-2(\Sigma_1\Sigma_2)^{1/2})=\operatorname{Tr}(I+I-2I)=0$；故 $\mathrm{FD}=1+0=\mathbf{1.0}$（若生成分布均值再远 1 倍，FD 变成 4，因为均值项是平方）。</li>
+    </ol>
+    <p class="answer">答案：方案 A：MSE $=4$，PSNR $\approx42.11$ dB；方案 B：MSE $=16$，PSNR $\approx36.09$ dB，两者相差 $6.02$ dB；归一化口径结果相同；FD 简算 $=1.0$。</p>
+    <p>易错：PSNR 公式里是 <b>MAX（峰值）的平方</b>，不是「均值的平方」；若用 0–255 的整数算 MSE 却取 MAX=1.0，会得到 $-6.02$ dB（与正确答案 42.11 dB 相差 48.13 dB）；不要把 dB 差当成线性比例（MSE 翻 4 倍只差 6.02 dB）；SSIM 在 $x=y$ 时等于 1，但它对「整幅平移 1 像素」这类结构变化很敏感，不能和 PSNR 混为一谈。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f09_eval.png" alt="世界模型评估：长时误差累积曲线与四类指标此消彼长">
+    <figcaption><b>图 7-28</b>：左：长时预测误差随 horizon 增长（较强模型误差累积慢）；右：视觉质量、可控性、闭环成功率、推理速度常常此消彼长（示意，用于说明评估维度而不是真实实验结果）。</figcaption>
+  </figure>
+
+  <h3>7.5.2 数据挑战：每个领域的数据都「不够」</h3>
+  <p>讲义 p122 用一张表把「世界模型需要什么数据」摊开，信息量很大，值得逐项记住：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>领域</th><th>数据类型</th><th>代表规模（讲义数据）</th></tr></thead>
+      <tbody>
+        <tr><td>通用视觉</td><td>高质量视频</td><td>SVD：580M 帧（约 212 年）；OpenSora：超过 30M 帧（约 80k 小时）</td></tr>
+        <tr><td>自动驾驶</td><td>真实驾驶视频 / 里程</td><td>Tesla：60 亿英里（每月新增 1 亿英里+）；GAIA-1：4.7k 小时；GenAD：2k 小时</td></tr>
+        <tr><td>具身智能</td><td>机器人操作/第一人称视频</td><td>UniSim：3.8k 小时；Ego-4D：3.6k 小时</td></tr>
+        <tr><td>法律/规则</td><td>法规、驾驶手册、事故报告</td><td>MultiLegalPile：689G；Driver's Hand Books（待收集）；Crash Report Dataset：58 条</td></tr>
+        <tr><td>知识</td><td>通识、理论</td><td>Wikipedia：6k；Red Pajama：1.2T tokens；BookCorpus：11k 本书；arxiv-physics-instruct-tune-30k：30k</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>三个观察：① <strong>驾驶视频的数据量比通用视频小两个数量级</strong>（千小时 vs 数万小时/亿级帧）；② <strong>具身数据更稀缺</strong>（千小时级），这是 7.6 各篇具身论文都要「用世界模型造数据」的根本原因；③ <strong>规则/知识数据几乎空白</strong>，而真正可靠的世界模型必须懂规则（这也是「规则 + 真实性」融合路线的依据）。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f10_data_scale.png" alt="数据规模对比：驾驶/具身视频小时数与通用视频帧数">
+    <figcaption><b>图 7-29</b>：视频数据规模对比（对数轴，数据来自讲义 p122）：驾驶世界模型在千小时量级，通用视频生成在 10^7–10^9 帧量级（自制图）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p122.jpg" alt="讲义：世界模型的数据挑战，感知到认知到规划控制">
+    <figcaption><b>图 7-30</b>：讲义原版数据挑战页：高质量视频数据、法律/规则数据、知识数据三类缺口，以及各领域已有的数据规模（原讲义第 122 页）。</figcaption>
+  </figure>
+
+  <h3>7.5.3 模型挑战：四个必须解决的问题</h3>
+  <p>讲义 p123 把「世界模型走向实用」的模型层面挑战总结为四条：</p>
+  <ol class="steps">
+    <li><strong>幻觉（hallucination）</strong>：生成的未来里出现不存在的物体/事件。缓解方向：视觉对比解码（visual contrastive decoding，讲义引用 CVPR 2024 的工作）、更强的几何/物理约束。</li>
+    <li><strong>如何设计 reward</strong>：视频生成模型本身不给奖励，需要额外的奖励模型（feedback evaluation）。方向：直接在世界模型里建模 reward（ReSim 的 Video2Reward）或用 reward-free 课程学习。</li>
+    <li><strong>如何映射到动作执行</strong>：想象出来的未来如何变成可执行的控制量？方向：逆动力学模型（IDM）、策略蒸馏（把规划结果蒸馏成策略）。</li>
+    <li><strong>整个系统太慢、无法 real-time</strong>：扩散模型几十步去噪不可接受。方向：一步扩散（1-step diffusion）、对抗扩散蒸馏（如 SD-turbo / ADD）、模型蒸馏与量化。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p123.jpg" alt="讲义：世界模型的模型挑战（幻觉、reward、动作映射、实时性）">
+    <figcaption><b>图 7-31</b>：讲义原版「模型挑战」页：幻觉、reward 设计、到动作的映射、系统实时性，并给出各自的候选解法（原讲义第 123 页）。</figcaption>
+  </figure>
+
+  <h3>7.5.4 Scaling up：更大的模型、更少的数据、更久的时间</h3>
+  <p>讲义 p117–p121 讨论「把世界模型做大」：</p>
+  <ul>
+    <li><strong>现状对比</strong>：ViDAR 只有约 <strong>200MB</strong>，而通用大视觉模型已经到 7B / 30B / 60B 参数量级——驾驶世界模型在规模上还差得远（p117）。</li>
+    <li><strong>scaling law</strong>：借用 Kaplan 等人（arXiv 2001.08361）的结论——<strong>大模型需要更少样本收敛、需要更少时间收敛；数据越多，大模型的最终性能越好</strong>（p118–p119）。</li>
+    <li><strong>目标</strong>：从「ViDAR 这样的专用模型」走向「qualified machine driver」，并且要<strong>更像人</strong>（make machine driver more humane）——引入 NLP/LLM 作为语言解释器与驾驶知识来源（p121）。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p118.jpg" alt="讲义：自动驾驶智能体的 scaling law">
+    <figcaption><b>图 7-32</b>：讲义原版 scaling 页：大模型收敛更快、需要更少样本；随着数据增加，大模型能达到明显更好的性能（原讲义第 118 页，引用 Kaplan et al., arXiv:2001.08361）。</figcaption>
+  </figure>
+
+  <h3>7.5.5 反思：我们真的需要「好看的视频」和「超长想象」吗？</h3>
+  <p>讲义 p124–p125 是整章最「反直觉」的两页，作者明确提出两个质疑（并强调这不是批评前人工作，而是呼吁让领域更实用）：</p>
+  <div class="callout warn">
+    <div class="callout-label">两个反思问题</div>
+    <ul>
+      <li><strong>Do we need visually appealing video predictions?（Not evident）</strong>——视觉上漂亮的预测未必对决策有用。像素级指标与闭环收益相关性弱，而且高保真生成的代价极高。</li>
+      <li><strong>Do we need exceedingly long-term imaginations (for driving)?（Not Necessary）</strong>——驾驶决策通常只需要几秒的预见；把算力花在「预测 1 分钟后」不如花在「把 3 秒内预测准」。</li>
+    </ul>
+    <p>趋势（Trending）：<strong>latent-space world model for efficient reasoning</strong>——在紧凑的潜空间里做高效推理，代表工作是 TD-MPC（Nicklas Hansen）与 V-JEPA 2（Yann LeCun）。</p>
+  </div>
+
+  <h3>7.5.6 展望：从世界模型到基础世界模型（Foundation World Model）</h3>
+  <p>讲义 p126–p129 给出了「下一代世界模型」的蓝图。一个 Foundation World Model 需要同时提供三样东西：</p>
+  <div class="kv-grid">
+    <div class="kv-card"><h4>Dynamics（动力学）</h4><p>可靠地预测未来状态，尤其是罕见场景（rare cases）下的动力学——ReSim 正在这一步迈进。</p></div>
+    <div class="kv-card"><h4>Reward / Cost / Value（奖励与价值）</h4><p>准确估计动作的代价与价值（Video2Reward 类方法），让世界模型可以直接用于评估与优化。</p></div>
+    <div class="kv-card"><h4>Autonomous Policy（自主策略）</h4><p>最终输出可执行策略，把「想象」变成「行动」。</p></div>
+    <div class="kv-card"><h4>仍待解决（To be addressed）</h4><p>在紧凑潜空间上的有效推理（effective reasoning over compact latent space）；超越视觉表征的物理接地（physically grounded）。</p></div>
+  </div>
+  <p>讲义最后以一句「Call for community efforts!」收尾——基础世界模型不是单篇论文能完成的，需要数据、模型、评估协议的社区共建。这句话本身也可以作为论述题的结尾观点。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>指标公式：</strong>PSNR、SSIM、FVD/FID 的定义与「越大/越小越好」；三者分别衡量哪一层。</li>
+      <li><strong>数据：</strong>能列举三类数据缺口（高质量视频、规则/法律、知识）；记住几个标志性数字（GAIA-1 4.7k h、GenAD 2k h、Tesla 60 亿英里、SVD 580M 帧）。</li>
+      <li><strong>模型挑战四条：</strong>幻觉、reward 设计、动作映射、实时性；每条至少能说一个解法。</li>
+      <li><strong>反思：</strong>「视觉真实不等于有用」「驾驶不需要超长想象」；趋势是 latent-space world model（TD-MPC、V-JEPA 2）。</li>
+      <li><strong>Foundation WM：</strong>三要素（dynamics / reward-value / policy）+ 两条待解决（潜空间推理、物理接地）。</li>
+      <li><strong>易错：</strong>FVD 用视频特征（I3D）而 FID 用图像特征（Inception）；PSNR 是 dB 单位；SSIM 不是像素误差的线性函数。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 7.6 具身世界模型：2025–2026 七篇论文 ============ -->
+  <h2>7.6 具身世界模型：2025–2026 七篇新论文导读</h2>
+
+  <p>讲义 p130–p137 把镜头从驾驶切到<strong>机器人操作（robotic manipulation）</strong>。这七篇论文有一个共同的出发点：<strong>视觉-语言-动作模型（VLA）在真机上很脆</strong>——接触密集（contact-rich）与动态任务里，一点执行偏差就会累积成失败；而真机强化学习（on-policy RL）又受限于安全、硬件成本与重置（reset）成本。于是大家不约而同地把<strong>世界模型</strong>当作「虚拟训练场」：在想象里试错、在想象里评估、用想象出来的数据训练策略。按讲义的分类，可以整理成四种用法（对应讲义 p2 大纲与 p89 的分类）：</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch07/f12_embodied_quadrant.png" alt="具身世界模型的四种用法：策略优化、数据引擎、在线决策、表征学习">
+    <figcaption><b>图 7-33</b>：具身世界模型的四种用法及代表论文（自制示意图，依据讲义 p2 / p89 大纲与 p130–p137 的七篇论文）。</figcaption>
+  </figure>
+
+  <div class="callout note">
+    <div class="callout-label">阅读建议</div>
+    <p>这七篇论文可以按「世界模型在策略训练循环里扮演什么角色」来读：<strong>RISE</strong> 与 <strong>WMPO</strong> 用世界模型做<strong>策略优化</strong>（前者在想象中做 advantage 估计，后者把像素预测接进 GRPO）；<strong>VLAW</strong>、<strong>World-VLA-Loop</strong> 与 <strong>Prophet</strong> 用世界模型做<strong>数据引擎/仿真器</strong>（生成合成 rollout 或提供 on-policy 采样环境）；<strong>GigaBrain-0.5M*</strong> 让世界模型在<strong>推理时</strong>当「导航器」；<strong>Failure-Aware RL</strong> 把世界模型当<strong>安全 critic</strong>，专门避免不可逆失败。特别提醒：这些论文的实验设置、基线与指标各不相同，横向比较数字时务必注意「不同任务、不同机器人、不同基线」。</p>
+  </div>
+
+  <h3>7.6.1 论文导读：RISE——用组合式世界模型自我改进机器人策略</h3>
+  <p class="paper-meta">Jiazhi Yang, Kunyang Lin, Jinwei Li, Wencong Zhang, Tianwei Lin, Longyan Wu, Zhizhong Su, Hao Zhao, Ya-Qin Zhang, Li Chen, Ping Luo, Xiangyu Yue, Hongyang Li · RSS 2026 · arXiv 2602.11075 · 关键词：Compositional World Model、想象式 RL、progress value、VLA</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>RISE 用「组合式世界模型」在<strong>想象空间</strong>里做机器人强化学习：一个可控动力学模型预测多视角未来，一个进度价值模型（progress value model）评估想象结果，两者合起来给出 advantage，驱动 VLA 策略自我改进，而<strong>不需要真机 on-policy 交互</strong>。</p>
+    <p><strong>要解决的问题：</strong>VLA 在接触密集、动态的操作任务里很脆，微小的执行偏差会复合成失败；RL 是提升鲁棒性的正路，但真机 on-policy RL 面临安全风险、硬件成本与环境重置的三大限制。能否用学到的世界模型把 RL 搬进「想象」？</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>组合式世界模型（Compositional World Model）</strong>：把「状态预测」与「价值评估」<strong>解耦</strong>成两个模块——(i) 可控动力学模型预测多视角未来（状态）；(ii) 进度价值模型评估想象结果的好坏（价值）。分开设计的好处是：状态与价值可以各自选用最合适的架构与目标，而不是被一个网络同时承担。</li>
+    <li><strong>想象式 RL（Simulated RL via Imagination）</strong>：闭环自我改进管线不断生成想象 rollout、估计 advantage、在想象空间里更新策略，<strong>不需要昂贵的真实交互</strong>。讲义 p131 的图把这个循环画成了「prompted advantage → VLA → 动作 → 组合式世界模型 → 新观测 → 再评估」的并行 rollout。</li>
+    <li><strong>Advantage 驱动（advantage-driven improvement）</strong>：用想象出来的轨迹计算优势，而不是只用监督模仿；这让策略能从「比当前策略更好/更差」的想象中学习。</li>
+    <li><strong>组件配置</strong>（讲义 p131）：VLA 用 Pi 0.5；世界模型用 <strong>Genie Envisioner（GE-Base）</strong>；奖励模型由 Pi 0.5 构造。</li>
+    <li><strong>与课程的联系</strong>：这是 Dreamer「潜空间想象 + advantage」范式在 VLA 时代的重写；也是 7.4 中「世界模型要可靠 + 要能打分」在机器人上的对应要求。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p131.jpg" alt="RISE 组合式世界模型：想象式 RL、解耦世界模型、advantage 驱动改进">
+    <figcaption><b>图 7-34</b>：讲义原版 RISE 页：左侧是组合式世界模型与想象式 RL 的闭环（并行 rollout、prompted advantage、VLA 更新），右侧是三个真机任务（动态积木分拣、背包打包、盒盖关闭）与组件配置（VLA: Pi 0.5；世界模型: Genie Envisioner；奖励模型由 Pi 0.5 构造）（原讲义第 131 页）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>在三个具有挑战性的<strong>真实世界</strong>操作任务上验证：动态积木分拣（dynamic brick sorting）、背包打包（backpack packing）、盒盖关闭（box closing）。论文报告相对此前最好方法的绝对性能提升分别超过 <strong>+35%、+45%、+35%</strong>。这些任务都涉及物体位姿变化与接触，正是 VLA 最脆的场景。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>世界模型在真实接触动力学（形变、摩擦、柔性物体）上的保真度仍是瓶颈；想象与真实的偏差会被 RL 放大。</li>
+      <li>依赖预训练的大组件（Pi 0.5、Genie Envisioner），复现门槛与算力成本较高。</li>
+      <li>价值模型的校准（calibration）决定 advantage 的可信度；若价值估计有偏，策略会优化到「想象里正确」的方向。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>方法总览图（讲义 p131 左图）→ 组合式世界模型的两个模块 → 想象 rollout 与 advantage 估计 → 三个真机任务的实验表。<strong>前置知识：</strong>VLA（第 4 章）、actor-critic、Dreamer 的想象训练（7.1）。</p>
+    <ol>
+      <li>为什么要把「状态模型」与「价值模型」解耦？如果合成一个网络，会损失什么？</li>
+      <li>想象式 RL 的最大风险是什么？论文用什么机制防止策略「钻世界模型的空子」？</li>
+      <li>三个任务的提升幅度不同（+35%/+45%/+35%），你能从任务特性上解释差异吗？</li>
+    </ol>
+  </div>
+
+  <h3>7.6.2 论文导读：VLAW——策略与世界模型的迭代共同改进</h3>
+  <p class="paper-meta">Yanjiang Guo, Tony Lee, Lucy Xiaoyang Shi, Jianyu Chen, Percy Liang, Chelsea Finn · ICML 2026 · arXiv 2602.12063 · 关键词：VLA、action-conditioned video world model、合成数据、迭代改进</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>VLAW 让「真实 rollout」反过来提升世界模型的保真度，再用提升后的世界模型生成补充合成数据来改进 VLA——形成 <strong>VLA 与世界模型互相改进</strong>的迭代闭环；在真机上相对基座策略取得 <strong>39.2%</strong> 的绝对成功率提升，其中 <strong>11.6%</strong> 来自合成 rollout 训练。</p>
+    <p><strong>要解决的问题：</strong>在真实世界收集策略 rollout 很贵，于是人们想用「动作条件视频生成模型」当仿真器来造数据。但现有世界模型<strong>物理保真度不足</strong>：它们主要在示范数据上训练，缺乏各种物理交互（尤其是失败案例）的覆盖，也难准确建模接触密集操作里「小但关键」的物理细节。结果生成的 rollout 对策略提升帮助有限。</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>双向闭环</strong>：真实 rollout 数据 → 改进世界模型保真度 → 世界模型生成补充合成数据 → 改进 VLA → 再次产生真实 rollout……如此迭代。这与「一次性训练一个固定仿真器」有本质区别。</li>
+    <li><strong>覆盖失败案例</strong>：强调世界模型训练数据要包含失败/近失败交互，否则学到的物理不准（与 ReSim 的洞察同源）。</li>
+    <li><strong>数据规模（data scaling）</strong>：用生成数据扩大训练规模，是提升 VLA 的主要杠杆之一。</li>
+    <li><strong>加权监督 RL（weighted supervised RL）</strong>：在监督学习目标上加权（按数据质量/优势），兼顾模仿学习的稳定与 RL 的改进。</li>
+    <li><strong>组件配置</strong>（讲义 p132）：VLA 用 Pi 0.5；世界模型用 <strong>Ctrl-World</strong>；奖励模型用 <strong>Qwen3-VL-4B-Instruct</strong>（用 VLM 做奖励判断）。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p132.jpg" alt="VLAW：世界模型作为数据引擎，策略与世界模型迭代共同改进">
+    <figcaption><b>图 7-35</b>：讲义原版 VLAW 页：世界模型作为数据引擎（World Model as Data Engine），在线失败 rollout 帮助世界模型训练、数据扩展、加权监督 RL；组件为 Pi 0.5 + Ctrl-World + Qwen3-VL-4B-Instruct（原讲义第 132 页）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>在<strong>真实机器人</strong>上对多个下游任务做实验：相对基座策略绝对成功率提升 <strong>39.2%</strong>；其中单独来自「用生成的合成 rollout 训练」的提升是 <strong>11.6%</strong>。这说明「世界模型生成的数据」确实能转化为策略能力，而不仅是视觉上的仿真。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>迭代成本高：每一轮都要真机 rollout + 重训世界模型。</li>
+      <li>奖励来自 VLM（Qwen3-VL），VLM 的判断偏差会进入训练信号。</li>
+      <li>在接触密集任务上，世界模型仍可能生成「看起来对、物理不对」的 rollout，长期迭代可能放大偏差。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>问题定义（为什么现成世界模型不够）→ 迭代算法伪代码 → 消融实验（合成数据贡献 11.6% 那一组）。<strong>前置知识：</strong>动作条件视频生成（7.2/7.3）、VLA 微调、VLM 作为 judge。</p>
+    <ol>
+      <li>为什么「世界模型 ↔ 策略」要迭代而不是各训一次？用固定仿真器训练策略会遇到什么问题？</li>
+      <li>39.2% 与 11.6% 两个数字分别对应什么因果链？如何设计消融才能分离二者？</li>
+      <li>用 VLM 当奖励模型与传统规则奖励相比，优势与风险各是什么？</li>
+    </ol>
+  </div>
+
+  <h3>7.6.3 论文导读：WMPO——面向 VLA 的世界模型策略优化</h3>
+  <p class="paper-meta">Fangqi Zhu, Zhengyang Yan, Zicong Hong, Quanxin Shou, Xiao Ma, Song Guo · arXiv 2511.09515（2025）· 关键词：pixel-space world model、on-policy RL、GRPO、行为对齐、自纠正</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>WMPO 让 VLA 在<strong>像素空间世界模型</strong>里做 <strong>on-policy GRPO</strong>：不用真机交互就能强化 VLA，并首次系统论证了「像素预测比潜空间预测更契合 VLA 的预训练特征」这一设计选择。</p>
+    <p><strong>要解决的问题：</strong>VLA 依赖专家示范，学不会从失败中自纠正；RL 可以，但真机采样复杂度太高。已有的「潜空间世界模型 + RL」方案与 VLA 在 web-scale 图像上预训练的特征<strong>不对齐</strong>，导致想象轨迹与策略特征脱节。</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>显式视觉预测（explicit visual prediction）</strong>：与主流潜空间世界模型不同，WMPO 选择<strong>像素空间</strong>预测——理由是 VLA 的特征本身就是从像素预训练出来的，像素预测能让「想象轨迹」与 VLA 特征自然对齐（behavior-aligned WM）。</li>
+    <li><strong>On-policy GRPO</strong>：在想象的环境里做<strong>同策略</strong>的 GRPO（Group Relative Policy Optimization），比常用的 off-policy 方法效果更好。</li>
+    <li><strong>Value-free</strong>：不需要训练 value 网络，用组内相对优势（GRPO 的核心）替代 critic，减少一个不稳定组件。</li>
+    <li><strong>自纠正与终身学习</strong>：论文报告模型涌现出 self-correction 行为，并具备泛化与持续学习能力。</li>
+    <li><strong>与课程的联系</strong>：GRPO 是第 4 章 RLHF/LLM 后训练的核心算法，这里被搬到「世界模型里的机器人 RL」；「像素 vs 潜空间」的选择则回扣 7.1 讨论题 1。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p133.jpg" alt="WMPO：显式视觉预测、像素空间 RL、行为对齐世界模型、Value-Free GRPO">
+    <figcaption><b>图 7-36</b>：讲义原版 WMPO 页：四个关键词——Explicit Visual Prediction、Pixel-Space RL、Behavior-Aligned WM、Value-Free GRPO（原讲义第 133 页，引自 WMPO, arXiv:2511.09515）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>论文在<strong>仿真与真实机器人</strong>两类设置上评测，结论包括：(i) 样本效率显著提升；(ii) 整体性能更强；(iii) 出现自纠正等涌现行为；(iv) 泛化与终身学习能力更好。世界模型在 Open X-Embodiment（OXE）轨迹上预训练（论文正文提到），为跨任务迁移提供基础。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>像素空间世界模型的推理成本高于潜空间；长时 rollout 的一致性与显存都是问题。</li>
+      <li>GRPO 需要「组内多样」的想象轨迹，若世界模型采样多样性不足，优势估计会失真。</li>
+      <li>跨具身（cross-embodiment）迁移仍依赖 OXE 这类异构数据，动作空间对齐是工程难点。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>§3（像素空间世界模型与 VLA 特征对齐）→ §4（GRPO 目标与训练流程）→ §5（仿真 + 真机实验与消融）。<strong>前置知识：</strong>GRPO（第 4 章 RLHF）、扩散/视频预测、VLA 架构。</p>
+    <ol>
+      <li>为什么「像素预测」会与 VLA 的预训练特征更对齐？这个论证在什么情况下不成立？</li>
+      <li>GRPO 相比 PPO 省掉了 value 网络，代价是什么？在机器人任务里这个代价重要吗？</li>
+      <li>把 WMPO 与 RISE 对比：两者都用「想象 + 策略优化」，关键差异在哪？</li>
+    </ol>
+  </div>
+
+  <h3>7.6.4 论文导读：GigaBrain-0.5M*——世界模型强化学习驱动的 VLA</h3>
+  <p class="paper-meta">GigaBrain Team（一作 Boyuan Wang）· arXiv 2602.12099（2026）· 关键词：VLA、world model-based RL、RAMP、长时程操作、RoboChallenge</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>在超过 <strong>10,000 小时</strong>机器人操作数据预训练的 VLA 基础上，GigaBrain-0.5M* 引入 <strong>RAMP</strong>（Reinforcement leArning via world Model-conditioned Policy）——用世界模型提供未来状态条件来强化策略，在困难长时程任务上相对 RECAP 基线提升约 <strong>30%</strong>，并能稳定完成折衣服、装箱、做咖啡等复杂任务。</p>
+    <p><strong>要解决的问题：</strong>直接「从当前观测预测多步动作块」的 VLA 有两个天生弱点：场景理解受限、未来预见能力弱。而基于网络规模视频预训练的<strong>视频世界模型</strong>具备强时空推理与准确未来预测能力，是增强 VLA 的天然基础。问题是怎么把世界模型的「预见」接进 VLA 的强化学习？</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>从世界模型取条件</strong>：真机推理时走 <strong>WM → future state → VLA</strong> 的链路——世界模型先「看一眼未来」，把未来状态作为条件喂给 VLA（讲义 p134 的总结：world model real-time inference helps）。</li>
+    <li><strong>潜空间决策（decision-making via latent）</strong>：在世界模型的潜空间里做决策，避免生成完整视频带来的延迟。</li>
+    <li><strong>统一骨干（unified backbone）</strong>：状态预测与价值预测共享一个骨干网络，减少参数量并让二者表征一致。</li>
+    <li><strong>RAMP</strong>：世界模型条件化的策略强化学习（Reinforcement leArning via world Model-conditioned Policy），在真实机器人上做跨任务适应。</li>
+    <li><strong>与课程的联系</strong>：这是「Foundation Model + RL 后训练」在机器人上的版本，和第 4 章 LLM 的 SFT→RL 演化高度同构。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p134.jpg" alt="GigaBrain-0.5M*：世界模型作为实时策略导航器，WM 到 future state 到 VLA">
+    <figcaption><b>图 7-37</b>：讲义原版 GigaBrain-0.5M* 页：世界模型作为实时策略导航器（真机推理 WM → future state → VLA）、潜空间决策、状态与价值预测共享骨干（原讲义第 134 页，引自 arXiv:2602.12099）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>基座 GigaBrain-0.5 预训练用了 <strong>10,000+ 小时</strong>机器人操作数据，其中间版本曾在国际 RoboChallenge 基准上排名第一（论文自述）；RAMP 在 <strong>Laundry Folding、Box Packing、Espresso Preparation</strong> 三个困难任务上相对 RECAP 基线提升约 <strong>30%</strong>；真机部署视频显示长时程执行稳定、无失败（论文自述）。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>10,000+ 小时数据是极高的门槛，多数实验室无法复现。</li>
+      <li>「实时推理」的具体延迟指标与硬件配置需要精读论文确认；不同机器人平台的可迁移性待验证。</li>
+      <li>长时程任务的评测依赖真机视频，缺乏统一可复现的 benchmark。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>引言（为什么 VLA 需要未来预见）→ RAMP 方法 → 三个任务的实验与真机视频；重点看「WM → future state → VLA」的推理图。<strong>前置知识：</strong>VLA、视频世界模型、RL 后训练。</p>
+    <ol>
+      <li>把未来状态作为条件输入 VLA，与直接把世界模型输出当作 reward，两种用法的取舍是什么？</li>
+      <li>统一骨干做状态与价值预测，相比两个独立网络有什么好处？</li>
+      <li>如果只能看一个指标判断「世界模型是否真的帮到了 VLA」，你会看什么？</li>
+    </ol>
+  </div>
+
+  <h3>7.6.5 论文导读：World-VLA-Loop——视频世界模型与 VLA 策略的闭环学习</h3>
+  <p class="paper-meta">Xiaokang Liu, Zechen Bai, Hai Ci, Kevin Yuchen Ma, Mike Zheng Shou · arXiv 2602.06508（2026）· 关键词：closed-loop、SANS 数据集、近成功（near-success）、视频-奖励联合学习、Cosmos-Predict 2</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>World-VLA-Loop 围绕两个基础设计（<strong>SANS 数据集</strong>与<strong>状态感知视频世界模型</strong>）建立一个「世界模型 ↔ VLA 策略」共同演化的闭环：世界模型联合预测未来帧与二值奖励，VLA 在它里面做 RL 后训练，策略更新后的 rollout 又反过来增强世界模型。</p>
+    <p><strong>要解决的问题：</strong>真机 RL 因大量 rollout、重置、监督与安全风险而昂贵；动作条件视频世界模型可以当虚拟环境，但有两个硬伤：① <strong>动作跟随不精确</strong>，尤其在微妙的「近成功失败」（near-success failure）上；② <strong>缺乏原生奖励信号</strong>，用不准确的视觉预测去算奖励不可靠。</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>SANS 数据集</strong>：专门混合「成功轨迹」与「近成功轨迹」，提升动作-结果对齐（action-outcome alignment）——让世界模型学会区分「差一点成功」和「成功」。</li>
+    <li><strong>状态感知视频世界模型</strong>：从<strong>扩散 latent</strong> 中同时预测未来帧与二值奖励；奖励估计<strong>耦合在生成器里</strong>而不是外挂一个独立模块，反过来还能帮助视觉预测。</li>
+    <li><strong>闭环迭代（Phase 1–4）</strong>（讲义 p135 左图）：构建 SANS 数据 → 训练世界模型 → 在「世界仿真器」里用 GRPO 对 VLA 做 RL 后训练 → 部署产生新 rollout → 回灌数据。</li>
+    <li><strong>从近成功中学习</strong>：把「差一点」的轨迹作为最有价值的学习信号（它们比纯成功/失败提供更细的梯度）。</li>
+    <li><strong>组件配置</strong>：VLA 用 <strong>OpenVLA-OFT</strong>；世界模型用 <strong>Cosmos-Predict 2</strong>；奖励用 <strong>MLP</strong>（从 latent 预测）。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p135.jpg" alt="World-VLA-Loop：SANS 数据集、视频-奖励联合学习、闭环迭代四阶段">
+    <figcaption><b>图 7-38</b>：讲义原版 World-VLA-Loop 页：Phase 1 构建 SANS 数据集（成功 + 近成功）、Phase 2 世界模型联合学习未来帧与奖励、Phase 3 在世界仿真器里做 VLA RL 后训练、Phase 4 部署产生新 rollout；右侧是真实世界的成功/失败轨迹对比（原讲义第 135 页，引自 arXiv:2602.06508）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>在仿真与真实机器人两类实验中，World-VLA-Loop 显著提升 VLA 性能，同时降低对昂贵物理交互的依赖。方法的关键贡献是把「奖励估计」与「视频生成」耦合起来，并用闭环解决「策略更新后固定仿真器失配」的问题。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>「二值奖励」表达力有限，难以刻画连续的过程质量（例如「接近但未夹稳」的细微差别）。</li>
+      <li>闭环迭代可能累积世界模型偏差（model bias compounding），需要有真实数据的锚定。</li>
+      <li>SANS 数据集的构建依赖人工/程序化标注「近成功」，成本与可扩展性待评估。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>问题定义（近成功失败为什么难）→ SANS 构建 → 视频-奖励联合预测 → 四阶段闭环算法。<strong>前置知识：</strong>扩散视频生成、GRPO、VLA 后训练。</p>
+    <ol>
+      <li>为什么「近成功失败」比「完全失败」更有训练价值？这在数据层面如何体现？</li>
+      <li>把奖励与生成耦合在一起的优缺点是什么？外挂独立奖励模型会有什么问题？</li>
+      <li>如果世界模型的动作跟随误差持续存在，闭环迭代会把误差放大还是抵消？</li>
+    </ol>
+  </div>
+
+  <h3>7.6.6 论文导读：Failure-Aware RL——带自恢复的离线到在线强化学习</h3>
+  <p class="paper-meta">Huanyu Li, Kun Lei, Sheng Zang, Kaizhe Hu, Yongyuan Liang, Bo An, Xiaoli Li, Huazhe Xu · arXiv 2601.07821（2026）· 关键词：IR failure、FailureBench、世界模型安全 critic、恢复策略、离线到在线</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>FARL（Failure-Aware Offline-to-Online RL）用<strong>世界模型驱动的安全 critic</strong> 加一个<strong>离线训练的恢复策略</strong>，在真机在线 RL 过程中主动避免「需要人工介入的失败」（IR failure），把这类失败降低 <strong>73.1%</strong>，同时平均性能提升 <strong>11.3%</strong>。</p>
+    <p><strong>要解决的问题：</strong>深度 RL 后训练能提升机器人的泛化、精度与鲁棒性，但真实世界探索中<strong>必然会发生需要人工干预的失败</strong>（洒水、打碎玻璃杯等）。一次这样的失败可能意味着数小时的清理与重置，甚至硬件损坏，这严重阻碍了在线 RL 的落地。</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>FailureBench</strong>：构建包含常见「需要人工介入的失败场景」的基准，让「避免失败」这件事可以被量化评测。</li>
+    <li><strong>世界模型安全 critic（world-model-based safety critic）</strong>：用隐空间世界模型替代/增强 Q 函数，提前预测「这个动作会不会导致不可逆失败」；这就是讲义 p136 写的 <em>Latent World Model → replace → Q-function Safety Critic</em> 的含义。</li>
+    <li><strong>解耦的自恢复（decoupled self-recovery）</strong>：恢复策略<strong>离线</strong>训练，与在线策略分开——在线策略负责「怎么做好」，恢复策略负责「出问题时怎么救」。解耦让两者互不干扰。</li>
+    <li><strong>预测性失败感知（predictive failure awareness）</strong>：不等到失败发生才反应，而是提前若干步预测风险并干预。</li>
+    <li><strong>与课程的联系</strong>：这是「世界模型用于安全 / 在线决策」的代表（图 7-33 左下象限）；和 ReSim 的「评估坏动作」在思想上同源，只是从驾驶换到机械臂。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p136.jpg" alt="Failure-Aware RL：世界模型安全 critic 与解耦自恢复">
+    <figcaption><b>图 7-39</b>：讲义原版 Failure-Aware RL 页：恢复策略、隐空间世界模型替换 Q 函数作为安全 critic；三个关键词——Safety Boosts Performance、Decoupled Self-Recovery、Predictive Failure Awareness（原讲义第 136 页，引自 arXiv:2601.07821）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>大量仿真与真实世界实验表明 FARL 能显著减少 IR failure，同时提升在线 RL 后训练的性能与泛化。论文给出的核心数字：真实世界 RL 后训练中 <strong>IR failure 降低 73.1%</strong>，<strong>平均性能提升 11.3%</strong>。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>安全 critic 的可靠性依赖世界模型在「罕见危险状态」上的覆盖，而这类数据天然稀少。</li>
+      <li>恢复策略离线训练，可能覆盖不到在线探索中出现的新失败模式。</li>
+      <li>「安全」与「性能」仍有权衡：过度保守会降低探索效率（论文强调 safety boosts performance，但这可能是任务相关的）。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>FailureBench 定义 → 安全 critic 的构造与训练目标 → 恢复策略的离线训练 → 真机实验（73.1% / 11.3%）。<strong>前置知识：</strong>offline-to-online RL、Q-learning、世界模型（RSSM）。</p>
+    <ol>
+      <li>为什么用世界模型替代 Q 函数来判断「危险」？直接用 Q 值不够吗？</li>
+      <li>解耦自恢复（离线训练恢复策略）有什么工程优势？如果在线联合训练会怎样？</li>
+      <li>「安全提升性能」在什么条件下成立？会不会出现过度保守导致任务失败率上升？</li>
+    </ol>
+  </div>
+
+  <h3>7.6.7 论文导读：Reinforcing Action Policies by Prophesying（Prophet）</h3>
+  <p class="paper-meta">Jiahui Zhang, Ze Huang, Chun Gu, Zipei Ma, Li Zhang · arXiv 2511.20633（2025）· 关键词：action-to-video world model、flow policy、FlowScale、Flow-GRPO、few-shot 适配</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p><strong>一句话结论：</strong>先训练一个统一的 <strong>action-to-video 机器人世界模型 Prophet</strong>（在大规模异构机器人数据上预训练，再做 few-shot 适配），再用 <strong>FlowScale</strong>（Flow-GRPO + 内在逐步重加权）稳定地强化基于 flow 的动作策略；在多个 VLA 骨干上取得公开基准 <strong>5–17%</strong>、真机 <strong>24–30%</strong> 的成功率提升。</p>
+    <p><strong>要解决的问题：</strong>大多数 VLA 纯靠模仿学习训练，会过拟合示范、在分布偏移下很脆；RL 能直接优化任务奖励，但真机交互昂贵、传统仿真器难以工程化与迁移。需要同时解决<strong>数据效率</strong>与<strong>优化稳定性</strong>。</p>
+  </div>
+  <p><strong>方法核心</strong></p>
+  <ol class="steps">
+    <li><strong>Prophet 世界模型</strong>：统一的「动作 → 视频」生成模型，在大规模异构机器人数据上预训练，学到可复用的动作-结果动力学；再对新机器人/物体/环境做 <strong>few-shot 适配</strong>，成为一个「可 rollout 的仿真器」。</li>
+    <li><strong>几何感知条件（geometry-aware conditioning）</strong>：把动作特征与几何信息结合作为条件（讲义 p137 的关键词），让生成的未来对动作更敏感。</li>
+    <li><strong>FlowScale</strong>：针对 flow-based 动作头（flow matching 生成的连续动作），把 <strong>Flow-GRPO</strong> 与<strong>内在逐步重加权（intrinsic stepwise reweighting）</strong>结合，稳定梯度、避免 RL 训练崩溃。</li>
+    <li><strong>数据与算力效率</strong>：论文强调这是通往 VLA 后训练的一条「数据与计算高效」路径。</li>
+    <li><strong>与课程的联系</strong>：flow matching 是扩散模型的重要变体；Flow-GRPO 则是把 GRPO 搬到「连续 flow 动作」上的工程；「世界模型 + 策略 RL」与 RISE/WMPO 同一范式。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch07/p137.jpg" alt="Prophet：动作到视频世界模型 + FlowScale 稳定 flow 策略 RL">
+    <figcaption><b>图 7-40</b>：讲义原版页面：结合动作特征（Combine Action Feature）、几何感知条件（Geometry-aware Conditioning）、稳定的 Flow-Policy RL（Stabilized Flow-Policy RL）（原讲义第 137 页，引自 <em>Reinforcing Action Policies by Prophesying</em>, arXiv:2511.20633）。</figcaption>
+  </figure>
+
+  <p><strong>数据与实验：</strong>Prophet 在大规模异构机器人数据上预训练；实验覆盖多种 VLA 骨干：公开基准成功率提升 <strong>5–17%</strong>，真实机器人提升 <strong>24–30%</strong>（论文摘要口径）。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">局限与开放问题</div>
+    <ul>
+      <li>few-shot 适配到新机器人时，动作空间/相机配置的差异仍是主要障碍。</li>
+      <li>视频世界模型生成的是「动作-结果」外观，接触力等物理量仍然缺失。</li>
+      <li>FlowScale 的重加权超参需要逐任务调，跨任务鲁棒性待验证。</li>
+    </ul>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">阅读路线与带读思考题</div>
+    <p><strong>先读：</strong>§3（Prophet 的预训练与 few-shot 适配）→ §4（FlowScale 与 Flow-GRPO 的推导）→ §5（多骨干实验）。<strong>前置知识：</strong>flow matching、GRPO、VLA 动作头（连续动作 vs 离散 token）。</p>
+    <ol>
+      <li>为什么 flow-based 动作头的 RL 比离散动作头更难稳定？FlowScale 重加权在解决什么？</li>
+      <li>把「世界模型」与「仿真器」画等号合适吗？Prophet 与 CARLA 的本质区别是什么？</li>
+      <li>如果要把 Prophet 用到你的研究方向，最需要验证的第一个实验是什么？</li>
+    </ol>
+  </div>
+
+  <h3>7.6.8 七篇论文横向对比</h3>
+  <p>把七篇论文放在同一张表里，可以清楚看到「世界模型在循环里干什么」这个主轴：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>论文</th><th>世界模型的角色</th><th>VLA / 策略</th><th>世界模型</th><th>奖励来源</th><th>关键结果（论文口径）</th></tr></thead>
+      <tbody>
+        <tr><td>RISE</td><td>想象式策略优化（advantage）</td><td>Pi 0.5</td><td>Genie Envisioner（GE-Base）</td><td>由 Pi 0.5 构造的 reward model</td><td>真机 +35% / +45% / +35%</td></tr>
+        <tr><td>VLAW</td><td>数据引擎（迭代共同改进）</td><td>Pi 0.5</td><td>Ctrl-World</td><td>Qwen3-VL-4B-Instruct</td><td>+39.2% 绝对成功率，其中合成数据贡献 11.6%</td></tr>
+        <tr><td>WMPO</td><td>像素空间 on-policy RL 环境</td><td>VLA（通用）</td><td>像素空间世界模型（OXE 预训练）</td><td>GRPO 组内相对优势（value-free）</td><td>样本效率、自纠正、终身学习</td></tr>
+        <tr><td>GigaBrain-0.5M*</td><td>推理时状态导航器 + RAMP 训练</td><td>GigaBrain-0.5</td><td>视频世界模型（潜空间决策）</td><td>RAMP 的 RL 信号</td><td>困难任务约 +30%（vs RECAP）</td></tr>
+        <tr><td>World-VLA-Loop</td><td>闭环虚拟环境 + 联合奖励</td><td>OpenVLA-OFT</td><td>Cosmos-Predict 2</td><td>latent 二值奖励（MLP）</td><td>仿真 + 真机提升，降低真机依赖</td></tr>
+        <tr><td>Failure-Aware RL</td><td>安全 critic（在线决策）</td><td>离线到在线 RL 策略</td><td>隐空间世界模型（替代 Q 函数）</td><td>IR failure 惩罚 + 任务奖励</td><td>IR failure −73.1%，性能 +11.3%</td></tr>
+        <tr><td>Prophet</td><td>可 rollout 的仿真器 + 策略 RL</td><td>多种 VLA 骨干</td><td>action-to-video 世界模型</td><td>任务奖励 + FlowScale RL</td><td>公开基准 +5–17%，真机 +24–30%</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout warn">
+    <div class="callout-label">读表注意</div>
+    <p>表中的结果<strong>不能横向比较</strong>：任务集、机器人平台、基线、指标定义均不同（有的用绝对成功率提升，有的用相对基线）。这张表的作用是<strong>定位每篇论文的贡献</strong>，而不是排名。写论文综述时务必注明「各自 setting 下的报告值」。</p>
+  </div>
+
+  <h3>7.6.9 代码实验：Dreamer 风格的 latent rollout + 规划</h3>
+  <p>7.6 的所有论文都依赖一个共同机制：<strong>在隐空间里向前 rollout，并对 rollout 的结果打分</strong>。下面用 30 行代码把这个机制单独拎出来：用一个可微的「latent 一步模型」模拟世界模型，用 CEM 在隐空间里搜索动作——这正是 RISE / WMPO / Prophet 里「想象 + 优化」循环的抽象版本。</p>
+
+  <div class="code-block"><pre><code class="language-python"># Dreamer 风格 latent rollout + CEM：在隐空间里想象并规划（PyTorch）
+import torch
+torch.manual_seed(0)
+
+H, n_pop, n_iter, n_elite = 12, 128, 6, 12
+DT = 0.1
+
+def latent_step(z, a):
+    """latent 一步模型（示意）：z = [位置, 速度, 目标差]。
+    真实系统里这一步由 RSSM 的 GRU + prior 采样实现（见 7.1 的代码）。"""
+    pos, vel = z[:, 0], z[:, 1]
+    new_pos = pos + vel * DT
+    new_vel = vel + a * DT                      # 动作是加速度
+    return torch.stack([new_pos, new_vel, 5.0 - new_pos], dim=1)
+
+def latent_rollout(z0, actions):
+    """在隐空间里展开 H 步，返回累计代价（代价 = 偏离目标 + 动作惩罚）。"""
+    z = z0
+    cost = torch.zeros(z0.shape[0])
+    for t in range(H):
+        z = latent_step(z, actions[:, t])
+        cost = cost + z[:, 2] ** 2 + 0.01 * actions[:, t] ** 2
+    return cost
+
+z0 = torch.zeros(n_pop, 3)                      # 初始：位置 0、速度 0
+mu, sigma = torch.zeros(H), torch.ones(H)       # CEM 的动作分布
+for it in range(n_iter):
+    A = (mu + sigma * torch.randn(n_pop, H)).clamp(-3.0, 3.0)
+    cost = latent_rollout(z0, A)                # 全部在隐空间里评估，不碰真实环境
+    elite = A[cost.argsort()[:n_elite]]         # 取代价最小的精英
+    mu, sigma = elite.mean(0), elite.std(0) + 1e-3
+
+best_cost = latent_rollout(z0[:1], mu.unsqueeze(0)).item()
+print('latent 规划代价 %.3f' % best_cost)
+print('动作序列（前 5 步）:', [round(v, 2) for v in mu.tolist()[:5]])
+# 逐步展开隐状态，打印位置轨迹
+z = torch.zeros(1, 3)
+traj = []
+for t in range(5):
+    z = latent_step(z, mu[t].view(1))
+    traj.append(round(z[0, 0].item(), 2))
+print('隐状态轨迹（位置，前 5 步）:', traj)
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 7.6.9 latent rollout</span></p>
+    <p><b>这段在做什么：</b>用 3 行公式手写一个「隐空间世界模型」（状态 = 位置/速度/离目标的差），在隐空间里一次展开 128 条候选、每条 12 步，然后用 CEM 选出让「离目标越近越好」的动作序列——这就是 RISE / WMPO / Prophet 里「想象 → 打分 → 优化」循环的抽象版。</p>
+    <p><b>输入/输出形状：</b>初始隐状态 <code>z0</code> 是 (128,3)；候选动作 <code>A</code> 是 (128,12)；每条候选的累计代价 <code>cost</code> 是 (128,)；最终动作序列 <code>mu</code> 是 (12,)；轨迹打印 5 个数字。</p>
+    <ul>
+      <li><b>关键行 1：</b><code>new_pos = pos + vel*DT; new_vel = vel + a*DT</code> —— 一步动力学：位置 += 速度×时间，速度 += 加速度×时间（对应真实 RSSM 里的一次 GRU + prior 采样）。</li>
+      <li><b>关键行 2：</b><code>cost = cost + z[:, 2]**2 + 0.01*actions[:, t]**2</code> —— 打分：离目标差（第 3 维）的平方越小越好，动作别太大；<code>z[:, 2]</code> 是「所有候选的第 3 维」。</li>
+      <li><b>关键行 3：</b><code>A = (mu + sigma*torch.randn(n_pop, H)).clamp(-3.0, 3.0)</code> —— 采样 128 条候选并裁剪到可行区间（<code>sigma</code> 是标准差）。</li>
+      <li><b>关键行 4：</b><code>elite = A[cost.argsort()[:n_elite]]</code> —— 取代价最小的 12 条「精英」来更新 μ/σ；下一轮继续采样。</li>
+    </ul>
+    <p><b>预期输出：</b>「latent 规划代价 237.125」「动作序列（前 5 步）: [2.87, 2.95, 2.82, 2.1, 2.2]」「隐状态轨迹（位置，前 5 步）: [0.0, 0.03, 0.09, 0.17, 0.28]」——位置逐步逼近目标 5.0。</p>
+    <p><b>公式对应 / 概念：</b><code>latent_step</code> 是「世界模型的一步」，真实版是 RSSM 的 GRU + 先验采样；<code>latent_rollout</code> 是在隐空间里想象；CEM 循环 =「想象 → 打分 → 更新动作分布」。因为在潜空间、不生成像素，所以 128×12 次 rollout 只需毫秒级（对应 7.5「latent-space world model for efficient reasoning」）。易错：<code>latent_step</code> 必须与训练时的动力学一致；真实 latent 有随机性时要对多次采样求期望。</p>
+    <p><b>看不懂的语法：</b><a href="python-basics.html#shape">张量形状与 stack</a> · <a href="python-basics.html#broadcast">广播与 expand</a> · <a href="python-basics.html#read-code">for 循环与函数</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>四种用法：</strong>策略优化（RISE、WMPO）、数据引擎（VLAW、World-VLA-Loop）、在线决策（GigaBrain、Failure-Aware RL）、表征学习（ViDAR、JEPA、Dreamer）；能各举一篇。</li>
+      <li><strong>问题动机：</strong>为什么具身领域需要世界模型？（真机 RL 贵/危险/难重置；示范数据有限；VLA 在接触密集任务上脆）。</li>
+      <li><strong>关键设计：</strong>RISE 的组合式世界模型（状态与价值解耦）；VLAW 的双向迭代；WMPO 的像素空间 vs 潜空间之争；World-VLA-Loop 的「近成功数据 + 奖励生成耦合」；Failure-Aware RL 的「世界模型安全 critic + 解耦自恢复」。</li>
+      <li><strong>数字：</strong>RISE 35/45/35；VLAW 39.2% 与 11.6%；GigaBrain 10,000+ 小时、约 30%；Failure-Aware RL 73.1% 与 11.3%；Prophet 5–17% / 24–30%。</li>
+      <li><strong>易错：</strong>这些论文的指标<strong>不可横向比较</strong>；「世界模型当仿真器」与「世界模型当奖励模型」是两件事，很多工作两者都用。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 7.7 本章小结 ============ -->
+  <h2>7.7 本章小结与延伸阅读</h2>
+
+  <p>把整章压缩成一句话：<strong>世界模型 = 用可学的动力学把「行动的后果」变成可以反复计算的东西；它的价值最终由「是否改进了决策」来定义，而不是由「画面是否好看」来定义。</strong></p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>知识点</th><th>核心结论</th><th>掌握程度</th></tr></thead>
+      <tbody>
+        <tr><td>世界模型定义</td><td>根据历史状态与动作预测未来状态的环境抽象；三类表征（像素/几何/潜空间）</td><td>掌握</td></tr>
+        <tr><td>动机</td><td>降低风险、显式建模动态环境、让规划可解释；LeCun 大图六模块</td><td>掌握</td></tr>
+        <tr><td>潜空间世界模型</td><td>RSSM = 确定性 h + 随机 z + 先验/后验 KL；Dreamer 在潜空间想象并做 actor-critic</td><td>掌握（含公式）</td></tr>
+        <tr><td>JEPA</td><td>在联合嵌入空间预测，不重建像素；stop-gradient / EMA 防 collapse</td><td>理解</td></tr>
+        <tr><td>GenAD</td><td>视频预测即预训练；OpenDV-2K 约 2000+ 小时；5.9B 参数；零样本/语言/动作/规划四任务</td><td>掌握</td></tr>
+        <tr><td>Vista</td><td>两阶段（泛化→可控）+ 统一条件 + 两损失 + latent replacement；可当 reward</td><td>掌握</td></tr>
+        <tr><td>ViDAR</td><td>视觉点云预测预训练；Latent Rendering + multi-group；下游 +3.1% NDS</td><td>掌握</td></tr>
+        <tr><td>GAIA-1</td><td>多模态 token 化 + 自回归 Transformer + 视频解码器；DINO 蒸馏、top-k 采样</td><td>掌握</td></tr>
+        <tr><td>Drive-WM</td><td>多视角未来预测 + 图像奖励 + 想象-决策闭环</td><td>理解</td></tr>
+        <tr><td>ReSim</td><td>真实 + 仿真联合训练解决「坏动作」；$\mathcal{L}_{dynamics}$；Video2Reward；应用增益</td><td>掌握</td></tr>
+        <tr><td>评估</td><td>PSNR/SSIM/FVD/FID 公式与层级；闭环指标最重要；指标之间常此消彼长</td><td>掌握（含公式）</td></tr>
+        <tr><td>数据与 scaling</td><td>三类数据缺口；四类模型挑战；scaling law；两个反思</td><td>理解</td></tr>
+        <tr><td>具身世界模型</td><td>七篇论文的动机、方法核心、结果与局限；四种用法分类</td><td>理解（重点论文可讲 3 分钟）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>7.7.1 复习检查清单</h3>
+  <ul class="checklist">
+    <li>能用一句话说出世界模型的定义，并画出「感知—世界模型—代价—行动」闭环。</li>
+    <li>能写出 RSSM 的联合损失（重建 + KL + reward/continue），并解释每一项的作用。</li>
+    <li>能对比像素 / 几何 / 潜空间三种表征的优缺点与代表工作。</li>
+    <li>能讲清 GenAD 的「数据—任务—模型—多任务」四步，以及 Vista 的三个关键设计。</li>
+    <li>能写出 ViDAR 的三个模块名，并解释 Latent Rendering 的 multi-group 在解决什么。</li>
+    <li>能画出 GAIA-1 的 token 化 → 自回归 → 视频解码链路。</li>
+    <li>能解释 ReSim 为什么需要仿真数据，以及 $\mathcal{L}_{dynamics}$ 的直觉。</li>
+    <li>能写出 PSNR、SSIM、FVD/FID 的公式（或至少定义）并说明适用层级。</li>
+    <li>能说出 CEM 四步与 MPC 的 rolling horizon，并能用世界模型 + CEM 描述一次规划。</li>
+    <li>能列出七篇具身论文各自「世界模型扮演什么角色」，并各给一个关键数字。</li>
+    <li>能回答两个反思问题：「视觉真实是否等于有用」「驾驶是否需要超长想象」。</li>
+  </ul>
+
+  <h3>7.7.2 延伸阅读（按主题）</h3>
+  <ul>
+    <li><strong>世界模型基础：</strong>Ha &amp; Schmidhuber, <em>World Models</em>, NIPS 2018（arXiv 1803.10122）；Hafner et al., <em>Dreamer V3</em>, Nature 2025（arXiv 2301.04104）。</li>
+    <li><strong>立场论文 / JEPA：</strong>LeCun, <em>A Path Towards Autonomous Machine Intelligence</em>（2022, OpenReview）；V-JEPA 2（Meta，2025）；I-JEPA（CVPR 2023）。</li>
+    <li><strong>自动驾驶世界模型：</strong>GenAD（CVPR 2024, arXiv 2403.09630）；Vista（NeurIPS 2024, arXiv 2405.17398）；ViDAR（CVPR 2024, arXiv 2312.17655）；GAIA-1（arXiv 2309.17080）；Drive-WM（CVPR 2024, arXiv 2311.17918）；ReSim（NeurIPS 2025 Spotlight, arXiv 2506.09981）。</li>
+    <li><strong>具身世界模型（2025–2026）：</strong>RISE（RSS 2026, arXiv 2602.11075）；VLAW（ICML 2026, arXiv 2602.12063）；WMPO（arXiv 2511.09515）；GigaBrain-0.5M*（arXiv 2602.12099）；World-VLA-Loop（arXiv 2602.06508）；Failure-Aware RL（arXiv 2601.07821）；Prophet（arXiv 2511.20633）。</li>
+    <li><strong>方法背景：</strong>TD-MPC（model-based RL）；Kaplan et al., <em>Scaling Laws for Neural Language Models</em>（arXiv 2001.08361）；DDPM（Ho et al., 2020）；GRPO（DeepSeekMath，2024）。</li>
+  </ul>
+
+  <p>更多逐步计算示例见 <a href="calc-examples.html">计算题算例专项</a>。</p>
+
+  <div class="callout note">
+    <div class="callout-label">资料来源与核对说明</div>
+    <p>本章以讲义 <em>Lecture 9: World Models for Embodied Systems</em>（138 页）为主干；论文的标题、作者、年份、arXiv 编号、会议与摘要级结果均已在写作时核对（arXiv 摘要页 / 会议页面）。讲义 p131–p137 的七篇具身论文属 2025–2026 年新工作，元信息按 arXiv 摘要页核对，组件配置（VLA/世界模型/奖励模型的具体型号）以讲义原文为准。所有「示意」图均在图注中标注，不冒充真实实验结果。</p>
+  </div>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · 内容基于课程讲义整理并扩充 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/vendor/highlight/python.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

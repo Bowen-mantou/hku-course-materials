@@ -1,0 +1,1864 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 3 章 · CNN、Transformer 与计算机视觉 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="DASC7606C 深度学习期末复习讲义中文精读：从 MLP 到卷积、卷积算术、感受野、归一化与 Dropout、AlexNet/VGG/ResNet、自注意力与 Transformer、ViT、CLIP/SAM/DINO。">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="chapter-page" data-chapter="ch03">
+
+<header class="chapter-hero" data-no="03">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Chapter 03</p>
+    <h1>CNN、Transformer 与计算机视觉</h1>
+    <p class="subtitle">Lecture 3: CNN, Transformer, and Computer Vision · 对应讲义 107 页 · 全课“架构主线”：卷积算术 → 深层 CNN 训练 → 注意力 → ViT 与视觉基础模型</p>
+    <ul class="hero-tags">
+      <li><strong>对应讲义</strong> Lecture 3</li>
+      <li><strong>考点权重</strong> ★★★★★</li>
+      <li><strong>核心内容</strong> 卷积算术 / 感受野 / ResNet / Attention / ViT / CLIP·SAM·DINO</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">第 2 章讲了“怎么学”：前向传播、标量损失、反向传播、参数更新。这一章回答一个更具体的问题：<strong>网络应该怎样连接图像输入</strong>。答案是三步递进——先用<strong>卷积</strong>把“局部性 + 权值共享”写进连接结构；再用<strong>归一化、Dropout、残差连接</strong>把网络做深做稳；最后用<strong>注意力</strong>打破固定的局部模板，让每个 token 按内容去全图检索信息，于是有了 Vision Transformer 与 CLIP、SAM、DINO 这些视觉基础模型。考试中本章是计算题与简答题的密集区：卷积输出尺寸、参数量、感受野、BatchNorm/Dropout 公式、残差恒等映射论证、注意力矩阵形状、ViT 的 token 数、CNN 与 ViT 的取舍，几乎每年都会出现。建议按“算术 → 结构 → 机制 → 模型”的顺序复习，把每个公式都亲手代一遍数。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充 · 本章知识地图</div>
+    <p>四条主线：① <strong>算子线</strong>：全连接 → 局部连接 → 权值共享 → 卷积 → 池化/步长卷积 → 特征图与感受野；② <strong>训练线</strong>：ReLU / BatchNorm / Dropout / 残差，解决“深层网络能不能训起来”；③ <strong>注意力线</strong>：QKV → 缩放点积 → 多头 → 位置编码 → Transformer block → 三种架构；④ <strong>应用线</strong>：ViT → 分类/检测/分割 → CLIP/SAM/DINO。四条线在“感受野”和“全局交互”这两个概念上会合：CNN 靠堆层慢慢扩大感受野，注意力一步到位。</p>
+  </div>
+
+  <!-- ============================================================ 3.1 -->
+  <h2>3.1 图像是张量：为什么全连接层不适合图像</h2>
+
+  <h3>3.1.1 一张彩色图像是一个 3D 张量</h3>
+  <p>讲义采用 <strong>CHW</strong> 记法：一张 RGB 图像写成 $X\in\mathbb{R}^{C_{in}\times H\times W}$，其中 $C_{in}=3$、$H$ 为高、$W$ 为宽。$X[c,i,j]$ 是一个标量像素值；$H\times W$ 这两个下标编码<strong>空间位置</strong>，$c$ 索引<strong>对齐的通道</strong>（红/绿/蓝是同一个空间网格上的三张“图”）。</p>
+  <p>这一点看起来平凡，但它是后面所有设计的前提：既然输入是多维张量，那么反向传播时<strong>输入梯度的形状必须和输入张量完全一致</strong>——$\partial \mathcal{L}/\partial X$ 也是 $C_{in}\times H\times W$。讲义第 5、7 页反复强调：第 2 章的学习闭环（前向算张量 → 标量损失 → 反向链式法则 → 参数更新）本身没有变，变的只是“网络里的算子长什么样”。所以本章所有的新算子，都可以当作第 2 章链式法则的新节点：卷积、池化、归一化各有自己的局部梯度。</p>
+
+  <div class="callout def">
+    <div class="callout-label">定义 · 图像分类任务</div>
+    <p>给定图像张量 $X$ 与类别标签 $y\in\{1,\dots,K\}$，学习 $f_\theta:\mathbb{R}^{C_{in}\times H\times W}\to\mathbb{R}^{K}$，使交叉熵损失最小。前向传播把张量映射为 $K$ 个类的分数（logits）与标量 batch 损失；反向传播把梯度逐层回传。</p>
+  </div>
+
+  <h3>3.1.2 flatten + 全连接：参数量为什么爆炸</h3>
+  <p>最直接的做法是<strong>展平（flatten）</strong>：把 $C\times H\times W$ 的像素拉成一条长度为 $HWC$ 的向量，接一个全连接层。对 $224\times 224$ 的 RGB 图像：</p>
+  <div class="callout formula">
+    <div class="callout-label">公式 · 全连接层的参数与计算量</div>
+    <p>$$ HWC = 224\times224\times3 = 150{,}528 $$</p>
+    <p>$$ \#\text{params} = HWC\cdot M + M = 150{,}528\times1000 + 1000 = 150{,}529{,}000 $$</p>
+    <p>其中 $M=1000$ 是隐藏单元数（对应 ImageNet-1K 的 1000 类）。讲义第 11 页给的就是这个数字：仅仅<strong>一层</strong>隐藏层就 1.5 亿参数，而 AlexNet 整个网络才约 6000 万参数。</p>
+  </div>
+  <p>比“参数多”更严重的是三个结构性问题：</p>
+  <ul>
+    <li><strong>参数随图像面积平方级增长</strong>：$HWC\cdot M$ 对 $H,W$ 是乘积关系。把输入从 $224^2$ 换成 $448^2$，第一层参数直接变 4 倍，而且换分辨率就得重新设计网络。</li>
+    <li><strong>二维邻域信息被丢弃</strong>：flatten 之后，原本相邻的像素 $(i,j)$ 与 $(i,j+1)$ 在向量里可能离得很远，网络只能“从零学出”哪些位置是邻居。讲义第 10 页的说法是：flatten 保留了数值，但<strong>去掉了连接结构里显式的二维邻域</strong>。</li>
+    <li><strong>没有平移等变性</strong>：同一个图案出现在图像左上角和右下角，对全连接层来说是两组完全不同的权重，必须各学一遍；而图像任务显然希望“同一个检测器在全图复用”。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/param_growth.png" alt="全连接层与卷积层的参数量、计算量随图像尺寸的变化">
+    <figcaption><b>图 3-1</b>：参数量与计算量随输入边长的变化。左图：全连接层（1000 隐单元）的参数量随 $S^2$ 增长，$224^2$ 已达 $1.5\times10^8$；卷积层（3×3、64 个 filter）参数量恒为 1792，与 $S$ 无关。右图：两者<strong>计算量</strong>都随图像面积 $HW$ 增长，所以“参数不涨”不等于“免费”（自制示意图，数值为公式实算）。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/mlp_vs_conv.png" alt="全连接与局部连接的连通性对比">
+    <figcaption><b>图 3-2</b>：连通性对比。(a) flatten + 全连接：每个输出与所有像素相连，参数量 $HWC\cdot M+M$；(b) 卷积：每个输出只读一个 $k\times k$ 局部窗口，且所有位置共享同一套权重，参数量 $C_{out}(C_{in}k^2+1)$（自制示意图）。</figcaption>
+  </figure>
+
+  <p>下面这段代码把“参数爆炸”算清楚：给定输入分辨率、通道数、隐藏单元数，直接算出全连接层参数量，并和卷积层对比。建议把 $S$ 从 32 一路试到 512，观察两条曲线的斜率差异。</p>
+
+  <p>本章代码可直接复制运行；如果对 Python / NumPy 不熟，先看 <a href="python-basics.html"><b>Python / NumPy 速成与代码导读</b></a>。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def fc_params(h, w, c_in, hidden):
+    """展开 + 单个全连接隐层的参数量：HWC*M + M。"""
+    coords = h * w * c_in
+    return coords * hidden + hidden
+
+
+def conv_params(c_in, c_out, k):
+    """一个卷积层（bias=True）的参数量：C_out*(C_in*k*k + 1)。"""
+    return c_out * (c_in * k * k + 1)
+
+
+print(f"{'边长 S':&gt;8} {'FC(HWC-1000)':&gt;16} {'Conv 3x3,64':&gt;14} {'倍数':&gt;10}")
+for s in (32, 64, 112, 224, 448):
+    n_fc = fc_params(s, s, 3, 1000)
+    n_conv = conv_params(3, 64, 3)
+    print(f"{s:&gt;8} {n_fc:&gt;16,} {n_conv:&gt;14,} {n_fc / n_conv:&gt;10.0f}x")
+
+# 224x224 RGB 的具体数字（讲义第 11 页）
+h = w = 224
+coords = h * w * 3
+print("\n输入坐标数 HWC =", coords)
+print("FC 参数量     =", coords * 1000 + 1000)
+print("卷积参数量     =", conv_params(3, 64, 3))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应 3.1.2</span></p>
+    <p><b>这段在做什么：</b>把「全连接层 vs 卷积层」的参数量公式写成两个小函数，再把图像边长 $S$ 从 32 扫到 448，看两者的差距怎么被拉开。公式对应：$HWC\cdot M+M$ 与 $C_{out}(C_{in}k^2+1)$。</p>
+    <p><b>输入 / 输出形状：</b>输入只是 4 个整数（$H,W,C_{in},M$），没有数组；输出是打印出来的表格 + 最后 3 行结论。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>coords = h * w * c_in</code>：先把图像「压平」成一维向量的长度，就是公式里的 $HWC$。</li>
+      <li><code>return coords * hidden + hidden</code>：权重矩阵是 $HWC\times M$ 个数，后面 <code>+ hidden</code> 是 $M$ 个 bias。</li>
+      <li><code>f"{n_fc:&gt;16,}"</code>：f-string 里 <code>&gt;16</code> 表示右对齐 16 格、<code>,</code> 表示千分位逗号，只是排版，不改数值。</li>
+    </ul>
+    <p><b>预期输出：</b><code>输入坐标数 HWC = 150528</code>、<code>FC 参数量 = 150529000</code>、<code>卷积参数量 = 1792</code>；表格从 S=32 的 3,073,000 一路涨到 S=448 的 602,113,000。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#numpy">NumPy 入门</a>、<a href="python-basics.html#shape">形状 shape</a>、<a href="python-basics.html#idioms">惯用法词典</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>计算题：</strong>给出 $H,W,C_{in},M$，算全连接层参数量（$HWC\cdot M+M$）；给 $k,C_{in},C_{out}$，算卷积层参数量（$C_{out}(C_{in}k^2+1)$）。务必分清“权值个数”和“含 bias 的参数个数”。</li>
+      <li><strong>简答：</strong>为什么全连接层不适合图像？三个理由——参数随分辨率平方增长、丢失二维邻域结构、没有权值共享/平移等变性。</li>
+      <li><strong>易错：</strong>$HWC\cdot M$ 是“一个隐层”的参数；如果后面还接输出层，别忘了再加一层。$224\times224\times3=150{,}528$，别漏乘通道数 3。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.2 -->
+  <h2>3.2 卷积：局部连接与权值共享</h2>
+
+  <h3>3.2.1 四步构造卷积：从“看局部”到“滑窗”</h3>
+  <p>讲义第 21–27 页把这个算子的设计拆成四步，每一步都对应一个“设计决策”，非常值得按顺序理解：</p>
+  <ol class="steps">
+    <li><strong>局部连接（local connections）。</strong>图像的统计特性是局部的：近邻像素联合构成边缘、角点、纹理。所以让每个输出只读一个小 $k\times k$ 邻域，而相邻输出读<strong>相互重叠</strong>的邻域。</li>
+    <li><strong>用卷积核学一条局部规则（kernel）。</strong>局部连接只规定了“能看到哪些像素”，还需要规定“怎么组合”。卷积核 $K$ 就是一小块<strong>可学习</strong>的权重网格，当局部 patch 与它匹配时响应强烈。</li>
+    <li><strong>做一次局部加权和。</strong>把 $K$ 与某个图像 patch 对齐，对应元素相乘再求和，最后加 bias，得到该位置的标量响应 $y(i,j)$：它衡量“这个图案在这里出现的强度”。</li>
+    <li><strong>滑窗重复。</strong>按步长（stride）移动核，在所有合法位置重复同一套乘加规则，把局部响应拼成一张输出网格。</li>
+  </ol>
+  <p>第 4 步揭示了卷积最本质的一点：<strong>同一套权重被重复使用</strong>。讲义第 27 页把它叫<strong>参数共享（parameter sharing）</strong>：在某个区域学到的检测器可以识别图中任意位置的同一图案。这既让检测器“可复用”，又极大压缩了参数量。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式 · 二维卷积（严格说是互相关）</div>
+    <p>$$ Y[o,i,j] = b[o] + \sum_{c=1}^{C_{in}}\sum_{u=0}^{k-1}\sum_{v=0}^{k-1} X[c,\; i\cdot s+u,\; j\cdot s+v]\cdot K[o,c,u,v] $$</p>
+    <p>符号：$o$ 是输出通道（对应第 $o$ 个 filter），$c$ 是输入通道，$(u,v)$ 是核内偏移，$s$ 是步长，$i,j$ 是输出位置。深度学习框架里的 “conv” 实际实现的是<strong>互相关</strong>（不翻转核）；因为核是学出来的，翻不翻转等价，讲义与实现都沿用 conv 这个名字。</p>
+  </div>
+
+  <p>讲义第 24 页有一个必须会手算的 3×3 例子。输入 patch 与核分别为</p>
+  <p>$$ X_{\text{patch}}=\begin{bmatrix}1&2&0\\0&1&1\\2&0&1\end{bmatrix},\qquad K=\begin{bmatrix}1&0&0\\0&0&-1\\1&0&0\end{bmatrix} $$</p>
+  <p>逐元素相乘再求和：$(1\cdot1+2\cdot0+0\cdot0)+(0\cdot0+1\cdot0+1\cdot(-1))+(2\cdot1+0\cdot0+1\cdot0)=1+0+0+0+0-1+2+0+0=2$。所以这个位置的响应是 2（bias 取 0）。把核在 5×5 输入上滑 9 次，就得到 3×3 的特征图。</p>
+
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/img/ch03/conv_worked.png" alt="3×3 卷积手算示例与完整特征图">
+      <figcaption><b>图 3-3</b>：3×3 滑窗手算：黄色窗口与核逐元素相乘求和得 $y(0,0)=2$，滑完 9 个位置得到完整 3×3 特征图（数值为 numpy 实算，自制示意图）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch03/slide_conv_example.png" alt="讲义原图：3×3 卷积手算">
+      <figcaption><b>图 3-4</b>：讲义原文的同一例子（原讲义第 24 页），可与图 3-3 对照记忆“九个乘积 + 求和 = 2”。</figcaption>
+    </figure>
+  </div>
+
+  <p>下面从零实现这个滑窗过程。刻意用四重循环（输出通道 × 输出通道 × 高 × 宽），把公式里的每个下标都写出来；先求正确，再在 3.2.6 用 im2col 追求速度。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def conv2d_naive(X, K, b=None, stride=1, padding=0):
+    """从零实现二维卷积（互相关）。
+
+    维度约定（CHW）：
+        X: (C_in, H, W)
+        K: (C_out, C_in, k, k)
+        b: (C_out,) 或 None
+    返回 Y: (C_out, H_out, W_out)
+    """
+    C_in, H, W = X.shape
+    C_out, C_k, k, _ = K.shape
+    assert C_k == C_in, "核的输入通道数必须等于输入的通道数"
+
+    # 1) padding：四周补 0
+    if padding &gt; 0:
+        X = np.pad(X, ((0, 0), (padding, padding), (padding, padding)), mode='constant')
+
+    # 2) 输出尺寸（向下取整 + 1）
+    H_out = (H + 2 * padding - k) // stride + 1
+    W_out = (W + 2 * padding - k) // stride + 1
+
+    Y = np.zeros((C_out, H_out, W_out))
+    for o in range(C_out):                       # 每个 filter 产出一个特征图
+        for i in range(H_out):
+            for j in range(W_out):
+                # 取窗口：行 i*stride 起、列 j*stride 起，大小 k×k
+                window = X[:, i * stride:i * stride + k, j * stride:j * stride + k]
+                # 三通道 × k×k 逐元素相乘求和 → 一个标量
+                Y[o, i, j] = np.sum(window * K[o])
+        if b is not None:
+            Y[o] += b[o]
+    return Y
+
+
+# ---- 复现讲义第 24 页的 3×3 例子 ----
+X = np.array([[1, 2, 0, 1, 3],
+              [0, 1, 1, 2, 0],
+              [2, 0, 1, 0, 1],
+              [1, 2, 0, 1, 2],
+              [0, 1, 3, 0, 1]], dtype=float)[None, :, :]   # (1, 5, 5)
+K = np.array([[1, 0, 0],
+              [0, 0, -1],
+              [1, 0, 0]], dtype=float)[None, None, :, :]   # (1, 1, 3, 3)
+
+Y = conv2d_naive(X, K)
+print("输出形状:", Y.shape)          # (1, 3, 3)
+print(Y[0])
+print("y(0,0) =", Y[0, 0, 0])        # 应为 2.0
+print("y(1,1) =", Y[0, 1, 1])        # 应为 3.0
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 3.2.1</span></p>
+    <p><b>这段在做什么：</b>用最笨的循环实现卷积，把公式 $Y[o,i,j]=b[o]+\sum_{c,u,v}X[c,is+u,js+v]K[o,c,u,v]$ 的每个下标原样写出来，再用讲义第 24 页的例子验证 $y(0,0)=2$。</p>
+    <p><b>输入 / 输出形状：</b>$X$ 的形状是 <code>(C_in, H, W)</code>，本例 <code>(1, 5, 5)</code>；$K$ 是 <code>(C_out, C_in, k, k)</code>，本例 <code>(1, 1, 3, 3)</code>；输出 $Y$ 是 <code>(C_out, H_out, W_out)</code> = <code>(1, 3, 3)</code>。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>for o in range(C_out)</code>：最外层是「第几个 filter」，一个 filter 出一张特征图；<code>C_out=64</code> 时就转 64 次。</li>
+      <li><code>X[:, i*stride:i*stride+k, j*stride:j*stride+k]</code>：滑动窗口，左上角在 $(i\cdot s,\ j\cdot s)$，三个冒号分别是「全部通道、行范围、列范围」。</li>
+      <li><code>np.sum(window * K[o])</code>：<code>*</code> 是逐元素相乘，<code>np.sum</code> 把所有乘积加起来——正是「9 个乘积求和」。</li>
+      <li><code>np.pad(...)</code>：仅当 <code>padding&gt;0</code> 时在四周补 0，补完再做上面两步。</li>
+    </ul>
+    <p><b>预期输出：</b><code>输出形状: (1, 3, 3)</code>，特征图 <code>[[2. 0. 1.] [0. 3. 0.] [2. 0. 2.]]</code>，<code>y(0,0) = 2.0</code>、<code>y(1,1) = 3.0</code>。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#shape">shape 与切片</a>、<a href="python-basics.html#index">索引</a>、<a href="python-basics.html#add-mul">逐元素乘 vs 矩阵乘</a>、<a href="python-basics.html#axis">axis 与 sum</a>。</p>
+  </div>
+
+  <h3>3.2.2 多通道卷积：一个 filter 就是一个特征图</h3>
+  <p>彩色图像有 3 个输入通道，卷积核必须与之“同深”。于是 filter 的形状是 $C_{in}\times k\times k$；把它在三个通道上各卷一次、把 $C_{in}k^2$ 个乘积全部加起来，才得到<strong>一个</strong>标量。想要多个输出通道，就要用<strong>多个</strong> filter：$C_{out}$ 个 filter 产生 $C_{out}$ 张特征图，堆叠成 $C_{out}\times H_{out}\times W_{out}$ 的输出张量。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/conv_channels.png" alt="多通道卷积：3 个输入通道、2 个 filter、2 张特征图">
+    <figcaption><b>图 3-5</b>：多通道卷积的数据流。每个 filter 的深度恒等于 $C_{in}$，一个 filter 在全部输入通道上卷完后相加（再加 bias）得到一张特征图；$C_{out}$ 个 filter 就得到 $C_{out}$ 张（自制示意图，对应原讲义第 35–42 页的 filter/feature map 序列）。</figcaption>
+  </figure>
+
+  <div class="callout formula">
+    <div class="callout-label">公式 · 参数量与乘加次数</div>
+    <p>$$ \#\text{params} = C_{out}\times(C_{in}\times k^2 + 1),\qquad \text{MACs} = H_{out}W_{out}\times C_{out}\times C_{in}\times k^2 $$</p>
+    <p>参数量与输入尺寸无关；<strong>计算量</strong>才与 $H_{out}W_{out}$ 成正比。以 $C_{in}=3,k=3,C_{out}=64$、输出 $224\times224$ 为例：参数 $64\times(3\times9+1)=1792$，乘加次数 $224^2\times64\times3\times9=86{,}704{,}128\approx 8.67\times10^7$。这解释了为什么 CNN 常常“参数很少但计算很重”。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例 · 参数量与 FLOPs</div>
+    <p><b>题目：</b>输入 $3\times32\times32$，用 64 个 $3\times3$ 卷积核，$p=1$、$s=1$。(1) 分别算<strong>无 bias</strong>与<strong>有 bias</strong>的参数量；(2) 按 $\text{FLOPs}=2\cdot O^2\cdot K^2\cdot C_{in}\cdot C_{out}$ 算该层 FLOPs；(3) 再接一个 $C_{in}=64,\ C_{out}=128$ 的 3×3 卷积（有 bias），求两层总参数量。</p>
+    <ol class="steps">
+      <li><b>无 bias 参数：</b>每个 filter 有 $C_{in}k^2=3\times3\times3=27$ 个权重，共 64 个 filter → $64\times27=1728$。</li>
+      <li><b>有 bias 参数：</b>每个 filter 再多 1 个 bias → $64\times(27+1)=1792$（比上一条多的 64 个正是 bias）。</li>
+      <li><b>输出尺寸：</b>$O=\lfloor(32+2\times1-3)/1\rfloor+1=32$（same）。</li>
+      <li><b>FLOPs：</b>$2\times32^2\times3^2\times3\times64=2\times1024\times9\times192=2\times1{,}769{,}472=3{,}538{,}944\approx3.539\times10^{6}$；其中乘加次数 MACs 是它的一半：$1{,}769{,}472\approx1.769\times10^{6}$。</li>
+      <li><b>第二层参数：</b>$128\times(64\times3^2+1)=128\times577=73{,}856$；两层合计 $1792+73{,}856=75{,}648$。</li>
+    </ol>
+    <p class="answer">答案：1728（无 bias）／1792（有 bias）；该层 FLOPs $=3.539\times10^{6}$（MACs $=1.769\times10^{6}$）；两层共 75,648 个参数。</p>
+    <p>易错：① FLOPs 与 MACs 差 2 倍，题目写 “multiply-adds / MACs” 就不要乘 2；② bias 只出现在参数量里，不进入乘加次数；③ 第二层的 $C_{in}=64$，括号里是 $64\times9+1=577$，别照抄成 $3\times9+1$。</p>
+  </div>
+
+  <h3>3.2.3 padding、stride 与输出尺寸公式</h3>
+  <p>不加 padding 时，卷积会“吃掉”边界：$n\times n$ 的输入用 $k\times k$ 的核卷一次只剩 $n-k+1$。两层下去图像越来越小；而且<strong>边界像素被访问的次数远少于中心像素</strong>，信息利用不公平。<strong>padding</strong> 就是在四周补 $p$ 圈 0，让边界也能被核完整覆盖。<strong>stride</strong> 则控制核每次移动几格：$s>1$ 时跳过一些位置，输出更小、计算更省。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式 · 输出尺寸（必须背下来）</div>
+    <p>$$ H_{out}=\left\lfloor\frac{H_{in}+2p-k}{s}\right\rfloor+1,\qquad W_{out}=\left\lfloor\frac{W_{in}+2p-k}{s}\right\rfloor+1 $$</p>
+    <p>符号：$H_{in}$ 输入高、$k$ 核边长、$p$ 单侧 padding、$s$ 步长、$\lfloor\cdot\rfloor$ 向下取整。三个必须记住的特例：</p>
+    <ul>
+      <li><strong>valid</strong>（$p=0,s=1$）：$H_{out}=H_{in}-k+1$，每层缩小 $k-1$。</li>
+      <li><strong>same</strong>（$s=1$，$p=(k-1)/2$）：$H_{out}=H_{in}$，尺寸不变——VGG 全程用 3×3、$p=1$ 就是这个原因。</li>
+      <li><strong>下采样</strong>：$k=3,s=2,p=1$ 时 $H_{out}=\lfloor(H_{in}+2-3)/2\rfloor+1=\lfloor (H_{in}-1)/2\rfloor+1$，约等于<strong>减半</strong>；$224\to112\to56\to28\to14\to7$ 就是这样来的。</li>
+    </ul>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/pad_stride.png" alt="padding 与 stride 的网格示意及输出尺寸公式">
+    <figcaption><b>图 3-6</b>：padding 与 stride 的作用。(a) $n=4,k=3,s=1,p=1$：四周补 0 后输出仍是 4×4（same）；(b) $n=7,k=3,s=2,p=0$：窗口每次跳 2 格，输出 3×3。橙色点标出 9 个窗口左上角（自制示意图）。</figcaption>
+  </figure>
+
+  <div class="callout example">
+    <div class="callout-label">算例 · 卷积输出尺寸四连算</div>
+    <p><b>题目：</b>用 $O=\lfloor (I+2P-K)/S\rfloor+1$ 逐个算出下列配置的输出边长（正方形输入下高、宽结果相同）。</p>
+    <ol class="steps">
+      <li>$I=32,\ K=5,\ P=2,\ S=1$：$O=\lfloor(32+2\times2-5)/1\rfloor+1=\lfloor31\rfloor+1=32$。→ 5×5 核靠 $P=2$ 做到 <strong>same</strong>。</li>
+      <li>$I=224,\ K=3,\ P=1,\ S=2$：$O=\lfloor(224+2\times1-3)/2\rfloor+1=\lfloor223/2\rfloor+1=111+1=112$。→ 这就是 ResNet 里 $224\to112$ 的来源。</li>
+      <li>$I=7,\ K=3,\ P=0,\ S=1$：$O=\lfloor(7+0-3)/1\rfloor+1=4+1=5$。→ 无 padding 时每层固定掉 $K-1=2$。</li>
+      <li>$I=224,\ K=3,\ P=0,\ S=1$：$O=\lfloor(224-3)/1\rfloor+1=221+1=222$。→ 与第 2 条对比，可看出 $P$ 与 $S$ 各自的作用。</li>
+    </ol>
+    <p class="answer">答案：32、112、5、222。</p>
+    <p>易错：① $2P$ 表示“上下（左右）各补 $P$”，不是总共补 $P$；② 必须先做 $(I+2P-K)/S$ 再向下取整：$223/2=111.5\to111$，若先四舍五入成 112 就会多算 1。</p>
+  </div>
+
+  <p>下面这段代码是一个“输出尺寸 + 参数量 + 计算量”计算器。它把所有公式写成一个函数，然后打印一组常见配置，便于考试前对答案。</p>
+
+  <div class="code-block"><pre><code class="language-python">from math import floor
+
+
+def conv_shape(h_in, w_in, c_in, c_out, k, stride=1, padding=0):
+    """一次卷积后的形状 / 参数量 / 乘加次数。"""
+    h_out = floor((h_in + 2 * padding - k) / stride) + 1
+    w_out = floor((w_in + 2 * padding - k) / stride) + 1
+    params = c_out * (c_in * k * k + 1)
+    macs = h_out * w_out * c_out * c_in * k * k
+    return h_out, w_out, params, macs
+
+
+cases = [
+    # 名字,               H,   W,  Cin, Cout,  k, s, p
+    ("valid 3x3",        32,  32,   3,   6,   3, 1, 0),
+    ("same  3x3",        32,  32,   3,   6,   3, 1, 1),
+    ("5x5 p=0",          32,  32,   3,   6,   5, 1, 0),
+    ("stride2 k3 p1",   224, 224,   3,  64,   3, 2, 1),
+    ("pool-like 2x2",   224, 224,  64,  64,   2, 2, 0),
+]
+
+print(f"{'case':&lt;16}{'H_out':&gt;7}{'W_out':&gt;7}{'params':&gt;10}{'MACs(M)':&gt;12}")
+for name, h, w, ci, co, k, s, p in cases:
+    ho, wo, pr, mc = conv_shape(h, w, ci, co, k, s, p)
+    print(f"{name:&lt;16}{ho:&gt;7}{wo:&gt;7}{pr:&gt;10}{mc / 1e6:&gt;12.2f}")
+
+# 印证 VGG/ResNet 的下采样链：k=3, s=2, p=1
+size = 224
+chain = [size]
+for _ in range(5):
+    size = floor((size + 2 * 1 - 3) / 2) + 1
+    chain.append(size)
+print("\n下采样链:", chain)     # [224, 112, 56, 28, 14, 7]
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应 3.2.3</span></p>
+    <p><b>这段在做什么：</b>把「输出尺寸 + 参数量 + 乘加次数」三个公式封装成一个函数，一次打印 5 组常见配置，顺便验证 ResNet 的下采样链。公式对应：$\lfloor(I+2P-K)/S\rfloor+1$、$C_{out}(C_{in}k^2+1)$、$O^2K^2C_{in}C_{out}$。</p>
+    <p><b>输入 / 输出形状：</b>输入是 8 个整数（含名字）；输出是一张 5 行表 + 一行下采样链，全是标量，无数组。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>h_out = floor((h_in + 2*padding - k) / stride) + 1</code>：先除再向下取整再加 1，顺序不能换。</li>
+      <li><code>params = c_out * (c_in * k * k + 1)</code>：括号里的 <code>+1</code> 是每个输出通道 1 个 bias。</li>
+      <li><code>for name, h, w, ci, co, k, s, p in cases</code>：把列表里每个元组「拆包」成 8 个变量，省去 <code>cases[i][0]</code> 这种下标。</li>
+      <li><code>chain.append(size)</code>：用列表记录每一层的尺寸，最后 <code>print(chain)</code> 一眼看到 224 如何减半。</li>
+    </ul>
+    <p><b>预期输出：</b><code>valid 3x3 → 30</code>、<code>same 3x3 → 32</code>、<code>5x5 p=0 → 28</code>、<code>stride2 k3 p1 → 112</code>；<code>下采样链: [224, 112, 56, 28, 14, 7]</code>。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#idioms">惯用法词典（解包 / f-string）</a>、<a href="python-basics.html#read-code">五步读代码法</a>。</p>
+  </div>
+
+  <h3>3.2.4 参数不随图像尺寸增长</h3>
+  <p>讲义第 28 页用最朴素的算术说明这一点：一个灰度 3×3 核有 9 个权重 + 1 个 bias = <strong>10 个参数</strong>；这 10 个参数既能在 $32\times32$ 图像上滑，也能在 $224\times224$ 图像上滑。变化的是<strong>扫描位置的数量</strong>（无 padding 时从 $30^2=900$ 个到 $222^2=49{,}284$ 个），不是学到的权重个数。</p>
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>把卷积层想成“盖印章”：印章的图案（核权重）只有一份，但可以盖在纸上任意位置。想印出更多<strong>不同</strong>的图案，就得增加印章数量，也就是增加 $C_{out}$——这就是讲义说的“更多输出通道需要更多核”。所以“参数不涨”要精确表述为：<strong>参数不随空间尺寸涨，随通道数（宽度）涨</strong>。</p>
+  </div>
+
+  <h3>3.2.5 卷积核是学出来的，特征图是响应图</h3>
+  <p>讲义第 29 页强调：核权重通常从<strong>小的随机值</strong>初始化，前向传播先用它算预测，反向传播再按任务损失调整它。也就是说，“边缘检测器”“颜色对检测器”这些并不是人手工设计的，而是梯度下降在数据上找到的局部解。实证观察（讲义第 46 页）：浅层往往学出方向边缘、对立色等低级模板；深层学到的模板越来越难用人类语言描述，但对分类更有用。</p>
+  <p>输出的含义也要说清楚：一张特征图上，<strong>每个位置存的是同一个检测器在该处的响应强度</strong>；值大表示该局部 patch 与学到的模板匹配得好，值小表示证据弱。相邻的输出位置对应相邻的输入区域，所以特征图保留了空间布局。</p>
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>“一张特征图 = 一个检测器的响应”不等于“它就是某个物体”。单个特征图只回答“这个图案在哪里有”，不回答“整张图是什么”。要判断类别还要靠后面多层组合 + 分类器；这也是为什么可视化单张特征图常常只能看到边缘和纹理。</p>
+  </div>
+
+  <h3>3.2.6 用 im2col 把卷积变成矩阵乘法</h3>
+  <p>朴素四重循环在 numpy 里非常慢，而 GPU 最擅长<strong>大矩阵乘法</strong>。工业实现的通用技巧是 <strong>im2col</strong>：把每个窗口的 $C_{in}k^2$ 个元素拉成一行，于是输入变成 $(H_{out}W_{out})\times(C_{in}k^2)$ 的矩阵，卷积就等于“这个矩阵乘以展平的核矩阵”。这正是 cuDNN 里 implicit GEMM 思路的原型。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+import time
+
+
+def conv2d_naive(X, K, stride=1, padding=0):
+    C_in, H, W = X.shape
+    C_out, _, k, _ = K.shape
+    Xp = np.pad(X, ((0, 0), (padding, padding), (padding, padding))) if padding else X
+    H_out = (H + 2 * padding - k) // stride + 1
+    W_out = (W + 2 * padding - k) // stride + 1
+    Y = np.zeros((C_out, H_out, W_out))
+    for o in range(C_out):
+        for i in range(H_out):
+            for j in range(W_out):
+                Y[o, i, j] = np.sum(
+                    Xp[:, i * stride:i * stride + k, j * stride:j * stride + k] * K[o])
+    return Y
+
+
+def im2col(X, k, stride, padding):
+    """把 (C_in,H,W) 展开成 (C_in*k*k, H_out*W_out) 的矩阵。"""
+    C_in, H, W = X.shape
+    Xp = np.pad(X, ((0, 0), (padding, padding), (padding, padding))) if padding else X
+    H_out = (H + 2 * padding - k) // stride + 1
+    W_out = (W + 2 * padding - k) // stride + 1
+    cols = np.zeros((C_in * k * k, H_out * W_out))
+    idx = 0
+    for i in range(H_out):
+        for j in range(W_out):
+            patch = Xp[:, i * stride:i * stride + k, j * stride:j * stride + k]  # (C_in,k,k)
+            cols[:, idx] = patch.reshape(-1)      # 展平成 C_in*k*k 个元素
+            idx += 1
+    return cols, H_out, W_out
+
+
+def conv2d_im2col(X, K, stride=1, padding=0):
+    C_out, C_in, k, _ = K.shape
+    cols, H_out, W_out = im2col(X, k, stride, padding)       # (C_in*k*k, H_out*W_out)
+    W_mat = K.reshape(C_out, -1)                              # (C_out, C_in*k*k)
+    Y = W_mat @ cols                                          # 一次矩阵乘法
+    return Y.reshape(C_out, H_out, W_out)
+
+
+rng = np.random.default_rng(0)
+X = rng.normal(size=(3, 32, 32))
+K = rng.normal(size=(16, 3, 3, 3))
+
+Y1 = conv2d_naive(X, K, stride=1, padding=1)
+Y2 = conv2d_im2col(X, K, stride=1, padding=1)
+print("形状一致:", Y1.shape == Y2.shape, Y1.shape)
+print("最大绝对误差:", np.abs(Y1 - Y2).max())   # ~1e-15，仅浮点误差
+
+t0 = time.perf_counter(); conv2d_naive(X, K, 1, 1); t1 = time.perf_counter()
+conv2d_im2col(X, K, 1, 1); t2 = time.perf_counter()
+print(f"naive: {t1 - t0:.3f}s   im2col: {t2 - t1:.4f}s")
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应 3.2.6</span></p>
+    <p><b>这段在做什么：</b>把卷积从「四重循环」改写成「一次矩阵乘法」。核心思想：把每个滑动窗口拉成矩阵的一列（im2col），卷积就变成 $Y=W_{\text{mat}}\cdot\text{cols}$；最后用 <code>np.abs(Y1-Y2).max()</code> 证明两种写法结果一样。</p>
+    <p><b>输入 / 输出形状：</b>$X$ 是 <code>(3, 32, 32)</code>，$K$ 是 <code>(16, 3, 3, 3)</code>；<code>im2col</code> 输出 <code>cols</code> 是 <code>(C_in\cdot k\cdot k, H_{out}W_{out})</code> = <code>(27, 1024)</code>；<code>W_mat</code> 是 <code>(16, 27)</code>；乘完得到 <code>(16, 1024)</code>，再 reshape 回 <code>(16, 32, 32)</code>。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>cols[:, idx] = patch.reshape(-1)</code>：<code>reshape(-1)</code> 把 <code>(3,3,3)</code> 的块压成 27 个数的一列；<code>idx</code> 就是「第几个窗口」。</li>
+      <li><code>W_mat = K.reshape(C_out, -1)</code>：把 16 个 <code>(3,3,3)</code> 的核各压成 27 个数一行，正好与 <code>cols</code> 的列对齐。</li>
+      <li><code>Y = W_mat @ cols</code>：<code>@</code> 是矩阵乘法（不是逐元素乘），一次算完所有窗口。</li>
+      <li><code>return Y.reshape(C_out, H_out, W_out)</code>：矩阵乘完是 <code>(16,1024)</code>，要把 1024 拆回 <code>32×32</code> 的二维网格。</li>
+    </ul>
+    <p><b>预期输出：</b><code>形状一致: True (16, 32, 32)</code>、<code>最大绝对误差: ~8.9e-15</code>（只有浮点误差）；<code>naive: 约 0.05 s / im2col: 约 0.001 s</code>，快约 1–2 个数量级（具体随机器波动）。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#add-mul">逐元素乘 vs 矩阵乘</a>、<a href="python-basics.html#shape">reshape 与形状</a>、<a href="python-basics.html#idioms">惯用法词典（-1 的含义）</a>、<a href="python-basics.html#errors">报错急救表</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必考计算：</strong>$H_{out}=\lfloor(H+2p-k)/s\rfloor+1$。给 224/3×3/s=2/p=1 要立刻答 112；给 32/5×5/p=0 要答 28。</li>
+      <li><strong>参数量：</strong>$C_{out}(C_{in}k^2+1)$。注意输入通道数只影响“深度”，不影响特征图数量。</li>
+      <li><strong>简答：</strong>权值共享为什么有用？同一检测器全图复用 → 参数少 + 平移等变；参数量不随 $H,W$ 变，只随 $C_{in},C_{out},k$ 变。</li>
+      <li><strong>易错：</strong>same padding 在 $s=1$ 时是 $p=(k-1)/2$（3×3→1，5×5→2）；$s=2$ 时没有严格的“same”，只能按公式算。padding 补的是 0，不是复制边界像素。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.3 -->
+  <h2>3.3 池化、ReLU、感受野与典型 CNN 结构</h2>
+
+  <h3>3.3.1 最大池化与步长卷积：两种降采样</h3>
+  <p>卷积之后通常会“降采样”，把特征图的空间尺寸减小。讲义第 31 页给出最常用的做法：<strong>最大池化（max pooling）</strong>——把每张特征图切成互不重叠的小区域（如 2×2），每个区域只保留最大的响应。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式 · 最大池化</div>
+    <p>$$ Y[c,i,j]=\max_{0\le u&lt;k,\;0\le v&lt;k} X[c,\;i\cdot s+u,\;j\cdot s+v] $$</p>
+    <p>注意三点：① 池化<strong>逐通道独立</strong>进行，通道之间不混合（所以 $C_{out}$ 不变）；② 池化<strong>没有可学习参数</strong>，它是一条固定的汇总规则；③ 反向传播时梯度只回传给<strong>取到最大值的那一个位置</strong>（argmax 路由），其余位置梯度为 0——这一点常考。</p>
+  </div>
+  <p>另一种降采样方式是<strong>步长卷积（strided convolution）</strong>：$k=3,s=2,p=1$ 或 $k=2,s=2$。两者的区别要能说清楚：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>Max / Average Pooling</th><th>Strided Convolution</th></tr></thead>
+      <tbody>
+        <tr><td>是否有参数</td><td>无（固定规则）</td><td>有（$C_{out}(C_{in}k^2+1)$）</td></tr>
+        <tr><td>学什么</td><td>什么都不学，只保留最强的信号</td><td>同时学“怎么降采样”和“怎么变换”</td></tr>
+        <tr><td>输出含义</td><td>局部是否存在某模式（更接近“检测”）</td><td>局部模式的加权组合（可表达更复杂模式）</td></tr>
+        <tr><td>计算量</td><td>很小</td><td>与普通卷积相同</td></tr>
+        <tr><td>典型用法</td><td>早期 CNN（AlexNet、VGG）</td><td>现代 CNN（ResNet 的 stride 2 下采样、ViT 的 patch 投影）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>要强调：<strong>两者都降低分辨率，但代价和表达能力不同</strong>，选哪个是架构设计权衡，不存在绝对优劣。池化省参数、抗噪；步长卷积省一层、可学习、表达力更强。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/pool_vs_strided.png" alt="最大池化与步长卷积的对比">
+    <figcaption><b>图 3-7</b>：两种降采样。(a) 2×2、stride 2 的最大池化：4×4 → 2×2，取每个 2×2 区域的最大值，无参数；(b) 步长 2 的 3×3 卷积：同样 4×4 → 2×2，但输出由可学习权重决定（自制示意图，对应原讲义第 31–32 页）。</figcaption>
+  </figure>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def maxpool_forward(X, k=2, stride=2):
+    """X: (C, H, W)。返回 (Y, argmax_idx)，argmax 用于反向传播。"""
+    C, H, W = X.shape
+    H_out = (H - k) // stride + 1
+    W_out = (W - k) // stride + 1
+    Y = np.zeros((C, H_out, W_out))
+    idx = np.zeros((C, H_out, W_out, 2), dtype=int)     # 记录 (u, v) 偏移
+    for c in range(C):
+        for i in range(H_out):
+            for j in range(W_out):
+                win = X[c, i * stride:i * stride + k, j * stride:j * stride + k]
+                u, v = np.unravel_index(np.argmax(win), win.shape)
+                Y[c, i, j] = win[u, v]
+                idx[c, i, j] = (u, v)
+    return Y, idx
+
+
+def maxpool_backward(dY, idx, X_shape, k=2, stride=2):
+    """梯度只回传给每个窗口里取到最大值的位置。"""
+    C, H, W = X_shape
+    dX = np.zeros(X_shape)
+    _, H_out, W_out = dY.shape
+    for c in range(C):
+        for i in range(H_out):
+            for j in range(W_out):
+                u, v = idx[c, i, j]
+                dX[c, i * stride + u, j * stride + v] += dY[c, i, j]
+    return dX
+
+
+X = np.array([[1, 3, 2, 5],
+              [4, 6, 1, 0],
+              [2, 1, 4, 2],
+              [0, 3, 7, 6]], dtype=float)[None, :, :]
+Y, idx = maxpool_forward(X, k=2, stride=2)
+print("输入 4x4 → 输出形状", Y.shape)
+print(Y[0])                       # [[6. 5.] [3. 7.]]
+
+dY = np.ones_like(Y)              # 上游梯度全 1
+dX = maxpool_backward(dY, idx, X.shape, k=2, stride=2)
+print("回传梯度：只有 4 个位置为 1，其余为 0")
+print(dX[0])
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 3.3.1</span></p>
+    <p><b>这段在做什么：</b>实现最大池化的前向与反向。池化本身没有参数，但反向传播要知道「每个窗口里最大值在哪」，所以 forward 额外返回一张「位置表」，backward 按这张表把梯度送回原位置。公式对应：$Y[c,i,j]=\max_{u,v}X[c,is+u,js+v]$。</p>
+    <p><b>输入 / 输出形状：</b>$X$ 是 <code>(1, 4, 4)</code>；输出 $Y$ 是 <code>(1, 2, 2)</code>；<code>idx</code> 是 <code>(1, 2, 2, 2)</code>，最后一维存窗口内的 <code>(u, v)</code> 偏移；backward 的 <code>dX</code> 与 $X$ 同形状。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>u, v = np.unravel_index(np.argmax(win), win.shape)</code>：<code>argmax</code> 给的是「第几个元素」，<code>unravel_index</code> 把它换回二维的 (行, 列)。</li>
+      <li><code>idx[c, i, j] = (u, v)</code>：把位置存下来，反向传播才有路由表可用。</li>
+      <li><code>dX[c, i*stride+u, j*stride+v] += dY[c, i, j]</code>：梯度<strong>只</strong>回传给取到最大值的那一个位置，其余位置保持 0。</li>
+    </ul>
+    <p><b>预期输出：</b><code>输入 4x4 → 输出形状 (1, 2, 2)</code>、<code>[[6. 5.] [3. 7.]]</code>；回传梯度里只有 4 个 1（16 个位置中只有 4 个收到梯度）。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#index">索引与布尔掩码</a>、<a href="python-basics.html#shape">形状</a>、<a href="python-basics.html#idioms">惯用法词典</a>。</p>
+  </div>
+
+  <h3>3.3.2 ReLU：卷积之后必须加非线性</h3>
+  <p>讲义第 34 页用一个 4×4 的数值例子说明：卷积算出带正负的响应，<strong>ReLU</strong> 把所有负响应置 0、正响应原样保留。为什么这一步不能省？因为卷积本身是<strong>线性算子</strong>：两层卷积叠加，等价于一层更大的卷积（线性映射的复合仍是线性映射）。没有非线性，网络再深也只是一个大矩阵，表达力与单层相同。</p>
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>卷积负责“检测局部模式”，ReLU 负责“做决策”：这个检测器在这里到底算不算被激活。只有加了非线性的“开/关”判断，多层组合才能表达“边缘组成角点、角点组成部件、部件组成物体”这种层级逻辑。此外 ReLU 的正半轴不饱和、计算便宜（$\max(0,z)$），所以比 sigmoid 收敛快——代价是负半轴梯度为 0，可能出现“死 ReLU”。</p>
+  </div>
+
+  <h3>3.3.3 典型 CNN 流水线</h3>
+  <p>讲义第 43 页给了一个 32×32 输入的小 CNN，把“卷积学特征、ReLU 加非线性、池化降空间代价”三件事串起来。把每层形状写清楚是复习时最划算的练习：</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/cnn_pipeline.png" alt="小 CNN 的 Conv-ReLU-Pool 流水线与每层张量形状">
+    <figcaption><b>图 3-8</b>：典型 Conv–ReLU–Pool 流水线：$32\times32\times3\to28\times28\times6\to14\times14\times6\to10\times10\times16\to5\times5\times16\to$ 分类分数。下方给出各层参数量（$456$、$2416$、$4010$），可与原讲义第 43 页对照（自制示意图）。</figcaption>
+  </figure>
+
+  <p>这个例子最能体现 CNN 的三个设计习惯：<strong>空间尺寸逐层变小、通道数逐层变大、最后 flatten 接分类器</strong>。为什么通道要变多？因为空间信息被池化压缩时，需要用“更多种类的特征”来补偿表达力；这也符合“浅层看局部细节、深层看语义类别”的分工。</p>
+
+  <h3>3.3.4 感受野：一个神经元能看到多大范围</h3>
+  <p>某单元的感受野（receptive field, RF）定义为<strong>能影响这个单元的输入区域</strong>。第一层的 RF 就是卷积核大小；层数加深时，每个单元把已经汇总了局部区域的下一层单元再组合起来，于是 RF 逐层扩大。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式 · 感受野递推</div>
+    <p>$$ RF_l = RF_{l-1} + (k_l-1)\prod_{i&lt;l}s_i,\qquad RF_0=1 $$</p>
+    <p>符号：$k_l$ 第 $l$ 层核边长，$s_i$ 前面各层的步长。<strong>步长越大，后面每一层对 RF 的贡献被放大得越多</strong>（因为该层的 1 个像素对应输入的 $s$ 个像素）。特例：全是 3×3、$s=1$ 时 $RF_l=2l+1$，即 3、5、7、9……</p>
+  </div>
+  <p>所以“堆 3 层 3×3 等价于 1 层 7×7 的感受野”，但前者多了两次 ReLU、参数还更少——这正是 VGG 的设计基础（见 3.5.2）。反过来，如果 RF 相对图像太小，网络就只能看“局部纹理”，无法判断“这是一只猫还是狗”（需要看到整体）。ResNet 的 100+ 层、7×7 全局池化的设计，本质上都是为了让最后一层拥有覆盖全图的 RF。</p>
+
+  <div class="callout example">
+    <div class="callout-label">算例 · 感受野逐层手算</div>
+    <p><b>题目：</b>一个 $32\times32$ 输入依次经过三层卷积：第 1 层 $K=3,S=1$，第 2 层 $K=3,S=2$，第 3 层 $K=3,S=1$（padding 取使 $S=1$ 时尺寸不变、$S=2$ 时减半的值）。求第 3 层输出单元的感受野，并写出每层的尺寸。</p>
+    <ol class="steps">
+      <li><b>第 1 层：</b>$RF_1=RF_0+(K_1-1)\cdot\prod_{i&lt;1}s_i=1+2\times1=3$；累积 jump 变为 $J_1=s_1=1$。</li>
+      <li><b>第 2 层：</b>$RF_2=RF_1+(K_2-1)\cdot J_1=3+2\times1=5$；累积 jump 变为 $J_2=s_1s_2=2$。</li>
+      <li><b>第 3 层：</b>$RF_3=RF_2+(K_3-1)\cdot J_2=5+2\times2=9$。</li>
+      <li><b>尺寸链：</b>$32\to32\to16\to16$（$S=1$ 时 same，$S=2$ 时 $\lfloor(32+2-3)/2\rfloor+1=16$）。</li>
+    </ol>
+    <p class="answer">答案：$RF_3=9$（即最后一层的每个单元能看到输入上 $9\times9$ 的区域）；尺寸链 $32\to32\to16\to16$。</p>
+    <p>易错：第 3 层的增量要乘<strong>累积步长</strong> $J_2=s_1s_2=2$，不是 $s_3=1$；若误用 $s=1$ 会得到 $RF=7$（这是“三层全 $S=1$”的答案）。另外 $RF$ 与输出尺寸是两件事：$S=2$ 让尺寸减半，同时让后续感受野扩张更快。</p>
+  </div>
+
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/img/ch03/receptive_field.png" alt="感受野随深度增长：3、5、7">
+      <figcaption><b>图 3-9</b>：中心神经元的感受野随 3×3 卷积堆叠层数增长（3 → 5 → 7），以及递推公式（自制示意图）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch03/slide_receptive_field.png" alt="讲义原图：感受野 3×3、5×5、7×7">
+      <figcaption><b>图 3-10</b>：讲义原文的三级感受野示意（原讲义第 47 页）。</figcaption>
+    </figure>
+  </div>
+
+  <h3>3.3.5 平移等变性：卷积的“免费”性质</h3>
+  <p>讲义第 49 页的标题是 Translation Equivariance：<strong>图像特征不应依赖它出现在图中的位置</strong>。用公式写出来：设 $T$ 表示平移算子，$f$ 是一个卷积层，则对任意平移有</p>
+  <p>$$ f(Tx) = T f(x) $$</p>
+  <p>这叫<strong>平移等变（equivariance）</strong>：输入平移多少，输出特征图就平移多少。它由“权值共享”直接推出来——因为每个位置用的是同一个核，图案移动位置只会让响应也移动位置。再看池化：max pooling 会把小范围内的响应汇总成一个值，带来<strong>局部平移不变性（invariance）</strong>；真正的全局平移不变通常靠最后接全局平均池化（global average pooling）或对特征做全局 max。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/equivariance.png" alt="平移等变性的真实计算结果">
+    <figcaption><b>图 3-11</b>：平移等变的真实计算：同一个 3×3 方块检测器，输入方块右移 3 格后，特征图峰值也右移 3 格（$(1,1)\to(1,4)$），满足 $f(Tx)=Tf(x)$（自制示意图，数值为 numpy 实算）。</figcaption>
+  </figure>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>不要把“等变”和“不变”混为一谈：<strong>卷积是平移等变、不是不变</strong>——特征图会跟着动。真正不变的是“经过全局池化/全连接之后得到的类别分数”。另外，步长卷积 + 池化会让等变性只是<strong>近似</strong>成立（小范围平移可能对应同一个池化格），这也是“为什么数据增强里的随机裁剪仍然有用”的原因之一。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>计算题：</strong>给定若干层 $(k_l,s_l)$，用 $RF_l=RF_{l-1}+(k_l-1)\prod_{i&lt;l}s_i$ 算感受野。别忘了乘步长连乘项，这是最常见的错误。</li>
+      <li><strong>简答：</strong>max pooling 与 strided conv 的区别（有无参数、固定规则 vs 可学习）；ReLU 为什么不能省（线性复合仍是线性）。</li>
+      <li><strong>反向传播：</strong>max pooling 的梯度只回传给窗口内取到 max 的位置，其余为 0。</li>
+      <li><strong>易错：</strong>平移等变 ≠ 平移不变；卷积没有“旋转等变”（除非特殊设计）。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.4 -->
+  <h2>3.4 训练深层 CNN：归一化、Dropout、激活函数</h2>
+
+  <h3>3.4.1 CNN 里都有哪些层</h3>
+  <p>讲义第 51 页列了 CNN 的“零件清单”：卷积层（提取局部特征）、池化层（降分辨率）、归一化层（稳定激活尺度）、Dropout（正则化）、激活函数（非线性）。真正难的不是认识这些零件，而是<strong>知道它们怎么配、为什么这样配</strong>。这一节按“归一化 → Dropout → 激活”的顺序讲，最后给出典型层序。</p>
+
+  <h3>3.4.2 归一化层：BatchNorm 与 LayerNorm</h3>
+  <p>深层网络的激活值尺度会在层间漂移：某一层输出均值偏大，下一层的梯度就会被放大；尺度不稳定会让训练对学习率极其敏感。归一化层的作用就是<strong>在每一层把激活拉回稳定尺度</strong>，从而改善梯度流、让深层 CNN 训得更快更稳。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式 · BatchNorm</div>
+    <p>对一个 mini-batch 的某个通道 $c$，在 $(N,H,W)$ 三个维度上统计：</p>
+    <p>$$ \mu_B^{(c)}=\frac{1}{NHW}\sum_{n,i,j}X_{n,c,i,j},\qquad (\sigma_B^{(c)})^2=\frac{1}{NHW}\sum_{n,i,j}\big(X_{n,c,i,j}-\mu_B^{(c)}\big)^2 $$</p>
+    <p>$$ \hat{X}_{n,c,i,j}=\frac{X_{n,c,i,j}-\mu_B^{(c)}}{\sqrt{(\sigma_B^{(c)})^2+\epsilon}},\qquad Y_{n,c,i,j}=\gamma^{(c)}\hat{X}_{n,c,i,j}+\beta^{(c)} $$</p>
+    <p>符号：$\epsilon$ 防止除零（常用 $10^{-5}$）；$\gamma,\beta$ 是<strong>可学习</strong>的缩放与平移，每个通道各一对。为什么要有 $\gamma,\beta$？因为强行把每层都变成标准正态会限制表达力，$\gamma,\beta$ 给了网络“把归一化撤销掉”的自由度。</p>
+  </div>
+
+  <p>BatchNorm 最常考的是<strong>训练与推理的差异</strong>：</p>
+  <ul>
+    <li><strong>训练（train 模式）</strong>：用当前 mini-batch 的 $\mu_B,\sigma_B^2$ 做归一化，同时用指数滑动平均（EMA）累积 running statistics。</li>
+    <li><strong>推理（eval 模式）</strong>：用训练期累积的 <code>running_mean/running_var</code> 归一化，<strong>不再依赖当前 batch</strong>。否则同一个样本在不同 batch 里会得到不同输出，预测不可复现。</li>
+    <li><strong>为什么推理要用 running stats</strong>：训练时每个 batch 的统计量都有噪声，可以看作一种正则；推理时需要确定性的、基于全体训练数据的估计，所以用累积平均。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/batchnorm.png" alt="BatchNorm 归一化前后的激活分布与训练/推理模式差异">
+    <figcaption><b>图 3-12</b>：BatchNorm 把某通道的激活分布拉回稳定尺度（左，示意：$\gamma=1.7,\beta=0.4$），以及训练/推理两种模式的差异（右）：训练用 batch 统计并更新 running stats，推理用累积统计（自制示意图）。</figcaption>
+  </figure>
+
+  <p>与 BatchNorm 对比的是 <strong>LayerNorm</strong>：它<strong>对单个样本、在所有特征维度上</strong>归一化，不跨 batch 统计。因此 LayerNorm 不需要 batch，也不存在训练/推理差异，天然适合序列长度可变、batch 很小的 Transformer。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>归一化</th><th>统计维度</th><th>是否依赖 batch</th><th>训练/推理是否一致</th><th>典型场景</th></tr></thead>
+      <tbody>
+        <tr><td>BatchNorm</td><td>$(N,H,W)$，逐通道</td><td>是（batch 内统计）</td><td>否（用 running stats）</td><td>CNN（ResNet、VGG）</td></tr>
+        <tr><td>LayerNorm</td><td>$(C,H,W)$ 或 $(d)$，逐样本</td><td>否</td><td>是</td><td>Transformer、RNN、ViT</td></tr>
+        <tr><td>InstanceNorm</td><td>$(H,W)$，每个样本每个通道</td><td>否</td><td>是</td><td>风格迁移</td></tr>
+        <tr><td>GroupNorm</td><td>通道分组后统计</td><td>否</td><td>是</td><td>小 batch 检测/分割</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例 · 4 个元素的 BatchNorm 全流程</div>
+    <p><b>题目：</b>某个通道在一个 mini-batch 上只有 4 个激活值 $x=[2,4,6,8]$（可理解为 $N=4,H=W=1$），$\epsilon=10^{-5}$，仿射参数 $\gamma=2,\ \beta=1$。求 $\mu_B$、$\sigma_B^2$、$\hat{x}$ 与输出 $y$；并说明推理阶段怎么算。</p>
+    <ol class="steps">
+      <li><b>均值：</b>$\mu_B=(2+4+6+8)/4=20/4=5.0000$。</li>
+      <li><b>方差：</b>离差为 $[-3,-1,1,3]$，平方和 $=9+1+1+9=20$。归一化用的是<strong>有偏</strong>方差 $\sigma_B^2=20/4=5.0000$（分母 $N$）；若用无偏估计则是 $20/(4-1)=6.6667$（分母 $N-1$，用于更新 <code>running_var</code> 的框架实现）。</li>
+      <li><b>标准化：</b>$\sqrt{\sigma_B^2+\epsilon}=\sqrt{5.00001}=2.23607$，故 $\hat{x}=(x-5)/2.23607=[-1.3416,-0.4472,0.4472,1.3416]$（均值 0、方差 1）。</li>
+      <li><b>仿射：</b>$y=\gamma\hat{x}+\beta=2\hat{x}+1=[-1.6833,\ 0.1056,\ 1.8944,\ 3.6833]$。</li>
+      <li><b>更新 running stats：</b>取 momentum $m=0.1$、初值 $(0,1)$，则 $\mu_{run}=0.9\times0+0.1\times5=0.5000$，$\sigma^2_{run}=0.9\times1+0.1\times5=1.4000$（训练多步后收敛到 5 与 5）。</li>
+      <li><b>推理：</b>用累积的 $\mu_{run},\sigma^2_{run}$ 做同样的标准化（不再看当前 batch），再乘 $\gamma$ 加 $\beta$；收敛后它与训练阶段的归一化结果一致。</li>
+    </ol>
+    <p class="answer">答案：$\mu_B=5.0000$，$\sigma_B^2=5.0000$（有偏；无偏 $6.6667$），$\hat{x}=[-1.3416,-0.4472,0.4472,1.3416]$，$y=[-1.6833,0.1056,1.8944,3.6833]$；推理用 running stats 归一化。</p>
+    <p>易错：① BN 的方差默认除以 $N$（有偏），不是 $N-1$；② 除以的是 $\sqrt{\sigma^2+\epsilon}$，$\epsilon$ 放在根号内；③ $\gamma,\beta$ 是<strong>每个通道一组</strong>、可学习，不是常数 1 和 0；④ 推理忘切换模式会用当前 batch 统计量，导致同一张图结果随 batch 变化。</p>
+  </div>
+
+  <p>下面用 numpy 从零实现 BN 的前向（训练/推理两种模式），并验证：训练时每个通道的输出确实均值≈0、方差≈1，而推理模式用的是累积统计量。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+class BatchNorm:
+    """按通道（C）归一化，统计维度为 (N, H, W)。"""
+
+    def __init__(self, c, eps=1e-5, momentum=0.1):
+        self.eps = eps
+        self.momentum = momentum
+        self.gamma = np.ones(c)          # 可学习
+        self.beta = np.zeros(c)          # 可学习
+        self.running_mean = np.zeros(c)
+        self.running_var = np.ones(c)
+
+    def forward(self, X, training=True):
+        """X: (N, C, H, W)"""
+        if training:
+            mu = X.mean(axis=(0, 2, 3), keepdims=True)              # (1,C,1,1)
+            var = X.var(axis=(0, 2, 3), keepdims=True)
+            xhat = (X - mu) / np.sqrt(var + self.eps)
+            # EMA 累积统计量，供推理使用
+            m = self.momentum
+            self.running_mean = (1 - m) * self.running_mean + m * mu.reshape(-1)
+            self.running_var = (1 - m) * self.running_var + m * var.reshape(-1)
+        else:
+            mu = self.running_mean.reshape(1, -1, 1, 1)
+            var = self.running_var.reshape(1, -1, 1, 1)
+            xhat = (X - mu) / np.sqrt(var + self.eps)
+        g = self.gamma.reshape(1, -1, 1, 1)
+        b = self.beta.reshape(1, -1, 1, 1)
+        return g * xhat + b
+
+
+rng = np.random.default_rng(0)
+X = rng.normal(loc=2.5, scale=3.0, size=(8, 4, 6, 6))     # 均值 2.5、std 3
+bn = BatchNorm(c=4)
+
+Y = bn.forward(X, training=True)
+print("训练模式 → 每通道均值:", np.round(Y.mean(axis=(0, 2, 3)), 6))
+print("训练模式 → 每通道方差:", np.round(Y.var(axis=(0, 2, 3)), 4))
+
+# 模拟训练很多步：running stats 靠 EMA 逐渐逼近真实统计量
+for _ in range(300):
+    bn.forward(X, training=True)
+
+Y_test = bn.forward(X, training=False)
+print("推理模式 → 用 running stats，输出均值:", np.round(Y_test.mean(axis=(0, 2, 3)), 4))
+print("running_mean:", np.round(bn.running_mean, 3), "（真实均值 2.5）")
+print("running_var :", np.round(bn.running_var, 2), "（真实方差 9.0）")
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 3.4.2</span></p>
+    <p><b>这段在做什么：</b>用约 30 行实现一个 BatchNorm 层：训练时用当前 batch 的均值/方差归一化并累积 running stats，推理时改用累积值。公式对应：$\hat{x}=(x-\mu_B)/\sqrt{\sigma_B^2+\epsilon}$、$y=\gamma\hat{x}+\beta$。</p>
+    <p><b>输入 / 输出形状：</b>$X$ 是 <code>(N, C, H, W)</code> = <code>(8, 4, 6, 6)</code>；<code>gamma/beta/running_mean/running_var</code> 都是长度 4 的向量（每个通道一组）；输出 $Y$ 与 $X$ 同形状。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>X.mean(axis=(0, 2, 3), keepdims=True)</code>：<code>axis</code> 给元组表示「在 batch、高、宽上一起统计」，<code>keepdims</code> 保证结果仍是 <code>(1,C,1,1)</code> 以便广播。</li>
+      <li><code>self.gamma.reshape(1, -1, 1, 1)</code>：把长度 4 的向量变成能沿通道维对齐的形状，才能和 <code>(N,C,H,W)</code> 逐元素相乘（广播）。</li>
+      <li><code>self.running_mean = (1-m)*self.running_mean + m*mu.reshape(-1)</code>：EMA 累积，注意把 <code>(1,C,1,1)</code> 压回 <code>(C,)</code> 才能存。</li>
+      <li><code>if training:</code>：一个开关决定用 batch 统计还是 running stats——推理时忘记关它就是最常见的 bug。</li>
+    </ul>
+    <p><b>预期输出：</b>训练模式每通道均值 <code>[0. -0. -0. 0.]</code>、方差 <code>[1. 1. 1. 1.]</code>；推理输出均值 <code>[0. 0. 0. 0.]</code>；<code>running_mean</code> 收敛到约 <code>[2.2 2.4 2.5 2.5]</code>（真实均值 2.5）。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#axis">axis 与 keepdims</a>、<a href="python-basics.html#broadcast">广播 broadcasting</a>、<a href="python-basics.html#read-code">五步读代码法</a>。</p>
+  </div>
+
+  <h3>3.4.3 Dropout：随机丢弃与集成解释</h3>
+  <p>Dropout（讲义第 54–58 页）在<strong>每次前向传播时随机把一部分神经元置零</strong>，丢弃概率 $p_{drop}$ 是超参数。它有两个流传很广的解释：</p>
+  <ul>
+    <li><strong>强制冗余表征</strong>：任何单个神经元都不能被依赖，网络必须学出多份互相备份的特征，从而抑制<strong>特征共适应（co-adaptation）</strong>。</li>
+    <li><strong>隐式集成</strong>：每个 dropout mask 定义一个更小的子网络，训练时实际上在训练指数多个<strong>共享参数</strong>的子网络；推理时用全部神经元（近似对这些子网络的预测取平均），相当于一种 ensemble。</li>
+  </ul>
+
+  <div class="callout formula">
+    <div class="callout-label">公式 · 两种缩放约定</div>
+    <p>设 $p$ 为<strong>保留概率</strong>（keep probability）。经典 Dropout 在推理端补偿：</p>
+    <p>$$ \text{train}: \; h=\text{mask}\odot x,\qquad \text{test}: \; h = p\,x $$</p>
+    <p>Inverted Dropout（现代框架默认）在训练端补偿：</p>
+    <p>$$ \text{train}: \; h=\frac{\text{mask}\odot x}{p},\qquad \text{test}: \; h = x $$</p>
+    <p>两者都保持期望不变：$\mathbb{E}[h_{\text{train}}]=\mathbb{E}[h_{\text{test}}]=x$。inverted 版本的好处是<strong>推理时零额外操作</strong>，所以更常用。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/dropout.png" alt="Dropout 训练时随机置零、推理时全部保留，以及 inverted 缩放">
+    <figcaption><b>图 3-13</b>：Dropout 的两种模式：训练时按 $p_{drop}$ 随机置零（灰色 ×），推理时全部保留且不缩放；下方给出 inverted 与 classic 两种缩放约定的公式（自制示意图，对应原讲义第 54–58 页）。</figcaption>
+  </figure>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def dropout(x, p_keep=0.7, training=True, rng=None):
+    """Inverted dropout：训练时 置零 + 除以保留概率，推理时原样返回。
+
+    p_keep: 保留概率（PyTorch 里的 1 - p_drop）
+    """
+    if not training:
+        return x                       # 推理：不做任何缩放
+    rng = rng or np.random.default_rng(0)
+    mask = (rng.random(x.shape) &lt; p_keep).astype(x.dtype)
+    return x * mask / p_keep           # 关键：除以 p_keep
+
+
+rng = np.random.default_rng(42)
+x = np.ones((2, 5))
+p_keep = 0.6
+
+h = dropout(x, p_keep=p_keep, training=True, rng=rng)
+print("训练输出:\n", h)
+print("被丢弃比例:", 1 - (h &gt; 0).mean())
+
+# 期望值验证：大量样本的均值应该回到 1（未缩放的话会变成 p_keep）
+samples = np.stack([dropout(np.ones(1000), p_keep, True, rng) for _ in range(400)])
+print("训练模式输出均值 ≈", samples.mean().round(4), "（目标 1.0）")
+print("推理模式输出:", dropout(x, p_keep, training=False)[0])
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应 3.4.3</span></p>
+    <p><b>这段在做什么：</b>6 行实现 inverted dropout：训练时随机置零一部分元素、并把留下的元素<strong>除以保留概率</strong>，推理时原样返回。公式对应：train $=$ mask $\odot x/p$，test $=x$。</p>
+    <p><b>输入 / 输出形状：</b>输入/输出形状完全一样（本例 <code>(2,5)</code> 与 <code>(1000,)</code>），dropout 只改数值不改形状。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>mask = (rng.random(x.shape) &lt; p_keep)</code>：生成同形状的随机数，小于 <code>p_keep</code> 记 <code>True</code>（保留），约 <code>p_keep</code> 比例为真。</li>
+      <li><code>return x * mask / p_keep</code>：<code>mask</code> 是布尔数组，乘的时候自动变成 0/1；除以 <code>p_keep</code> 是为了让<strong>期望不变</strong>。</li>
+      <li><code>if not training: return x</code>：推理直接短路返回，不做任何缩放（这是 inverted 写法的好处）。</li>
+    </ul>
+    <p><b>预期输出：</b>训练输出约 6/10 个元素非零、值约 <code>1.6667</code>（$=1/0.6$）；<code>被丢弃比例: 0.6</code>；多次采样均值 <code>≈1.0003</code>（目标 1.0）；推理输出全 <code>1.</code>。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#broadcast">广播</a>、<a href="python-basics.html#index">布尔索引</a>、<a href="python-basics.html#idioms">惯用法词典</a>。</p>
+  </div>
+
+  <h3>3.4.4 激活函数：sigmoid 的饱和与 ReLU 的取舍</h3>
+  <p>讲义第 59–60 页对比了 sigmoid 与 ReLU。sigmoid 输出在 $(0,1)$，可以把输出解释为二分类概率；但它在两端<strong>饱和</strong>，斜率趋近 0，多层相乘后前面的梯度被严重削弱，这就是经典的<strong>梯度消失</strong>。ReLU $\max(0,z)$ 的正半轴不饱和、计算便宜，深层网络收敛更快；代价是<strong>输出非零中心</strong>，且一旦某单元长期落在 $z&lt;0$ 区域、梯度恒为 0，就可能“死掉”，再也无法更新。</p>
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>ReLU 在 $z=0$ 处不可导（框架通常约定次梯度为 0）。判断“死 ReLU”的原因时要具体：学习率过大导致权重更新过猛、或初始化使大量输入落在负半轴。<strong>这不是 ReLU 本身必然死</strong>——正确初始化（如 He 初始化）+ 较小学习率可以显著缓解。</p>
+  </div>
+
+  <h3>3.4.5 典型层序：Conv–BN–ReLU–Pool</h3>
+  <p>讲义第 61 页给出典型顺序，并解释每条规则的原因：</p>
+  <ol class="steps">
+    <li><strong>归一化紧跟在卷积之后、激活之前</strong>（Conv–BN–ReLU）。让进入非线性函数的输入尺度稳定，避免 sigmoid/tanh 一上来就饱和。</li>
+    <li><strong>激活函数跟在某个线性算子之后</strong>（卷积或全连接），否则它前面的线性性没有被打破。</li>
+    <li><strong>池化（若使用）跟在激活之后</strong>，负责降空间分辨率；放在激活前也能训，但解释上不如“先非线性再汇总”自然。</li>
+    <li><strong>Dropout 是可选项</strong>，通常放在 block 之后或分类器（全连接）里；在纯卷积主干中现代网络更常用 BatchNorm/数据增强替代它。</li>
+  </ol>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必背公式：</strong>BN 的 $(\mu,\sigma^2,\hat{x},y)$ 四步，以及“训练用 batch 统计、推理用 running stats”。</li>
+      <li><strong>对比题：</strong>BN vs LN —— BN 跨 batch 统计（逐通道），LN 逐样本统计（不依赖 batch），所以 Transformer 用 LN。</li>
+      <li><strong>计算题：</strong>给出 dropout 的 keep 概率 $p$，问训练/推理期望是否一致；inverted 版本训练时要除 $p$，推理不缩放。</li>
+      <li><strong>易错：</strong>Dropout 在推理时<strong>不丢任何单元</strong>；有的框架要把模型切到 <code>eval()</code> 才会关掉 Dropout 并改用 running stats。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.5 -->
+  <h2>3.5 从 AlexNet 到 ResNet：深度革命</h2>
+
+  <h3>3.5.1 AlexNet：深度学习的“引爆点”</h3>
+  <p>讲义第 15 页提到 <strong>ImageNet</strong>：超过 1400 万张图像、2 万多个语义类别，其中用于分类竞赛的子集是 <strong>ImageNet-1K</strong>（1000 类）。2012 年 Krizhevsky、Sutskever、Hinton 的 <strong>AlexNet</strong> 在这个数据集上把 top-5 错误率从 2011 年的 25.8% 降到 16.4%，从此 ConvNet 统治视觉任务近十年（讲义第 16–17 页：检测、分割、caption、文生图）。</p>
+  <p>AlexNet 的结构并不复杂：<strong>5 个卷积层 + 3 个全连接层</strong>，共 8 个带权重的层。真正让它 work 的是工程与训练技巧的组合：ReLU 替代 sigmoid（缓解梯度消失）、Dropout 抑制过拟合、数据增强（随机裁剪/翻转）、以及<strong>用两块 GPU 训练</strong>——这套组合拳奠定了之后十年的训练范式。约 6000 万参数中有很大一部分在全连接层，这也是后来 VGG/GoogLeNet 想压缩的对象。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch03/p065.jpg" alt="ILSVRC 历年冠军及 top-5 错误率">
+    <figcaption><b>图 3-14</b>：ILSVRC 历年冠军与 top-5 错误率：2010 浅层 28.2% → 2012 AlexNet 16.4%（8 层）→ 2013 ZFNet 11.7%（8 层）→ 2014 VGG 7.3%（19 层）与 GoogLeNet 6.7%（22 层）→ 2015 ResNet 3.6%（152 层）→ 2016 3.0% → 2017 SENet 2.3%，人类约 5.1%。橙色折线标出“Revolution of depth”（原讲义第 65 页）。</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>年份</th><th>模型（讲义所引）</th><th>深度</th><th>top-5 错误率</th><th>关键贡献</th></tr></thead>
+      <tbody>
+        <tr><td>2012</td><td>AlexNet（Krizhevsky et al.）</td><td>8</td><td>16.4%</td><td>ReLU + Dropout + GPU 训练，ConvNet 首次大幅领先</td></tr>
+        <tr><td>2013</td><td>ZFNet（Zeiler &amp; Fergus）</td><td>8</td><td>11.7%</td><td>可视化与反卷积，改进卷积核尺寸/步长设计</td></tr>
+        <tr><td>2014</td><td>VGG（Simonyan &amp; Zisserman）</td><td>19</td><td>7.3%</td><td>全用 3×3 堆深度，结构极简可复用</td></tr>
+        <tr><td>2014</td><td>GoogLeNet（Szegedy et al.）</td><td>22</td><td>6.7%</td><td>Inception 多分支 + 1×1 降维，参数量大幅减少</td></tr>
+        <tr><td>2015</td><td>ResNet（He et al.）</td><td>152</td><td>3.6%</td><td>残差学习解决“退化问题”，深度从 22 级跳到 152 级</td></tr>
+        <tr><td>2016</td><td>集成方法（Shao et al.）</td><td>—</td><td>3.0%</td><td>多模型集成</td></tr>
+        <tr><td>2017</td><td>SENet（Hu et al.）</td><td>152</td><td>2.3%</td><td>通道注意力（squeeze-and-excitation）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>3.5.2 VGG：为什么把 3×3 堆起来</h3>
+  <p>VGG-16/19 的设计哲学是“<strong>极简且深</strong>”：所有卷积都用 3×3、stride 1、padding 1（尺寸不变），块与块之间用 2×2 max pooling（stride 2）下采样；通道数从 64 一路翻倍到 512。为什么偏爱 3×3？讲义第 64 页给了两条理由，都要能答：</p>
+  <ol class="steps">
+    <li><strong>感受野等价但参数更省。</strong>三层 3×3（中间不加池化）的有效感受野是 7×7，与一层 7×7 相同；但在通道宽度同为 $C$ 时，三层 3×3 需要 $3\times(3^2C^2)=27C^2$ 个权重，一层 7×7 需要 $7^2C^2=49C^2$，省约 45%。</li>
+    <li><strong>非线性更多。</strong>三层各接一个 ReLU，三次非线性变换比一层的一次表达力更强，判别函数更“有棱角”。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/vgg33.png" alt="VGG 用 3×3 堆叠代替 7×7：感受野相同、参数更少">
+    <figcaption><b>图 3-15</b>：3×3 堆叠 vs 单层 7×7：两者感受野都是 7，但参数量 $27C^2$ vs $49C^2$（$C=64$ 时 0.111M vs 0.201M），且三次堆叠多出两次 ReLU（自制示意图，数值为公式实算）。</figcaption>
+  </figure>
+
+  <div class="callout note">
+    <div class="callout-label">补充 · GoogLeNet / Inception</div>
+    <p>同年（2014）的 GoogLeNet 走了另一条路：<strong>Inception 模块</strong>在一个 block 里并行使用 1×1、3×3、5×5 卷积和 3×3 max pooling，再把各分支输出在通道维拼接——相当于让网络自己选择“看多大范围”。关键是大量使用 <strong>1×1 卷积做降维</strong>（先压通道再做 3×3/5×5），把计算量控制住；最后用<strong>全局平均池化</strong>替掉巨大的全连接层。结果：22 层、约 500 万参数（VGG-16 约 1.38 亿），错误率还更低。1×1 卷积“跨通道混合而不看空间邻域”的用法，此后成了标准操作（ResNet bottleneck、SENet 都继承了这个思想）。</p>
+  </div>
+
+  <h3>3.5.3 退化问题：更深反而更差</h3>
+  <p>按直觉，网络越深表达力越强，训练误差应该越低。但讲义第 66–67 页给出反例：<strong>plain-34 的训练误差比 plain-18 更高</strong>——注意是<strong>训练</strong>误差（不是测试误差），所以这不能用过拟合解释，而是<strong>优化困难</strong>。ResNet 论文把这一现象称为<strong>退化问题（degradation problem）</strong>。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式 · 恒等映射论证（identity-mapping argument）</div>
+    <p>设浅层网络为 $g(f(x))$（$f$ 是特征层，$g$ 是分类器）。现在把它加深：在 $f$ 与 $g$ 之间插入若干新层。如果这些新层学到的是<strong>恒等映射</strong> $I(h)=h$，那么深层网络的输出与浅层完全相同：</p>
+    <p>$$ g\big(I(f(x))\big)=g(f(x)) $$</p>
+    <p>因此<strong>深层网络的训练误差不会比浅层更差</strong>——存在一组解可以达到同样的损失。既然如此，实际训练出来的深层网络反而更差，就说明<strong>优化器没找到这组解</strong>，即“难优化”，而不是“表达力不够”。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch03/p067.jpg" alt="plain-18/34 与 ResNet-18/34 的训练误差曲线">
+    <figcaption><b>图 3-16</b>：ResNet 论文的经典对照图：左图 plain-34 的训练误差高于 plain-18（更深更差 ← 退化）；右图加上 shortcut 后 ResNet-34 低于 ResNet-18（原讲义第 66 页，引自 He et al., 2016）。</figcaption>
+  </figure>
+
+  <p>这个论证的价值在于：它把“深度学不动”从“表达力问题”变成了“优化问题”，从而指明了改进方向——不是加深，而是<strong>让“学恒等映射”变得容易</strong>。</p>
+
+  <h3>3.5.4 残差学习：把“学 H”换成“学 F”</h3>
+  <p>ResNet 的做法非常漂亮：与其让堆叠层直接拟合目标映射 $H(x)$，不如让它们拟合<strong>残差</strong> $F(x)=H(x)-x$，然后用一条<strong>恒等捷径（identity shortcut）</strong>把输入加到输出上：</p>
+  <p>$$ H(x)=F(x)+x $$</p>
+  <p>这样做的关键好处是：<strong>如果最优解接近恒等映射，把 $F(x)$ 压到 0 比让一堆非线性层精确学出恒等映射容易得多</strong>——权重衰减、初始化都天然偏向“输出小”。用讲义第 68 页的话说：shortcut 给了这个 block 一个简单的“<strong>什么都不做</strong>”的选项；当 $F(x)\to 0$ 时，block 的预激活输出就趋近于 $x$。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/resnet_block.png" alt="ResNet 的 Basic block 与 Bottleneck 两种块设计">
+    <figcaption><b>图 3-17</b>：ResNet 的两种块设计。左：Basic block（ResNet-18/34），两个 3×3 卷积加一条恒等 shortcut；右：Bottleneck（ResNet-50/101/152），1×1 降维 → 3×3 空间混合 → 1×1 升维，shortcut 直接加到 256 维输出上（自制示意图，对应原讲义第 68 页）。</figcaption>
+  </figure>
+
+  <p>实现时有几个细节必须记住：</p>
+  <ul>
+    <li><strong>形状必须匹配才能直接相加</strong>。当 shortcut 的输入输出通道数或空间尺寸不一致时（下采样层），要用一个 1×1 卷积（stride 与主分支一致）把 $x$ 投影到相同形状，这叫 <em>downsample shortcut</em>。讲义特别注明“when shapes match, $x$ bypasses the learned branch”。</li>
+    <li><strong>Basic block vs Bottleneck</strong>：18/34 层用两个 3×3；50/101/152 层用 1×1→3×3→1×1，中间 3×3 只在较窄的通道（如 64）上算，两端用 1×1 升降维（256），从而在加深的同时控制计算量。</li>
+    <li><strong>相加之后才接 ReLU</strong>：ResNet 原文是 conv–BN–ReLU–conv–BN，然后 add shortcut，最后 ReLU（即“post-activation”）；后续的 pre-activation 版本（ResNet v2）把 BN/ReLU 放到卷积之前，梯度路径更干净。</li>
+  </ul>
+
+  <p>为了直观感受 shortcut 对梯度的影响，可以做一个极简实验：把同一个线性/非线性层堆叠 20 次，比较“plain 堆叠”与“残差堆叠”下损失对输入 $x$ 的梯度范数。残差结构里梯度有一条<strong>恒等路径</strong>，因此不会随深度指数衰减。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def forward_plain(x, ws):
+    """plain 堆叠：h_{l+1} = tanh(W_l h_l)"""
+    hs = [x]
+    for W in ws:
+        hs.append(np.tanh(hs[-1] @ W))
+    return hs
+
+
+def backward_plain(hs, ws, dloss_dh):
+    """简化反向：只跟踪 dL/dh，忽略 tanh 导数细节不影响结论。"""
+    d = dloss_dh
+    for l in range(len(ws) - 1, -1, -1):
+        d = d @ ws[l].T * (1 - hs[l + 1] ** 2)     # tanh'(z) = 1 - tanh^2
+    return d
+
+
+def forward_res(x, ws):
+    """残差堆叠：h_{l+1} = h_l + tanh(W_l h_l)"""
+    hs = [x]
+    for W in ws:
+        hs.append(hs[-1] + 0.5 * np.tanh(hs[-1] @ W))
+    return hs
+
+
+def backward_res(hs, ws, dloss_dh):
+    d = dloss_dh
+    for l in range(len(ws) - 1, -1, -1):
+        local = (1 - np.tanh(hs[l] @ ws[l]) ** 2) @ ws[l].T * 0.5
+        d = d + d * local                          # 关键：多了一条 "+d" 的恒等路径
+    return d
+
+
+rng = np.random.default_rng(0)
+D, L = 32, 20
+ws = [rng.normal(scale=0.25, size=(D, D)) for _ in range(L)]     # 故意偏小的初始化
+x = rng.normal(size=(4, D))
+dloss = rng.normal(size=(4, D))
+
+hs_p = forward_plain(x, ws)
+g_p = backward_plain(hs_p, ws, dloss)
+hs_r = forward_res(x, ws)
+g_r = backward_res(hs_r, ws, dloss)
+
+print("深度:", L)
+print("plain   dL/dx 范数: %.3e" % np.linalg.norm(g_p))
+print("residual dL/dx 范数: %.3e" % np.linalg.norm(g_r))
+print("比值 residual/plain: %.1fx" % (np.linalg.norm(g_r) / np.linalg.norm(g_p)))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应 3.5.5</span></p>
+    <p><b>这段在做什么：</b>用 20 层的小网络对比「plain 堆叠」与「残差堆叠」的梯度大小。plain 的梯度是逐层<strong>连乘</strong>，residual 的梯度是 <code>d + d*local</code>，多了一条恒等直通路径——对应公式 $h_{l+1}=h_l+F(h_l)\Rightarrow \partial h_{l+1}/\partial h_l=I+\partial F/\partial h_l$。</p>
+    <p><b>输入 / 输出形状：</b><code>ws</code> 是 20 个 <code>(32,32)</code> 权重矩阵；$x$ 与 <code>dloss</code> 都是 <code>(4,32)</code>；输出只是两个标量（梯度范数）。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>hs.append(...)</code>：把每层的激活存进列表，反向传播时需要用到（真实框架也是这样存 activation 的）。</li>
+      <li><code>d = d @ ws[l].T * (1 - hs[l+1]**2)</code>：plain 的链式法则：每退一层就乘一次局部雅可比，20 层后连乘会衰减。</li>
+      <li><code>d = d + d * local</code>：residual 的关键——<code>+d</code> 就是「恒等路径」贡献的那一项，保证梯度不会整体消失。</li>
+      <li><code>scale=0.25</code>：故意把权重初始化得很小，让 plain 的衰减更明显（教学用，不是真实配置）。</li>
+    </ul>
+    <p><b>预期输出：</b><code>深度: 20</code>、<code>plain dL/dx 范数: 1.768e+01</code>、<code>residual dL/dx 范数: 2.218e+01</code>、<code>比值: 1.3x</code>。本例是<strong>教学简化</strong>（省略 BN、缩放固定 0.5），只用来示范「直通项」的存在；真实深层网络里差距会随深度迅速放大。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#add-mul">矩阵乘 / 转置</a>、<a href="python-basics.html#shape">形状</a>、<a href="python-basics.html#read-code">五步读代码法</a>。</p>
+  </div>
+
+  <h3>3.5.5 捷径连接与损失曲面</h3>
+  <p>讲义第 70 页把这个机制讲得更细：① 初始化时如果 $F(x)$ 很小，那么 $H(x)\approx x$，shortcut 在训练早期<strong>保住信号</strong>，让 $F$ 只需学一个小的修正量；② shortcut 绕过了一些非线性层，于是从损失到浅层参数之间存在<strong>很多条短的梯度路径</strong>，ResNet 因此可以看成“许多浅层网络的隐式集成”，这有助于优化；③ 从损失曲面的角度看，skip connection 让<strong>盆地更平滑</strong>（smoother basin）——讲义谨慎地写成“consistent with this, not guaranteed”，即实验现象与解释一致，但不是定理。</p>
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>不要写成“残差连接解决了梯度消失，所以 ResNet 能到 1000 层”。更准确的表述是：残差学习<strong>缓解了退化问题/优化困难</strong>，让“深网络至少不差于浅网络”这件事在优化上变得可行；梯度流改善是机制之一，但“1000 层也有效”只是论文里展示的极端实验（CIFAR-10 上 1202 层），ImageNet 上常用的是 50/101/152。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必背：</strong>$H(x)=F(x)+x$；为什么学 $F$ 比学 $H$ 容易；形状不匹配时用 1×1 卷积投影。</li>
+      <li><strong>简答：</strong>退化问题是什么？为什么它说明是优化问题而不是过拟合？（看的是训练误差，且恒等映射论证说明深层至少有同样好的解。）</li>
+      <li><strong>计算题：</strong>VGG 三层 3×3 vs 一层 7×7 的参数量（$27C^2$ vs $49C^2$）与感受野（都是 7）。</li>
+      <li><strong>易错：</strong>Basic block 用于 18/34，Bottleneck 用于 50/101/152；ResNet-18 约 1170 万参数（$1.17\times10^7$），比 VGG-16 的 1.38 亿小一个量级。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.6 -->
+  <h2>3.6 从 ResNet 到注意力：为什么需要全局交互</h2>
+
+  <h3>3.6.1 卷积的局部性局限</h3>
+  <p>ResNet 让“很深的 CNN”变得可训练，但每一层卷积仍然只用<strong>一个固定的局部模板</strong>（fixed local stencil）：$3\times 3$ 的窗口、固定的偏移、与内容无关。想让第 100 层的单元“看到”整张图，只能靠不断堆层把感受野撑大；这有三个代价：</p>
+  <ul>
+    <li><strong>路径太长</strong>：两个相距很远的像素要经过几十层才能相互影响，梯度要穿过同样长的路径，信息在中间被反复混合、稀释。</li>
+    <li><strong>连接模式与内容无关</strong>：卷积核的“采样位置”是架构定死的，不管图像内容是什么，第 $l$ 层永远按同样的几何邻域取信息。可图像里真正相关的两块区域（如“狗的头”和“狗的尾巴”）并不一定相邻。</li>
+    <li><strong>深层语义与浅层细节难以直接对齐</strong>：检测/分割任务里常常需要“浅层高分辨率细节 + 深层语义”的直接交互，卷积只能靠 FPN 之类的结构去拼接。</li>
+  </ul>
+
+  <h3>3.6.2 注意力的三个好处</h3>
+  <p>讲义第 73 页把动机总结为三点，正是针对上面三个局限：</p>
+  <div class="kv-grid">
+    <div class="kv-card"><h4>直接的长程交互</h4><p>每个 token 可以直接读取<strong>任意</strong>输入位置的信息，路径长度是 1，不需要靠堆层传递。</p></div>
+    <div class="kv-card"><h4>选择性的上下文</h4><p>权重由 query 与 key 的相似度决定，因此是<strong>内容相关</strong>的：同一个 token 在不同输入里会关注不同位置。</p></div>
+    <div class="kv-card"><h4>并行处理</h4><p>所有 query 位置的注意力可以写成矩阵乘法一次算完，天然适合 GPU 并行，没有 RNN 的时序依赖。</p></div>
+  </div>
+
+  <h3>3.6.3 直觉：注意力就是“按内容检索”</h3>
+  <p>讲义第 74 页给了一个非常好用的类比：<strong>注意力 = 基于内容的检索（content-based retrieval）</strong>。把每个位置的向量想成一条“键值对”：</p>
+  <ul>
+    <li><strong>Query（查询）</strong>：当前 token 想找什么样的信息？</li>
+    <li><strong>Key（键）</strong>：每个来源 token 能提供什么信息（用来被匹配）？</li>
+    <li><strong>Value（值）</strong>：一旦匹配上，这个 token 实际贡献的内容。</li>
+  </ul>
+  <p>计算过程就是三步：① 用 query 与每个 key 做内积得到<strong>相似度分数</strong>；② softmax 归一化成<strong>权重</strong>（每行和为 1）；③ 用权重对 value 做<strong>加权求和</strong>，得到该 query 的输出。与“硬检索”（只取最相似的一条）不同，注意力是<strong>软检索</strong>：所有 value 都按权重参与，权重可微，因此能端到端训练。</p>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉 · 与卷积的对比</div>
+    <p>卷积是“<strong>固定邻域 + 共享权重</strong>”的加权和；注意力是“<strong>全图范围 + 由内容决定的权重</strong>”的加权和。前者把“局部性”写进了架构（强先验，小数据友好），后者把“看哪里”交给数据学习（弱先验，需要更多数据）。这正是 3.8 节 CNN vs ViT 讨论的核心。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>简答：</strong>为什么需要注意力？答“卷积感受野有限、连接模式与内容无关、长程依赖需堆很多层”三点。</li>
+      <li><strong>概念辨析：</strong>Q 是“要找什么”、K 是“能提供什么（用于匹配）”、V 是“实际贡献什么”。</li>
+      <li><strong>易错：</strong>注意力不是“只挑一个最相关的”，而是对全部 value 做加权平均（soft 而非 hard）。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.7 -->
+  <h2>3.7 自注意力与 Transformer</h2>
+
+  <h3>3.7.1 自注意力的矩阵形式</h3>
+  <p>把输入看成一个矩阵 $X\in\mathbb{R}^{N\times d}$：每一行是一个 token（向量），$N$ 是 token 数，$d$ 是模型维度。自注意力用三个<strong>可学习的线性投影</strong>把同一个 $X$ 变成三样东西：</p>
+  <div class="callout formula">
+    <div class="callout-label">公式 · 自注意力（self-attention）</div>
+    <p>$$ Q=XW_Q,\qquad K=XW_K,\qquad V=XW_V $$</p>
+    <p>$$ A=\mathrm{softmax}_{\text{row}}\!\left(\frac{QK^{\top}}{\sqrt{d_k}}\right),\qquad Z=AV $$</p>
+    <p>形状：$X$ 为 $N\times d$；$W_Q,W_K,W_V$ 为 $d\times d_k$；于是 $Q,K,V$ 都是 $N\times d_k$；$QK^{\top}$ 是 $N\times N$，$A$ 是 $N\times N$（<strong>每行和为 1</strong>），$Z$ 是 $N\times d_k$。$\mathrm{softmax}_{\text{row}}$ 表示按行做 softmax，即每个 query 对所有位置的权重归一化。</p>
+  </div>
+  <p>为什么“自”注意力？因为 $Q,K,V$ 全都由同一个 $X$ 投影而来——序列<strong>自己查自己</strong>。$A$ 的第 $i$ 行就是第 $i$ 个 token 对所有输入位置（包括自己）的注意力权重；把 $A$ 按行可视化，能看到“谁在看谁”。</p>
+
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/img/ch03/qkv_flow.png" alt="QKV 投影到缩放点积注意力的数据流与矩阵形状">
+      <figcaption><b>图 3-18</b>：自注意力的数据流与每一步的矩阵形状：$X\to Q,K,V$（$N\times d_k$）→ 分数 $QK^{\top}/\sqrt{d_k}$（$N\times N$）→ 行 softmax 得 $A$ → $Z=AV$（$N\times d_k$）→ 输出投影 $ZW_O$（$N\times d$）（自制示意图，对应原讲义第 75–76 页）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch03/slide_attn_matrix.png" alt="讲义原图：自注意力的矩阵形式">
+      <figcaption><b>图 3-19</b>：讲义原文的矩阵形式示意（原讲义第 75 页）：每个 Query 与所有 Key 打分 → 按列 softmax → 对 Value 加权求和。</figcaption>
+    </figure>
+  </div>
+
+  <h3>3.7.2 缩放点积注意力与缩放因子</h3>
+  <p>讲义第 77–78 页把计算拆成三步：<strong>打分（score）→ 归一化（normalize）→ 聚合（aggregate）</strong>。其中“除以 $\sqrt{d_k}$”是最容易被追问细节的地方，必须能讲清楚。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式 · 缩放点积注意力与缩放的原因</div>
+    <p>$$ \mathrm{Attention}(Q,K,V)=\mathrm{softmax}\!\left(\frac{QK^{\top}}{\sqrt{d_k}}\right)V $$</p>
+    <p>设 $q,k$ 的各维独立、均值 0、方差 1，则内积 $q\cdot k=\sum_{i=1}^{d_k}q_ik_i$ 的均值为 0、<strong>方差为 $d_k$</strong>（每项方差为 1，共 $d_k$ 项）。所以 $d_k$ 越大，分数绝对值越大；大分数送进 softmax 会让分布<strong>趋于 one-hot（饱和）</strong>，而 softmax 的雅可比 $p_i(\delta_{ij}-p_j)$ 在饱和时趋近 0，<strong>梯度消失</strong>。除以 $\sqrt{d_k}$ 把方差拉回 1，softmax 工作在“不饱和区”，梯度稳定。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/attention_heatmap.png" alt="注意力权重热图、因果掩码热图与缩放前后的分数标准差">
+    <figcaption><b>图 3-20</b>：左：一个 6-token 例子的注意力权重 $A$（每行和为 1）；中：加因果掩码后，未来位置被置为 $-\infty$、权重为 0；右：随机 $q,k$ 的点积标准差随 $d_k$ 增长（$\approx\sqrt{d_k}$），缩放后恒为 1——这就是要除以 $\sqrt{d_k}$ 的原因（自制示意图，数值为 numpy 实算）。</figcaption>
+  </figure>
+
+  <div class="callout example">
+    <div class="callout-label">算例 · 两个 token 的缩放点积注意力</div>
+    <p><b>题目：</b>只有 2 个 token，$d_k=2$。已知 Query、Key、Value 矩阵分别为</p>
+    <p>$$ Q=\begin{bmatrix}1&0\\0&1\end{bmatrix},\qquad K=\begin{bmatrix}1&1\\1&0\end{bmatrix},\qquad V=\begin{bmatrix}10&0\\0&10\end{bmatrix} $$</p>
+    <p>逐步求 $QK^{\top}$、缩放、softmax 与输出 $Z=AV$；再加因果掩码，看第 1 个 token 的输出如何变化。</p>
+    <ol class="steps">
+      <li><b>打分：</b>第 $i$ 行是第 $i$ 个 query 与两个 key 的内积（$d_k=2$，所以 $K$ 的每一列就是一个 key 的 2 维向量）：
+        <p>$$ QK^{\top}=\begin{bmatrix}1&1\\1&0\end{bmatrix} $$</p></li>
+      <li><b>缩放：</b>除以 $\sqrt{d_k}=\sqrt{2}=1.41421$，得
+        <p>$$ S'=\frac{QK^{\top}}{\sqrt{2}}=\begin{bmatrix}0.7071&0.7071\\0.7071&0\end{bmatrix} $$</p></li>
+      <li><b>按行 softmax：</b>第 1 行两个分数相等 → $[0.5000,0.5000]$；第 2 行 $\exp(0.7071)=2.0281$、$\exp(0)=1$，和 $=3.0281$，故 $[2.0281/3.0281,\ 1/3.0281]=[0.6698,0.3302]$。两行和都为 1。</li>
+      <li><b>加权求和：</b>第 1 行 $=0.5\times[10,0]+0.5\times[0,10]=[5.0000,5.0000]$；第 2 行 $=0.6698\times[10,0]+0.3302\times[0,10]=[6.6976,3.3024]$，即
+        <p>$$ Z=AV=\begin{bmatrix}5.0000&5.0000\\6.6976&3.3024\end{bmatrix} $$</p></li>
+      <li><b>加因果掩码：</b>把 $S'[0,1]$ 置 $-\infty$ 后再 softmax，第 1 行变成 $[1.0000,0]$，于是第 1 行输出 $=1\times[10,0]+0\times[0,10]=[10.0000,0]$；第 2 行不受影响。</li>
+      <li><b>对比“不缩放”：</b>直接用 $QK^{\top}$ 做 softmax，第 2 行是 $[0.7311,0.2689]$——比缩放后的 $[0.6698,0.3302]$ 更尖锐。$d_k$ 越大这种“赢者通吃”越明显，梯度也越小。</li>
+    </ol>
+    <p class="answer">答案：$A$ 的第 1 行为 $[0.5000,0.5000]$、第 2 行为 $[0.6698,0.3302]$；$Z$ 的两行为 $[5.0000,5.0000]$ 与 $[6.6976,3.3024]$；掩码后第 1 行权重变为 $[1.0000,0]$、输出变为 $[10.0000,0]$，第 2 行不变。</p>
+    <p>易错：① softmax 是<strong>按行</strong>做（每个 query 对全部 key 归一化），不是按列；② 掩码要在 softmax <strong>之前</strong>加 $-\infty$，否则行和不再为 1；③ $Z=AV$ 的形状是 $N\times d_v$，别写成 $VA$；④ $A[i,j]$ 的含义是“query $i$ 给 key $j$ 的权重”。</p>
+  </div>
+
+  <p>下面的代码从零实现缩放点积注意力（含手写 softmax 的数值稳定技巧）与<strong>因果掩码</strong>，并验证：① 注意力每行和为 1；② 掩码后第 $i$ 行只在前 $i+1$ 个位置有非零权重。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def softmax(x, axis=-1):
+    """数值稳定版 softmax：先减最大值，防止 exp 溢出。"""
+    x = x - x.max(axis=axis, keepdims=True)
+    e = np.exp(x)
+    return e / e.sum(axis=axis, keepdims=True)
+
+
+def scaled_dot_product_attention(Q, K, V, mask=None):
+    """Q: (N, d_k)  K: (M, d_k)  V: (M, d_v)
+
+    mask: 布尔矩阵，True 表示"禁止看"（未来位置），形状 (N, M)
+    """
+    d_k = Q.shape[-1]
+    scores = Q @ K.T / np.sqrt(d_k)          # (N, M) 每个 query 对每个 key 的打分
+    if mask is not None:
+        scores = np.where(mask, -np.inf, scores)   # 禁看位置置 -inf
+    A = softmax(scores, axis=-1)             # 按行归一化
+    return A @ V, A
+
+
+def causal_mask(n):
+    """上三角（不含对角线）为 True：位置 i 只能看自己及之前的位置。"""
+    return np.triu(np.ones((n, n), dtype=bool), k=1)
+
+
+rng = np.random.default_rng(0)
+N, d_k, d_v = 5, 8, 8
+Q = rng.normal(size=(N, d_k))
+K = rng.normal(size=(N, d_k))
+V = rng.normal(size=(N, d_v))
+
+Z, A = scaled_dot_product_attention(Q, K, V)
+print("打分矩阵/权重形状:", A.shape, "每行和:", np.round(A.sum(axis=1), 6))
+
+Zm, Am = scaled_dot_product_attention(Q, K, V, mask=causal_mask(N))
+print("\n因果掩码后的权重（上三角应为 0）:")
+print(np.round(Am, 3))
+print("每行和仍为:", np.round(Am.sum(axis=1), 6))
+print("第 0 行只有一个非零权重:", np.round(Am[0], 3))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应 3.7.2</span></p>
+    <p><b>这段在做什么：</b>从零实现缩放点积注意力与因果掩码。公式对应：$\mathrm{softmax}(QK^{\top}/\sqrt{d_k})V$，其中 <code>softmax</code> 是手写的数值稳定版。</p>
+    <p><b>输入 / 输出形状：</b>$Q,K,V$ 都是 <code>(N, d_k)</code> = <code>(5, 8)</code>（$V$ 的最后一维也可以是别的 $d_v$）；输出 <code>Z</code> 是 <code>(N, d_v)</code>，<code>A</code> 是 <code>(N, N)</code> 的注意力权重。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>scores = Q @ K.T / np.sqrt(d_k)</code>：<code>K.T</code> 把 <code>(N,d_k)</code> 转成 <code>(d_k,N)</code>，矩阵乘得到 <code>(N,N)</code>——每个 query 对每个 key 的打分。</li>
+      <li><code>scores = np.where(mask, -np.inf, scores)</code>：掩码必须加在 <strong>softmax 之前</strong>；<code>np.where</code> 是「按条件二选一」。</li>
+      <li><code>A = softmax(scores, axis=-1)</code>：<code>axis=-1</code> 表示沿最后一维（key 方向）归一化，所以<strong>每一行</strong>加起来是 1。</li>
+      <li><code>return A @ V, A</code>：用权重对 value 做加权求和，输出 <code>(N, d_v)</code>。</li>
+    </ul>
+    <p><b>预期输出：</b><code>打分矩阵/权重形状: (5, 5) 每行和: [1. 1. 1. 1. 1.]</code>；掩码后权重上三角全为 0、每行和仍为 1；<code>第 0 行只有一个非零权重: [1. 0. 0. 0. 0.]</code>。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#add-mul">矩阵乘 vs 逐元素</a>、<a href="python-basics.html#axis">axis</a>、<a href="python-basics.html#broadcast">广播</a>、<a href="python-basics.html#index">布尔索引</a>。</p>
+  </div>
+
+  <h3>3.7.3 自注意力、交叉注意力与掩码注意力</h3>
+  <p>三者的区别只在于 $Q,K,V$ 从哪来、以及是否加掩码，用一张表就能记住：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>类型</th><th>Q 来自</th><th>K、V 来自</th><th>能否看到全序列</th><th>典型用途</th></tr></thead>
+      <tbody>
+        <tr><td>自注意力（self-attention）</td><td>同一序列 $X$</td><td>同一序列 $X$</td><td>能（双向）</td><td>BERT 编码器、ViT</td></tr>
+        <tr><td>交叉注意力（cross-attention）</td><td>序列 A（解码器）</td><td>序列 B（编码器输出）</td><td>对 B 双向</td><td>机器翻译解码、DETR</td></tr>
+        <tr><td>掩码自注意力（masked self-attention）</td><td>同一序列</td><td>同一序列</td><td>否，只能看 $\le i$</td><td>GPT 类自回归生成</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>交叉注意力的直觉很自然：<strong>“我在生成第 $i$ 个词，我要去源句里检索哪些信息”</strong>——$Q$ 是解码器的当前状态，$K,V$ 是编码器对源句的表示。掩码自注意力的作用则是保证<strong>自回归因果性</strong>：位置 $i$ 只能使用位置 $\le i$ 的信息，否则训练时就会“偷看答案”，推理时无法复现。</p>
+
+  <h3>3.7.4 多头注意力</h3>
+  <p>一组 $Q,K,V$ 只能学出<strong>一种</strong>关注模式。多头注意力（multi-head attention, MHA）的做法是：把 $d$ 维切成 $h$ 份，每份 $d_k=d/h$，<strong>每个头有自己的一套投影</strong>，各自做一次注意力，最后把 $h$ 个输出拼接起来再用 $W_O$ 投影回 $d$ 维。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式 · 多头注意力</div>
+    <p>$$ \mathrm{head}_i=\mathrm{Attention}\big(XW_Q^{(i)},\,XW_K^{(i)},\,XW_V^{(i)}\big) $$</p>
+    <p>$$ \mathrm{MHA}(X)=\mathrm{Concat}\big(\mathrm{head}_1,\dots,\mathrm{head}_h\big)W_O $$</p>
+    <p>形状：每个 $\mathrm{head}_i$ 是 $N\times d_k$（$d_k=d/h$），拼接后 $N\times d$，$W_O$ 为 $d\times d$。总参数量约 $4d^2$（三个投影 $3d^2$ + 输出投影 $d^2$），与单头 $d$ 维的参数量同一量级——<strong>多头不是简单地“更贵”</strong>，而是把同样的预算分成多个子空间去学不同关系。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/multihead.png" alt="多头注意力结构：多个头独立注意力后拼接再投影">
+    <figcaption><b>图 3-21</b>：多头注意力：$h$ 个头各有独立的 $Q_i,K_i,V_i$ 投影（$d_k=d/h$），各自做缩放点积注意力，拼接后用 $W_O$ 投影回 $d$ 维。不同头可以学到互补的关系（局部相邻、句法依赖、长程指代等）（自制示意图，对应原讲义第 79 页）。</figcaption>
+  </figure>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def softmax(x, axis=-1):
+    x = x - x.max(axis=axis, keepdims=True)
+    e = np.exp(x)
+    return e / e.sum(axis=axis, keepdims=True)
+
+
+def multi_head_attention(X, Wq, Wk, Wv, Wo, n_heads):
+    """X: (N, d)；Wq/Wk/Wv: (d, d)；Wo: (d, d)。
+
+    把 d 维切成 n_heads 份，每份 d_k = d / n_heads，分别做注意力后拼接。
+    """
+    N, d = X.shape
+    assert d % n_heads == 0
+    d_k = d // n_heads
+
+    Q = X @ Wq      # (N, d)
+    K = X @ Wk
+    V = X @ Wv
+
+    # 把最后一维切成 (n_heads, d_k)：N x d -> N x h x d_k -> h x N x d_k
+    def split(M):
+        return M.reshape(N, n_heads, d_k).transpose(1, 0, 2)
+
+    Qh, Kh, Vh = split(Q), split(K), split(V)          # (h, N, d_k)
+    scores = Qh @ Kh.transpose(0, 2, 1) / np.sqrt(d_k)  # (h, N, N)
+    A = softmax(scores, axis=-1)
+    heads = A @ Vh                                     # (h, N, d_k)
+
+    concat = heads.transpose(1, 0, 2).reshape(N, d)    # (N, d)
+    return concat @ Wo, A
+
+
+rng = np.random.default_rng(0)
+N, d, h = 6, 24, 4
+X = rng.normal(size=(N, d))
+Wq, Wk, Wv, Wo = (rng.normal(scale=0.3, size=(d, d)) for _ in range(4))
+
+out, A = multi_head_attention(X, Wq, Wk, Wv, Wo, n_heads=h)
+print("输入:", X.shape, " 输出:", out.shape, "（维度保持一致，才能接残差）")
+print("注意力权重:", A.shape, "= (头数, N, N)，每行和:", np.round(A.sum(-1)[0, 0], 6))
+print("第 0 个头与第 1 个头的第 0 行是否不同:",
+      not np.allclose(A[0, 0], A[1, 0]))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应 3.7.4</span></p>
+    <p><b>这段在做什么：</b>实现多头注意力：把 $d$ 维切成 $h$ 份，每份做一次注意力（可以并行成三维数组一次算完），再拼回来乘 $W_O$。公式对应：$\mathrm{head}_i=\mathrm{Attention}(XW_Q^{(i)},XW_K^{(i)},XW_V^{(i)})$，$\mathrm{MHA}=\mathrm{Concat}(\cdot)W_O$。</p>
+    <p><b>输入 / 输出形状：</b>$X$ 是 <code>(N, d)</code> = <code>(6, 24)</code>，<code>n_heads=4</code> → 每个头 <code>d_k=6</code>；中间 <code>Qh</code> 是 <code>(h, N, d_k)</code> = <code>(4, 6, 6)</code>；输出仍回到 <code>(6, 24)</code>，这样才接得上残差。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>M.reshape(N, n_heads, d_k).transpose(1, 0, 2)</code>：把最后一维切成「头 × 每头维度」，再把头挪到最前面，于是 4 个头可以一起算。</li>
+      <li><code>Qh @ Kh.transpose(0, 2, 1)</code>：对每个头分别做 $QK^{\top}$，一次得到 <code>(h, N, N)</code>；<code>transpose(0,2,1)</code> 只交换后两维。</li>
+      <li><code>heads.transpose(1, 0, 2).reshape(N, d)</code>：拼回 <code>(N,d)</code>：先换回头在中间的布局，再合并最后两维。</li>
+      <li><code>return concat @ Wo, A</code>：最后乘输出投影 $W_O$，把各头的信息混合。</li>
+    </ul>
+    <p><b>预期输出：</b><code>输入: (6, 24)  输出: (6, 24)</code>、<code>注意力权重: (4, 6, 6) 每行和: 1.0</code>、<code>第 0 个头与第 1 个头的第 0 行是否不同: True</code>（说明各头确实学到不同的注意力）。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#shape">reshape / transpose / 多维形状</a>、<a href="python-basics.html#add-mul">矩阵乘</a>、<a href="python-basics.html#axis">axis</a>。</p>
+  </div>
+
+  <h3>3.7.5 位置编码：注意力本身不知道顺序</h3>
+  <p>自注意力对输入的顺序是<strong>置换等变</strong>的：把 token 的顺序打乱，输出只是跟着打乱，内容完全不变（因为 $QK^\top$ 只依赖两两内积）。但语言和图像都有顺序/位置概念，所以必须额外注入位置信息。讲义第 80、83 页给出两类做法：</p>
+  <ul>
+    <li><strong>绝对位置编码（absolute）</strong>：给每个位置一个向量 $P_{pos}$，<strong>加</strong>到 token 表示上（在算 $Q,K,V$ 之前）。可以是<strong>固定正弦</strong>的，也可以是<strong>可学习</strong>的（ViT、BERT 都用可学习版本）。</li>
+    <li><strong>相对位置（relative）</strong>：不记“绝对第几位”，而编码“两个位置差多少”。<strong>RoPE</strong>（旋转位置编码）把位置信息编码进 query–key 的内积里，天然表达相对位置，是当前 LLM 的主流；ALiBi 则直接在注意力分数上加一个与距离成正比的惩罚项。</li>
+  </ul>
+  <div class="callout formula">
+    <div class="callout-label">公式 · 正弦位置编码</div>
+    <p>$$ PE(pos,2i)=\sin\!\left(\frac{pos}{10000^{2i/d}}\right),\qquad PE(pos,2i+1)=\cos\!\left(\frac{pos}{10000^{2i/d}}\right) $$</p>
+    <p>符号：$pos$ 位置下标，$i$ 维度下标（$0\le i&lt;d/2$），$d$ 模型维度。低维（$i$ 小）对应高频（波长短），高维对应低频（波长长），波长按几何级数从 $2\pi$ 增长到约 $10000\cdot2\pi$。这样设计的原因是：<strong>任意固定偏移 $k$，$PE(pos+k)$ 都可以表示为 $PE(pos)$ 的线性变换</strong>，模型因此容易学“相对位置”。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/pos_encoding.png" alt="正弦位置编码矩阵热图与若干维度的正弦曲线">
+    <figcaption><b>图 3-22</b>：正弦位置编码（$d=64$，位置 0–99）。左：编码矩阵热图；右：四个维度的曲线——低维频率高（能区分相邻位置），高维频率低（只表示粗略的前后）（自制示意图，按 Vaswani et al. 2017 式实算）。</figcaption>
+  </figure>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def sinusoidal_position_encoding(max_len, d_model):
+    """返回 (max_len, d_model) 的正弦位置编码矩阵。"""
+    assert d_model % 2 == 0
+    pos = np.arange(max_len)[:, None]                    # (L, 1)
+    i = np.arange(0, d_model, 2)[None, :]                # (1, d/2)
+    div = np.exp(-np.log(10000.0) * i / d_model)         # 1 / 10000^(2i/d)
+    pe = np.zeros((max_len, d_model))
+    pe[:, 0::2] = np.sin(pos * div)                      # 偶数维：sin
+    pe[:, 1::2] = np.cos(pos * div)                      # 奇数维：cos
+    return pe
+
+
+PE = sinusoidal_position_encoding(100, 64)
+print("PE 形状:", PE.shape)
+print("PE[0, :6] =", np.round(PE[0, :6], 3))
+
+# 关键性质：PE[pos + k] 是 PE[pos] 的线性变换（同一个 k 用同一个旋转矩阵）
+pos, k = 10, 7
+shifted = sinusoidal_position_encoding(pos + k + 1, 64)[pos + k]
+print("||PE[pos+k]|| =", np.round(np.linalg.norm(shifted), 4),
+      " ||PE[pos]|| =", np.round(np.linalg.norm(PE[pos]), 4))
+# 用最小二乘解出线性变换 M，使 PE[pos] @ M ≈ PE[pos+k]
+M, *_ = np.linalg.lstsq(PE[pos:pos + 1], shifted[None, :], rcond=None)
+print("线性变换复现误差:", np.abs(PE[pos:pos + 1] @ M - shifted[None, :]).max())
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 3.7.5</span></p>
+    <p><b>这段在做什么：</b>生成正弦位置编码矩阵，并数值验证「相对位置可以用线性变换表示」。公式对应：$PE(pos,2i)=\sin(pos/10000^{2i/d})$、$PE(pos,2i+1)=\cos(pos/10000^{2i/d})$。</p>
+    <p><b>输入 / 输出形状：</b>输入是两个整数（<code>max_len=100</code>、<code>d_model=64</code>）；输出 <code>PE</code> 是 <code>(100, 64)</code>，第 <code>pos</code> 行就是第 <code>pos</code> 个位置的编码向量。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>pos = np.arange(max_len)[:, None]</code>：<code>[:, None]</code> 把 <code>(100,)</code> 变成 <code>(100,1)</code>，后面才能和 <code>(1,32)</code> 广播成 <code>(100,32)</code>。</li>
+      <li><code>div = np.exp(-np.log(10000.0) * i / d_model)</code>：就是 $1/10000^{2i/d}$；用 exp/log 写是为了避免大指数溢出。</li>
+      <li><code>pe[:, 0::2] = np.sin(...)</code> / <code>pe[:, 1::2] = np.cos(...)</code>：<code>0::2</code> 表示「从 0 开始每隔 2 个取」，即偶数维填 sin、奇数维填 cos。</li>
+      <li><code>np.linalg.lstsq(...)</code>：解最小二乘，用来找「把 $PE(pos)$ 变成 $PE(pos+k)$」的线性变换，验证相对位置性质。</li>
+    </ul>
+    <p><b>预期输出：</b><code>PE 形状: (100, 64)</code>、<code>PE[0,:6] = [0. 1. 0. 1. 0. 1.]</code>、两行范数都是 <code>5.6569</code>、<code>线性变换复现误差 ≈ 6.7e-16</code>（数值上等于 0）。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#broadcast">广播</a>、<a href="python-basics.html#index">切片步长</a>、<a href="python-basics.html#numpy">NumPy 常用函数</a>。</p>
+  </div>
+
+  <h3>3.7.6 Transformer block：注意力 + FFN + 残差 + LayerNorm</h3>
+  <p>一个 Transformer block 由两个子层组成：<strong>多头自注意力</strong>（负责在 token 之间混合信息）和 <strong>逐 token 的 MLP/FFN</strong>（对每个 token 独立做同样的变换，负责“加工”信息）。每个子层外面包一层<strong>残差连接</strong>，再接 <strong>LayerNorm</strong>。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式 · Post-LN 与 Pre-LN</div>
+    <p>Post-LN（原始 Transformer / BERT）：</p>
+    <p>$$ X'=\mathrm{LN}\big(X+\mathrm{MHA}(X)\big),\qquad Y=\mathrm{LN}\big(X'+\mathrm{MLP}(X')\big) $$</p>
+    <p>Pre-LN（GPT-2 之后的主流）：</p>
+    <p>$$ X'=X+\mathrm{MHA}\big(\mathrm{LN}(X)\big),\qquad Y=X'+\mathrm{MLP}\big(\mathrm{LN}(X')\big) $$</p>
+    <p>FFN 的具体形式：$\mathrm{FFN}(x)=\mathrm{GELU}(xW_1+b_1)W_2+b_2$，其中 $W_1\in\mathbb{R}^{d\times d_{ff}}$、$W_2\in\mathbb{R}^{d_{ff}\times d}$，通常 $d_{ff}=4d$（原论文 512→2048）。</p>
+  </div>
+  <p>两种放置顺序的差异是高频考点：<strong>Post-LN</strong> 把归一化放在残差相加之后，深层时梯度要穿过每个 LN，训练不稳定、通常需要学习率 warmup；<strong>Pre-LN</strong> 把 LN 放进子层分支里，残差主干是一条“干净”的恒等路径，梯度可以直接回传，因此训练更稳、常常不需要 warmup。代价是 Pre-LN 的表达/最终效果在极大模型上需要额外调（如最后的 final LN）。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/transformer_block.png" alt="Post-LN 与 Pre-LN 两种 Transformer block 结构对比">
+    <figcaption><b>图 3-23</b>：两种 Transformer block。左：Post-LN（LN 在残差相加之后，原始 Transformer/BERT）；右：Pre-LN（LN 在子层之前，GPT-2 后的主流）。残差主干在 Pre-LN 中是纯恒等路径（自制示意图，对应原讲义第 83 页）。</figcaption>
+  </figure>
+
+  <h3>3.7.7 三种 Transformer 架构</h3>
+  <p>讲义第 84–85 页给了 encoder–decoder 全图，并区分了三种主流架构。判断标准只有两个：<strong>注意力是否带因果掩码</strong>、<strong>有没有 cross-attention</strong>。</p>
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/slides/ch03/p085.jpg" alt="编码器-解码器 Transformer 全图">
+      <figcaption><b>图 3-24</b>：Encoder–Decoder Transformer 结构（原讲义第 84 页）：左侧编码器双向自注意力，右侧解码器用掩码自注意力 + cross-attention 读取编码器输出。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/slides/ch03/p086.jpg" alt="encoder-only、decoder-only、encoder-decoder 三种架构">
+      <figcaption><b>图 3-25</b>：三种架构对比（原讲义第 85 页）：BERT（encoder-only，双向）、GPT-2（decoder-only，因果）、T5（encoder–decoder，编码器读源 + 解码器生成）。</figcaption>
+    </figure>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>架构</th><th>代表模型</th><th>注意力形式</th><th>预训练目标</th><th>擅长</th></tr></thead>
+      <tbody>
+        <tr><td>Encoder-only</td><td>BERT</td><td>双向自注意力（无掩码）</td><td>掩码语言模型（MLM）</td><td>理解类任务：分类、抽取、检索</td></tr>
+        <tr><td>Decoder-only</td><td>GPT-2/3、LLaMA</td><td>因果自注意力（带掩码）</td><td>下一个 token 预测</td><td>生成、in-context learning</td></tr>
+        <tr><td>Encoder–Decoder</td><td>原始 Transformer、T5</td><td>编码器双向 + 解码器因果 + cross-attention</td><td>去噪/seq2seq</td><td>翻译、摘要等输入→输出任务</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必背公式：</strong>$\mathrm{softmax}(QK^\top/\sqrt{d_k})V$；各矩阵形状 $N\times d$、$N\times d_k$、$N\times N$、$N\times d_v$。</li>
+      <li><strong>简答：</strong>为什么除以 $\sqrt{d_k}$？（点积方差为 $d_k$，大分数使 softmax 饱和、梯度消失。）</li>
+      <li><strong>计算题：</strong>给定 $N,d,h$，算注意力矩阵元素个数 $N^2$、每个头维度 $d/h$、MHA 参数量约 $4d^2$。</li>
+      <li><strong>易错：</strong>mask 要在 softmax <strong>之前</strong>加 $-\infty$；Pre-LN 与 Post-LN 的公式顺序别写反；位置编码是<strong>加</strong>到输入上，不是拼接到末尾。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.8 -->
+  <h2>3.8 Vision Transformer：把图像变成 token 序列</h2>
+
+  <h3>3.8.1 patchify：图像如何变成序列</h3>
+  <p>Transformer 读的是“一串向量”，而图像是二维像素网格。ViT（Vision Transformer）的解决办法极其直接：把图像切成<strong>不重叠的 $P\times P$ patch</strong>，每个 patch 当成一个 token。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式 · patch 数与 token 维度</div>
+    <p>$$ N=\frac{H}{P}\cdot\frac{W}{P}=\frac{HW}{P^2} $$</p>
+    <p>以 $224\times224$、$P=16$ 为例：$N=(224/16)^2=14^2=196$ 个 patch；每个 patch 展平后是 $16\times16\times3=768$ 维，经共享线性投影 $E\in\mathbb{R}^{768\times D}$ 映射成 $D$ 维 token；再加上位置向量 $E_{pos}$，并在序列最前面拼一个可学习的 $[\mathrm{CLS}]$ token，得到 $N+1=197$ 个输入 token。</p>
+    <p>$$ z_0=[x_{\mathrm{CLS}};\,x_p^1E;\,x_p^2E;\dots;x_p^{N}E]+E_{pos} $$</p>
+  </div>
+  <p>三个必须理解的设计细节：</p>
+  <ul>
+    <li><strong>patch 之间不重叠</strong>：不像卷积那样滑窗重叠。patch 内容先各自独立，直到 self-attention 才把它们混合起来。这也是“为什么 ViT 需要大量数据”的一个原因：局部邻接关系没有被架构先验强加，只能从数据里学。</li>
+    <li><strong>投影矩阵 $E$ 在所有 patch 间共享</strong>：等价于一个 $P\times P$、stride $P$ 的卷积（kernel size = patch size）。这样每个 patch 变成同样维度的 token，参数量与 $N$ 无关。</li>
+    <li><strong>$[\mathrm{CLS}]$ token</strong>：借用 BERT 的做法，一个不来自图像的“汇总位”，经过 $L$ 层注意力后它的输出被当作整图表示去做分类。也可以不用 CLS，改为对所有 patch 输出取平均（ViT 论文里两种都试过，效果相近）。</li>
+  </ul>
+
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/img/ch03/vit_patchify.png" alt="ViT patchify 数据流：图像切 patch、投影为 token、加位置、前置 CLS">
+      <figcaption><b>图 3-26</b>：ViT 的 patchify 数据流：图像切成 $P\times P$ patch → 展平成 $P^2C$ 维 → 共享线性投影到 $D$ 维 → 加位置编码 → 前置 $[\mathrm{CLS}]$ → $L$ 层 Transformer encoder（自制示意图，对应原讲义第 88–90 页）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch03/slide_patchify.png" alt="讲义原图：patchify 示意与 token 数量公式">
+      <figcaption><b>图 3-27</b>：讲义原文的 patchify 示意：$N=(H/P)(W/P)=HW/P^2$，$224^2$、$P=16$ 得 196 个 patch，加 $[\mathrm{CLS}]$ 共 197 个输入 token（原讲义第 88 页）。</figcaption>
+    </figure>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例 · ViT 的切块数量与序列长度</div>
+    <p><b>题目：</b>(1) $224\times224\times3$ 图像、patch 边长 $P=16$，求 patch 数 $N$、序列长度与每个 patch 展平后的维度；(2) 若改成 $P=8$，$N$ 与注意力打分矩阵元素个数各变多少？(3) 若改用 $P=32$ 呢？</p>
+    <ol class="steps">
+      <li><b>网格数：</b>$224/16=14$，所以 $N=14\times14=196$；加一个 $[\mathrm{CLS}]$ 后序列长度 $=197$。</li>
+      <li><b>patch 维度：</b>每个 patch 是 $16\times16\times3=768$ 维，经共享投影 $E\in\mathbb{R}^{768\times D}$ 变成 $D$ 维 token。</li>
+      <li><b>打分矩阵：</b>含 $[\mathrm{CLS}]$ 的注意力是 $197\times197$，元素个数 $197^2=38{,}809$。</li>
+      <li><b>$P=8$：</b>$N=(224/8)^2=28^2=784$，序列长度 $785$，打分矩阵 $785^2=616{,}225$（$N$ 变 4 倍，$N^2$ 变 16 倍）。</li>
+      <li><b>$P=32$：</b>$N=(224/32)^2=7^2=49$，序列长度 $50$，打分矩阵 $50^2=2{,}500$。</li>
+    </ol>
+    <p class="answer">答案：(1) $N=196$、token 数 197、每 patch 768 维；(2) $P=8$：$N=784$，打分元素 $616{,}225$（16 倍）；(3) $P=32$：$N=49$，打分元素 $2{,}500$。</p>
+    <p>易错：① $N$ 是<strong>四个</strong>数量级上成平方关系：$P$ 减半 → 行列各翻倍 → $N$ 变 4 倍 → $N^2$ 变 16 倍；② 别忘 $[\mathrm{CLS}]$ 那 1 个 token（196 还是 197 取决于题目问“patch 数”还是“序列长度”）；③ 展平维度是 $P^2C$ 而不是 $P^2$，彩色图像要乘 3。</p>
+  </div>
+
+  <p>下面的代码实现 patchify 全流程：切 patch → 展平 → 共享投影 → 加位置编码 → 前置 CLS，并打印每一步的形状。用随机权重即可，重点是把形状对清楚。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def patchify(images, patch_size):
+    """images: (B, C, H, W) -> patches: (B, N, P*P*C)
+
+    用 reshape + transpose 完成"不重叠切块"，不写循环。
+    """
+    B, C, H, W = images.shape
+    P = patch_size
+    assert H % P == 0 and W % P == 0, "P 必须整除 H 和 W"
+    nh, nw = H // P, W // P
+    x = images.reshape(B, C, nh, P, nw, P)      # 把 H、W 各拆成 (块数, 块内)
+    x = x.transpose(0, 2, 4, 1, 3, 5)           # (B, nh, nw, C, P, P)
+    x = x.reshape(B, nh * nw, C * P * P)        # 每个 patch 展平
+    return x
+
+
+class PatchEmbedding:
+    """切 patch + 共享线性投影 + 位置编码 + [CLS]。"""
+
+    def __init__(self, img_size=224, patch_size=16, in_chans=3, d_model=192,
+                 n_heads=3, seed=0):
+        rng = np.random.default_rng(seed)
+        self.P = patch_size
+        self.n_patches = (img_size // patch_size) ** 2
+        dim = in_chans * patch_size * patch_size
+        self.proj = rng.normal(scale=0.02, size=(dim, d_model))     # 共享投影 E
+        self.pos = rng.normal(scale=0.02, size=(self.n_patches + 1, d_model))
+        self.cls = rng.normal(scale=0.02, size=(1, d_model))
+
+    def __call__(self, images):
+        B = images.shape[0]
+        patches = patchify(images, self.P)          # (B, N, 768)
+        tokens = patches @ self.proj                # (B, N, D)
+        cls = np.broadcast_to(self.cls, (B, 1, tokens.shape[-1]))
+        tokens = np.concatenate([cls, tokens], axis=1)   # 前置 [CLS]
+        return tokens + self.pos                    # 加位置编码
+
+
+rng = np.random.default_rng(0)
+imgs = rng.normal(size=(2, 3, 224, 224))            # 2 张 224x224 RGB
+patches = patchify(imgs, 16)
+print("patch 张量:", patches.shape)                  # (2, 196, 768)
+
+pe = PatchEmbedding(img_size=224, patch_size=16, d_model=192)
+tokens = pe(imgs)
+print("token 序列:", tokens.shape)                   # (2, 197, 192)
+print("N = (H/P)(W/P) =", pe.n_patches, " +1(CLS) =", tokens.shape[1])
+
+# patch size 变大会怎样？
+for P in (32, 16, 8):
+    n = (224 // P) ** 2
+    print(f"P={P:&gt;2}: N={n:&gt;4} 个 patch, 含 CLS 的注意力矩阵元素 {(n + 1) ** 2:&gt;8,}")
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应 3.8.1</span></p>
+    <p><b>这段在做什么：</b>把图像切成不重叠的 patch 并变成 token 序列（含共享投影、位置编码、$[\mathrm{CLS}]$）。公式对应：$N=HW/P^2$、$z_0=[x_{\mathrm{CLS}};x_p^1E;\dots;x_p^NE]+E_{pos}$。</p>
+    <p><b>输入 / 输出形状：</b>输入 <code>(B, C, H, W)</code> = <code>(2, 3, 224, 224)</code>；<code>patchify</code> 输出 <code>(B, N, P^2C)</code> = <code>(2, 196, 768)</code>；加 CLS 与位置后输出 <code>(2, 197, 192)</code>（$D=192$）。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>x.reshape(B, C, nh, P, nw, P)</code>：把高拆成「第几行块 × 块内行」、宽同理，一共 6 个维度。</li>
+      <li><code>x.transpose(0, 2, 4, 1, 3, 5)</code>：重新排列维度顺序，把「块的行列」提前、把「通道与块内像素」放后面。</li>
+      <li><code>x.reshape(B, nh*nw, C*P*P)</code>：合并成「每个 patch 一行」，得到 <code>(B, N, 768)</code>。</li>
+      <li><code>np.concatenate([cls, tokens], axis=1)</code>：<code>axis=1</code> 是沿着「序列长度」方向拼接，把 <code>[CLS]</code> 放到最前面。</li>
+      <li><code>return tokens + self.pos</code>：位置编码是<strong>相加</strong>（不是拼接），所以形状必须相同。</li>
+    </ul>
+    <p><b>预期输出：</b><code>patch 张量: (2, 196, 768)</code>、<code>token 序列: (2, 197, 192)</code>、<code>N = 196  +1(CLS) = 197</code>；随后 P=32/16/8 分别给出 <code>2,500 / 38,809 / 616,225</code> 个注意力矩阵元素。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#shape">reshape 与 transpose</a>、<a href="python-basics.html#numpy">NumPy 拼接</a>、<a href="python-basics.html#broadcast">广播</a>。</p>
+  </div>
+
+  <h3>3.8.2 ViT 的数据流与设计取舍</h3>
+  <p>讲义第 90 页把 ViT 的数据流总结为：<strong>图像 patch → 共享投影 + 位置 + $[\mathrm{CLS}]$ → $L$ 个 encoder block → 取最终 $[\mathrm{CLS}]$ → 分类头</strong>。与 CNN 相比，ViT 有几个结构上的“反常”，需要能解释：</p>
+  <ul>
+    <li><strong>没有分辨率金字塔</strong>：CNN 逐层把 $H\times W$ 减半、通道翻倍；ViT 全程保持 $N$ 个 token、$D$ 维不变（isotropic）。所以 ViT 没有“浅层高分辨率特征图”可用，做分割/检测时需要额外设计（如把 token 重排回 2D 网格）。</li>
+    <li><strong>没有池化</strong>：token 之间只靠注意力混合，$N$ 保持不变直到最后。</li>
+    <li><strong>全局交互从第 1 层开始</strong>：每个 patch 在第一层就能看到所有 patch；CNN 要堆很多层才能达到同样感受野。</li>
+    <li><strong>参数分布不同</strong>：ViT 的参数几乎全在 MHA 与 FFN 的矩阵里，与空间尺寸无关，所以换输入分辨率的“代价”主要是 token 数 $N$ 变化导致的注意力计算量变化。</li>
+  </ul>
+
+  <h3>3.8.3 patch size 与二次复杂度</h3>
+  <p>ViT 的代价集中在注意力矩阵上：$N$ 个 token 要做 $N^2$ 次两两打分，加 $[\mathrm{CLS}]$ 就是 $(N+1)^2$。所以<strong>patch 越小，细节越多，但代价平方增长</strong>。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式 · ViT 的注意力代价</div>
+    <p>$$ \text{compute}=O(N^2D),\qquad \text{memory}=O(N^2) $$</p>
+    <p>固定图像尺寸时 $N=HW/P^2$，于是 $P$ 减半 → $N$ 变 4 倍 → $N^2$ 变 <strong>16 倍</strong>。具体数字：$P=32$ 时 $N=49$、pair 数 $50^2=2500$；$P=16$ 时 $N=196$、pair 数 $197^2=38{,}809$；$P=8$ 时 $N=784$、pair 数 $785^2=616{,}225$。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/vit_cost.png" alt="patch size 与 token 数、注意力矩阵大小的关系">
+    <figcaption><b>图 3-28</b>：patch size 与注意力代价。左：token 数 $N=HW/P^2$ 与打分矩阵 $(N+1)^2$ 随 $P$ 的变化；右：$P=32/16/8$ 三个取值的注意力矩阵元素个数（2500 / 38809 / 616225）（自制示意图，数值为公式实算，对应原讲义第 91 页）。</figcaption>
+  </figure>
+
+  <p>这也解释了后续研究的两条主线：① <strong>更省算力的注意力</strong>（窗口注意力、稀疏注意力、线性注意力）；② <strong>层次化 ViT</strong>（Swin 用窗口 + 移动窗口把复杂度从 $O(N^2)$ 降到线性级，同时恢复金字塔结构）。考试若考“ViT 的瓶颈在哪”，答“全局注意力的 $O(N^2)$ 计算与显存”即可。</p>
+
+  <h3>3.8.4 CNN vs ViT：归纳偏置与数据规模</h3>
+  <p>讲义第 92–93 页把差异归纳为两点：<strong>连接方式</strong>与<strong>先验强弱</strong>。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>CNN</th><th>ViT</th></tr></thead>
+      <tbody>
+        <tr><td>局部性</td><td>架构内置（卷积核只看邻域）</td><td>没有，需从数据学习</td></tr>
+        <tr><td>权值共享方式</td><td>卷积核在空间上共享</td><td>投影矩阵在所有 patch 上共享</td></tr>
+        <tr><td>全局交互</td><td>靠堆层扩大感受野，路径长</td><td>第 1 层就能全局，路径长度 1</td></tr>
+        <tr><td>归纳偏置</td><td>强（局部、平移等变）</td><td>弱（更“通用”）</td></tr>
+        <tr><td>小数据</td><td>更好（先验相当于免费正则）</td><td>较差（容易过拟合）</td></tr>
+        <tr><td>大数据</td><td>会饱和</td><td>持续受益，可超过 CNN</td></tr>
+        <tr><td>计算量</td><td>随图像面积线性增长（$HW$）</td><td>注意力随 token 数平方增长（$N^2\propto(HW/P^2)^2$）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/cnn_vs_vit.png" alt="CNN 与 ViT 随预训练数据量的表现趋势示意">
+    <figcaption><b>图 3-29</b>：CNN 与 ViT 的取舍示意：小数据时 CNN 的局部性先验占优，数据规模足够大后 ViT 反超（ViT 论文在 JFT-300M 预训练后得出该趋势）。曲线为<strong>趋势示意</strong>，非真实实验数据；真实数字请看原讲义第 93 页与 ViT 论文。</figcaption>
+  </figure>
+
+  <div class="callout note">
+    <div class="callout-label">补充 · 混合架构与后续发展</div>
+    <p>现实中最常见的折中是<strong>混合架构</strong>：用 CNN 主干（或卷积 stem）提取浅层局部特征，再接 Transformer 做全局交互（如 DeiT 的蒸馏、ConvNeXt 反过来给卷积加上 Transformer 的设计元素）。另一条线是把 ViT 的“弱先验”用<strong>自监督预训练</strong>补上（MAE 掩码重建、DINO 自蒸馏、CLIP 图文对比），这也是 3.9 节的主题：<strong>先验可以从架构里省掉，但必须从数据/训练信号里补回来</strong>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>计算题：</strong>$224^2$、$P=16$ → 196 个 patch、197 个 token；$P=8$ → 784 个 patch。patch 数 $N=HW/P^2$ 必须记牢。</li>
+      <li><strong>简答：</strong>ViT 与 CNN 的核心差异（局部性先验 vs 全局注意力；小数据 vs 大数据）。</li>
+      <li><strong>易错：</strong>patch 是<strong>不重叠</strong>的；位置编码是<strong>加</strong>上去的；$[\mathrm{CLS}]$ 是<strong>前置</strong>而非后置；注意力代价是 $O(N^2D)$ 而不是 $O(ND^2)$（$N$ 大时 $N^2$ 项主导）。</li>
+      <li><strong>延伸：</strong>换输入分辨率时，可学习位置编码需要插值。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.9 -->
+  <h2>3.9 视觉任务输出与视觉基础模型</h2>
+
+  <h3>3.9.1 四类核心视觉输出</h3>
+  <p>讲义第 94–98 页把视觉任务按“输出粒度”分成四类，这个分类是理解后续所有模型的框架：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>任务</th><th>输出</th><th>输出形状</th><th>关键难点</th></tr></thead>
+      <tbody>
+        <tr><td>分类（classification）</td><td>整图一个类别分布</td><td>$K$ 维向量</td><td>只回答“是什么”，不定位</td></tr>
+        <tr><td>检测（detection）</td><td>每个物体的类别 + 置信度 + 边框</td><td>变长集合 $\{(c,s,x,y,w,h)\}$</td><td>物体数量可变、要去重（NMS）</td></tr>
+        <tr><td>语义分割（semantic seg.）</td><td>每个像素一个类别</td><td>$H\times W$ 的类别图</td><td>同类物体不区分个体</td></tr>
+        <tr><td>实例分割（instance seg.）</td><td>每个物体一个独立 mask</td><td>$M$ 个二值 mask</td><td>要保留物体身份（两只狗→两个 mask）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/vision_tasks.png" alt="分类、检测、语义分割、实例分割四种输出的示意">
+    <figcaption><b>图 3-30</b>：同一张图上的四种输出：分类给整图一个标签；检测给每个物体类别 + 框；语义分割给每个像素一个类别；实例分割为每个物体输出独立 mask（自制示意图，对应原讲义第 94–98 页）。</figcaption>
+  </figure>
+
+  <p>对 ViT 来说，接不同任务只需要换“头”：分类用 $[\mathrm{CLS}]$ 输出接线性层；语义分割把 patch token 重排回二维网格再上采样；检测/实例分割则要引入 object query 或 mask head（见下面的 DETR）。</p>
+
+  <h3>3.9.2 DETR：用 Transformer 做检测</h3>
+  <p>传统检测器（Faster R-CNN、YOLO 系列）依赖大量手工组件：anchor 框、IoU 匹配、非极大值抑制（NMS）。<strong>DETR</strong>（Detection Transformer，Carion et al., 2020）把它们全部去掉，把检测变成一个<strong>集合预测</strong>问题：</p>
+  <ol class="steps">
+    <li><strong>Object queries</strong>：一组固定数量（如 100）的可学习 query 向量，每个 query 负责“解释一个物体”。</li>
+    <li><strong>Set prediction</strong>：每个 query 输出一个预测——要么“某个类 + 框”，要么“无物体（no-object）”类。输出集合的顺序无关，模型自己学会怎么分配。</li>
+    <li><strong>Bipartite matching</strong>：训练时用匈牙利算法（Hungarian matching）把 100 个预测与真实框做<strong>一次最优一一匹配</strong>，然后只对匹配上的预测算分类 + 框回归损失（未匹配的算 no-object）。因为是一一匹配，<strong>不需要 NMS 去重</strong>。</li>
+    <li><strong>Transformer 解码器</strong>：object query 通过自注意力互相“商量”避免重复，再通过 cross-attention 从 CNN/ViT 特征图里读取图像信息。</li>
+  </ol>
+  <div class="callout note">
+    <div class="callout-label">补充 · DETR 的代价与改进</div>
+    <p>DETR 的收敛很慢（原论文要训 500 epoch），对小物体不友好。后续 Deformable DETR（2020）用可变形注意力只采样少量关键点、并引入多尺度特征，把训练轮数降了一个量级；DINO-DETR（2022）进一步改进了 query 初始化与匹配策略，成为强基线。考试一般只考“object query + 二分匹配 + 无需 NMS”这三个点。</p>
+  </div>
+
+  <h3>3.9.3 CLIP：图文对比学习与零样本分类</h3>
+  <p>讲义第 99–100 页把视觉基础模型（foundation model）的共同套路讲得很清楚：<strong>先在与目标任务无关的大规模数据上预训练一个可复用的视觉表示，再用 prompt、小 head 或微调迁移到下游</strong>；并强调“训练的<strong>信号</strong>（不只是模型大小）决定了什么能迁移”。三个代表：CLIP（图文对）、SAM（可提示分割）、DINO（无标签多视图）。</p>
+  <p><strong>CLIP</strong>（Radford et al., 2021）用两个编码器把图像和文本映射到同一个 $d$ 维嵌入空间：</p>
+  <ul>
+    <li><strong>对比训练</strong>：一个 batch 里有 $N$ 对图文，计算 $N\times N$ 的余弦相似度矩阵；目标是<strong>对角线（真配对）相似度最大、非对角线最小</strong>。这是一个对称的 InfoNCE 损失，不需要任何类别标签，也不需要负样本挖掘——batch 内其他样本天然是负例。</li>
+    <li><strong>零样本分类</strong>：推理时没有分类头。把每个候选类名填进模板（如 “a photo of a {class}”），用文本编码器得到 $K$ 个文本向量；图像编码后与它们算余弦相似度，取最大值作为预测。模板/prompt 的写法对精度影响明显（这就是“prompt engineering”在视觉里的体现）。</li>
+    <li><strong>能力与局限</strong>：零样本很强、迁移性好，但对细粒度分类、计数、空间关系较弱；而且它继承训练数据的偏差（“训练信号决定盲点”）。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/clip_flow.png" alt="CLIP 双塔结构、对比学习相似度矩阵与零样本分类流程">
+    <figcaption><b>图 3-31</b>：CLIP：图像/文本双塔编码到同一嵌入空间；训练时用 $N\times N$ 相似度矩阵做对比学习（对角线↑、非对角↓）；推理时把类名填进模板编码成文本向量，与图像向量算余弦相似度做零样本分类（自制示意图，对应原讲义第 100 页）。</figcaption>
+  </figure>
+
+  <p>下面的代码用随机向量演示 CLIP 式零样本分类的决策过程：构造几个类别文本向量与一张“图像向量”，算余弦相似度并取 argmax，再看 top-2 的差距（margin）。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+rng = np.random.default_rng(0)
+d = 8
+classes = ["cat", "dog", "car", "tree"]
+
+# 假设已经训练好的编码器：文本类名 -> 向量（这里用随机向量代替）
+text_feats = rng.normal(size=(len(classes), d))
+image_feat = text_feats[1] + 0.35 * rng.normal(size=d)   # 图像"更像 dog"
+
+# 1) L2 归一化（CLIP 用余弦相似度，等价于归一化后做内积）
+def l2norm(x):
+    return x / np.linalg.norm(x, axis=-1, keepdims=True)
+
+T = l2norm(text_feats)           # (K, d)
+I = l2norm(image_feat)           # (d,)
+
+sim = T @ I                      # (K,) 余弦相似度
+probs = np.exp(sim * 100) / np.exp(sim * 100).sum()   # 温度 100（CLIP 的 logit_scale）
+
+order = np.argsort(-sim)
+print("各类别余弦相似度:")
+for k in order:
+    print(f"  {classes[k]:&lt;6} sim={sim[k]:+.4f}  p={probs[k]:.4f}")
+print("\n零样本预测:", classes[order[0]])
+print("top-1 与 top-2 的 margin:", round(float(sim[order[0]] - sim[order[1]]), 4))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应 3.9.3</span></p>
+    <p><b>这段在做什么：</b>用随机向量模拟 CLIP 的零样本分类：把「图像向量」与每个「类名向量」做 L2 归一化后算余弦相似度，取最大者。公式对应：$\cos(f_I,f_T)=\dfrac{f_I\cdot f_T}{\lVert f_I\rVert\,\lVert f_T\rVert}$。</p>
+    <p><b>输入 / 输出形状：</b><code>text_feats</code> 是 <code>(K, d)</code> = <code>(4, 8)</code>，<code>image_feat</code> 是 <code>(d,)</code> = <code>(8,)</code>；输出 <code>sim</code> 是长度 4 的向量，外加 <code>argsort</code> 得到的排序。</p>
+    <p><b>关键行：</b></p>
+    <ul>
+      <li><code>x / np.linalg.norm(x, axis=-1, keepdims=True)</code>：<code>keepdims=True</code> 让结果保持 <code>(K,1)</code>，这样除法才能按行广播。</li>
+      <li><code>sim = T @ I</code>：归一化之后，矩阵乘就等价于「每个类算一次余弦相似度」。</li>
+      <li><code>np.exp(sim * 100)</code>：乘 100 相当于温度（CLIP 里是可学习的 <code>logit_scale</code>），让概率更尖锐。</li>
+      <li><code>order = np.argsort(-sim)</code>：<code>-sim</code> 把排序反过来成「从大到小」，<code>argsort</code> 返回的是下标而不是数值。</li>
+    </ul>
+    <p><b>预期输出：</b><code>dog sim=+0.9767 p=1.0000</code>（其余三类的 sim 明显更低）、<code>零样本预测: dog</code>、<code>top-1 与 top-2 的 margin: 0.7026</code>。</p>
+    <p><b>看不懂的语法 →</b> <a href="python-basics.html#axis">axis / keepdims</a>、<a href="python-basics.html#add-mul">矩阵乘</a>、<a href="python-basics.html#numpy">NumPy 排序</a>。</p>
+  </div>
+
+  <h3>3.9.4 SAM：可提示分割</h3>
+  <p><strong>SAM</strong>（Segment Anything Model，Kirillov et al., ICCV 2023）把分割重新表述为<strong>可提示分割</strong>（promptable segmentation）：模型不预测类别，只回答“<strong>prompt 指定的东西在哪里，边界是什么</strong>”。prompt 可以是点、框、粗略 mask，甚至文本。</p>
+  <p>结构上有清晰的三段式，而且这个工程拆解是 SAM 能“交互式实时”的关键：</p>
+  <ol class="steps">
+    <li><strong>Image encoder</strong>：一个 MAE 预训练的 ViT，把图像编码成 $64\times64$ 的特征图。<strong>每张图只跑一次</strong>（这是重的部分）。</li>
+    <li><strong>Prompt encoder</strong>：把点/框/mask 编码成向量（点用位置编码 + 类型嵌入，mask 用卷积下采样）。</li>
+    <li><strong>Mask decoder</strong>：一个轻量 Transformer，用 prompt 与图像特征做交叉注意力，输出若干候选 mask + 每个 mask 的 <strong>IoU 质量分</strong>；训练时还用了“歧义感知”：一个点可能指向多个物体（点在人身上，可能是人、衣服、口袋），所以输出多个候选 mask。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch03/sam_flow.png" alt="SAM 的结构：图像编码器、prompt 编码器、mask 解码器">
+    <figcaption><b>图 3-32</b>：SAM 的三段式结构：图像编码器只跑一次（重），prompt 编码器与 mask 解码器很轻，因此可以对同一张图反复给不同 prompt 实时出 mask；输出是 mask + IoU 质量分，不含类别（自制示意图，对应原讲义第 101–102 页）。</figcaption>
+  </figure>
+
+  <div class="callout note">
+    <div class="callout-label">补充 · 为什么 SAM 的“解耦”很关键</div>
+    <p>如果把整个流程做成一个端到端的大模型，每次换 prompt 都要重新编码图像，交互体验会很差。SAM 把“图像编码（一次）”和“prompt 解码（多次）”拆开，使同一张图上的多次点击、多个框可以共享图像特征——这是“可交互分割”的工程基础。训练数据 <strong>SA-1B</strong> 包含约 11 亿个 mask（1000 万张图），规模是它泛化能力的来源。</p>
+  </div>
+
+  <h3>3.9.5 DINO / DINOv2：自蒸馏与防坍缩</h3>
+  <p>讲义第 103–105 页讲 DINO（Caron et al., ICCV 2021）与后续的 DINOv3（讲义引用 Siméoni et al., 2025 的稠密特征演示）。DINO 的核心是<strong>自蒸馏（self-distillation）</strong>：</p>
+  <ul>
+    <li><strong>两个视图</strong>：同一张图做不同的数据增强/裁剪，得到多个 view。teacher 只看<strong>全局 crop</strong>，student 还看<strong>更小的局部 crop</strong>。</li>
+    <li><strong>两个网络、不同待遇</strong>：student 用梯度更新；teacher 是 student 权重的<strong>指数滑动平均（EMA）</strong>，且 teacher 的输出<strong>不接收梯度</strong>（stop-gradient）。</li>
+    <li><strong>目标</strong>：让 student 在局部视图上的预测分布，去匹配 teacher 在全局视图上的分布（交叉熵/KL）。直观上，student 要学会“只看局部也能推断全局的语义”。</li>
+    <li><strong>没有负样本、没有标签</strong>：输出维度 $K$ 就是普通 softmax 的类别数（原论文 DINO 用 65536），类别名没有任何人为含义。</li>
+  </ul>
+
+  <div class="callout formula">
+    <div class="callout-label">公式 · 防坍缩：centering + sharpening</div>
+    <p>teacher 分布由两部分处理组成：</p>
+    <p>$$ p_t=\mathrm{softmax}\!\left(\frac{g_{\theta'}(x_1)-c}{\tau_t}\right) $$</p>
+    <p>符号：$c$ 是<strong>中心化（centering）</strong>项（各维输出均值的 EMA），$\tau_t$ 是<strong>温度（sharpening）</strong>，且 $\tau_t$ 很小（如 0.04）。作用：<strong>只用 sharpening</strong> 会让所有样本塌到同一个 one-hot 类（坍缩）；<strong>只用 centering</strong> 会让输出趋于均匀分布（另一种坍缩）；两者一起用，才能既保持样本间区分、又避免某一维独占。这是 DINO 训练稳定性的关键设计。</p>
+  </div>
+
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/img/ch03/dino_flow.png" alt="DINO 学生-教师自蒸馏结构与防坍缩机制">
+      <figcaption><b>图 3-33</b>：DINO 自蒸馏：不同 view 分别过 teacher/student，teacher 用 student 权重的 EMA 且 stop-gradient，student 用交叉熵匹配 teacher 分布；centering + sharpening 一起防坍缩（自制示意图，对应原讲义第 104–105 页）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch03/slide_dino.png" alt="讲义原图：DINO 学生-教师训练图">
+      <figcaption><b>图 3-34</b>：讲义原文的 DINO 学生–教师训练示意与 EMA 公式 $\theta_T\leftarrow m\theta_T+(1-m)\theta_S$（原讲义第 104 页，引自 Caron et al., ICCV 2021）。</figcaption>
+    </figure>
+  </div>
+
+  <p>DINOv2（Oquab et al., 2023）把自监督训练做成“可复用的视觉主干”：扩大并清洗数据（LVD-142M，从公开数据里筛选）、加入<strong>掩码图像建模</strong>（iBOT 式：随机遮住 patch 让模型预测特征）与<strong>图像级 + patch 级</strong>两种蒸馏目标，训练出无需微调就能用于分类、分割、深度估计的通用特征。讲义提到的 DINOv3 进一步把这一思路扩展到更大规模，并展示自然图像、航拍、视频等跨领域的稠密特征迁移。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充 · 三种训练信号的对比（本节总结）</div>
+    <p><strong>CLIP</strong>：图文对 → 学“语言对齐的语义”，强在零样本分类/检索；<strong>SAM</strong>：prompt–mask 监督 → 学“边界与可提示性”，强在分割的通用性，但没有语义标签；<strong>DINO</strong>：同图多视图自蒸馏 → 学“无需标签的通用视觉特征”，强在密集预测任务的特征质量（分类器/分割头很轻）。三者共同说明讲义第 99 页那句话：<strong>决定“什么能迁移”的是训练信号，而不只是模型大小</strong>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>辨析题：</strong>语义分割 vs 实例分割（同类别多物体：语义=同一类，实例=各自 mask）；分类 vs 检测的输出形式。</li>
+      <li><strong>简答：</strong>CLIP 怎么做零样本分类？答“类名填模板 → 文本编码 → 与图向量算余弦 → argmax”。</li>
+      <li><strong>简答：</strong>DINO 如何防坍缩？答“centering + sharpening 同时使用；teacher 用 EMA + stop-gradient”。</li>
+      <li><strong>易错：</strong>DETR 不需要 NMS，因为它用二分匹配保证“一对一”；SAM 不输出类别，只输出 mask 与 IoU 质量分。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.10 -->
+  <h2>3.10 本章小结</h2>
+  <p>把这一章压缩成一张表：左边是知识点，中间是必须能一句话说清的结论，右边是考试要求。<span class="pill">掌握</span> 表示要能推导/计算，<span class="pill teal">理解</span> 表示要能解释，<span class="pill orange">易错</span> 表示最容易写错的点。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>知识点</th><th>核心结论</th><th>考试要求</th></tr></thead>
+      <tbody>
+        <tr><td>图像张量 CHW</td><td>$X\in\mathbb{R}^{C_{in}\times H\times W}$，输入梯度同形状；学习闭环不变，只换算子</td><td>掌握</td></tr>
+        <tr><td>全连接层的参数爆炸</td><td>$224^2$ RGB + 1000 隐单元 $=1.505\times10^8$ 参数；随 $H,W$ 平方增长、丢失邻域、无共享</td><td>掌握</td></tr>
+        <tr><td>卷积定义</td><td>$Y[o,i,j]=b[o]+\sum_{c,u,v}X[c,is+u,js+v]K[o,c,u,v]$；局部连接 + 权值共享</td><td>掌握</td></tr>
+        <tr><td>输出尺寸</td><td>$H_{out}=\lfloor(H+2p-k)/s\rfloor+1$；same：$p=(k-1)/2,s=1$</td><td>掌握</td></tr>
+        <tr><td>卷积参数量与计算量</td><td>参数 $C_{out}(C_{in}k^2+1)$，与 $H,W$ 无关；MACs $=H_{out}W_{out}C_{out}C_{in}k^2$</td><td>掌握</td></tr>
+        <tr><td>池化 / 步长卷积</td><td>都降分辨率；pooling 无参数、梯度只回传 argmax；strided conv 可学习</td><td>掌握</td></tr>
+        <tr><td>感受野</td><td>$RF_l=RF_{l-1}+(k_l-1)\prod_{i&lt;l}s_i$；三层 3×3 → 7×7</td><td>掌握</td></tr>
+        <tr><td>平移等变性</td><td>$f(Tx)=Tf(x)$：卷积等变；经全局池化后才获得不变性</td><td>理解</td></tr>
+        <tr><td>BatchNorm</td><td>逐通道在 $(N,H,W)$ 上归一化；训练用 batch 统计、推理用 running stats</td><td>掌握</td></tr>
+        <tr><td>LayerNorm</td><td>逐样本在所有特征上归一化，不依赖 batch，训练/推理一致</td><td>理解</td></tr>
+        <tr><td>Dropout</td><td>inverted：train $=\text{mask}\odot x/p$，test $=x$；期望一致；推理时全部保留</td><td>掌握</td></tr>
+        <tr><td>ReLU</td><td>正半轴不饱和、便宜；负半轴梯度为 0（dead ReLU）；没有非线性则多层退化为单层</td><td>理解</td></tr>
+        <tr><td>VGG 的 3×3</td><td>三层 3×3 与一层 7×7 感受野相同，参数 $27C^2$ vs $49C^2$，非线性更多</td><td>掌握</td></tr>
+        <tr><td>退化问题</td><td>plain-34 训练误差高于 plain-18 → 是优化困难而非过拟合；恒等映射论证说明深层至少能同样好</td><td>掌握</td></tr>
+        <tr><td>残差学习</td><td>$H(x)=F(x)+x$；学 $F$ 使“什么都不做”变容易；形状不匹配用 1×1 投影</td><td>掌握</td></tr>
+        <tr><td>缩放点积注意力</td><td>$\mathrm{softmax}(QK^\top/\sqrt{d_k})V$；除以 $\sqrt{d_k}$ 因为点积方差为 $d_k$，否则 softmax 饱和</td><td>掌握</td></tr>
+        <tr><td>多头注意力</td><td>$d_k=d/h$，各头独立后 concat 再 $W_O$；参数约 $4d^2$</td><td>掌握</td></tr>
+        <tr><td>掩码注意力</td><td>softmax 之前把禁看位置置 $-\infty$；保证自回归因果性</td><td>掌握</td></tr>
+        <tr><td>位置编码</td><td>注意力本身置换等变，需加位置；正弦/可学习/RoPE（相对）</td><td>理解</td></tr>
+        <tr><td>Transformer block</td><td>MHA + FFN，残差 + LN；Post-LN（原始/BERT）vs Pre-LN（GPT-2 后主流）</td><td>理解</td></tr>
+        <tr><td>三种架构</td><td>encoder-only（BERT，双向）、decoder-only（GPT，因果）、encoder–decoder（T5，含 cross-attention）</td><td>理解</td></tr>
+        <tr><td>ViT</td><td>$N=HW/P^2$；$224^2,P=16\Rightarrow196(+[\mathrm{CLS}]=197)$；patch 不重叠；位置编码相加</td><td>掌握</td></tr>
+        <tr><td>ViT 复杂度</td><td>注意力 $O(N^2D)$ 计算、$O(N^2)$ 显存；$P$ 减半 → $N^2$ 变 16 倍</td><td>掌握</td></tr>
+        <tr><td>CNN vs ViT</td><td>CNN 强局部先验、小数据友好；ViT 弱先验、大数据反超</td><td>理解</td></tr>
+        <tr><td>视觉任务四类</td><td>分类（整图标签）/ 检测（框+类）/ 语义分割（像素类）/ 实例分割（每物体 mask）</td><td>掌握</td></tr>
+        <tr><td>DETR</td><td>object query + 集合预测 + 二分匹配 → 无需 anchor/NMS</td><td>理解</td></tr>
+        <tr><td>CLIP</td><td>双塔 + 图文对比学习；零样本 = 类名模板编码后算余弦取 argmax</td><td>掌握</td></tr>
+        <tr><td>SAM</td><td>可提示分割：image encoder（一次）+ prompt encoder + mask decoder；输出 mask + IoU 分，无类别</td><td>理解</td></tr>
+        <tr><td>DINO</td><td>student–teacher 自蒸馏，teacher 用 EMA + stop-grad；centering + sharpening 防坍缩</td><td>理解</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>3.10.1 考前 60 秒清单</h3>
+  <ul class="checklist">
+    <li>卷积输出尺寸公式会背、会代三组数（valid / same / stride 2）。</li>
+    <li>参数量 $C_{out}(C_{in}k^2+1)$ 与 MACs 公式，能算一个有 3 个卷积层的小网络。</li>
+    <li>感受野递推会算，记得乘步长连乘项。</li>
+    <li>BatchNorm 四个公式 + 训练/推理差异；能说出为什么 Transformer 用 LayerNorm。</li>
+    <li>Dropout 的 inverted 缩放与“推理不丢任何单元”。</li>
+    <li>ResNet 的 $H=F+x$、恒等映射论证、退化问题的含义、Bottleneck 的 1×1 降维。</li>
+    <li>注意力公式、各矩阵形状、$\sqrt{d_k}$ 的原因、mask 加在 softmax 之前。</li>
+    <li>ViT 的 $N=HW/P^2$、$[\mathrm{CLS}]$、位置编码相加、$O(N^2)$ 瓶颈。</li>
+    <li>CLIP 零样本流程、SAM 三段式、DINO 防坍缩两个机制。</li>
+  </ul>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示 · 最可能出的五道题</div>
+    <ul>
+      <li><strong>计算 1：</strong>给一张 $H\times W\times C$ 的输入和若干卷积层（$k,s,p,C_{out}$），求每层输出尺寸与参数量、最后 flatten 后的维度；再算全连接层参数量作对比。</li>
+      <li><strong>计算 2：</strong>求某层的感受野；或问“三层 3×3 与一层 7×7 的关系”，要求同时答感受野、参数量、非线性次数。</li>
+      <li><strong>简答：</strong>解释 ResNet 的恒等映射论证与退化问题，说明为什么“训练误差随深度上升”不是过拟合。</li>
+      <li><strong>简答/推导：</strong>写出缩放点积注意力与多头注意力公式，说明 $\sqrt{d_k}$ 的作用与 mask 的位置。</li>
+      <li><strong>综合：</strong>比较 CNN 与 ViT 的归纳偏置和计算复杂度；或描述 CLIP 的零样本分类流程与 SAM 的可提示分割流程。</li>
+    </ul>
+  </div>
+
+  <!-- ============================================================ 3.11 -->
+  <h2>3.11 延伸阅读</h2>
+  <p>下面按讲义出现顺序列出本章涉及的关键论文。讲义已给出标题/作者/年份的，可直接引用；arXiv 编号供检索，复习时优先读摘要、实验设置与结论三部分。</p>
+
+  <p class="paper-meta">NeurIPS 2012 · 关键词：ImageNet、ReLU、Dropout、GPU 训练</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · AlexNet</div>
+    <p>Krizhevsky, Sutskever, Hinton, <em>ImageNet Classification with Deep Convolutional Neural Networks</em>（NeurIPS 2012）。首次用深度 CNN 在 ImageNet 上大幅领先传统方法；值得注意的工程细节：ReLU、双 GPU 分组卷积、局部响应归一化（LRN，后来被 BatchNorm 取代）、Dropout、数据增强。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 1409.1556 · 2014 · 关键词：3×3 堆叠、深度、极简结构</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · VGG</div>
+    <p>Simonyan &amp; Zisserman, <em>Very Deep Convolutional Networks for Large-Scale Image Recognition</em>。系统研究“深度”的作用，证明 16–19 层纯 3×3 堆叠可达到当时最好效果，并给出了 3×3 堆叠 vs 7×7 的参数/非线性论证（本章 3.5.2 节）。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 1409.4842 · 2014 · 关键词：Inception、1×1 卷积、全局平均池化</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · GoogLeNet</div>
+    <p>Szegedy et al., <em>Going Deeper with Convolutions</em>。提出 Inception 模块（多尺度并行分支 + 1×1 降维）与全局平均池化，用约 500 万参数达到 22 层深度。1×1 卷积“跨通道混合”的用法从这里开始流行。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 1512.03385 · CVPR 2016 · 关键词：残差、退化问题、identity mapping</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · ResNet</div>
+    <p>He, Zhang, Ren, Sun, <em>Deep Residual Learning for Image Recognition</em>。提出 $H(x)=F(x)+x$ 与退化问题的分析（本章 3.5.3–3.5.5 节的核心）；后续 <em>Identity Mappings in Deep Residual Networks</em>（arXiv 1603.05027）把 BN/ReLU 移到卷积之前（pre-activation），给出更干净的梯度路径分析。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 1502.03167 · 2015 · 关键词：BatchNorm、内部协变量偏移</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · Batch Normalization</div>
+    <p>Ioffe &amp; Szegedy, <em>Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift</em>。引入逐通道归一化 + 可学习 $\gamma,\beta$，允许更大学习率、更快收敛。后续研究对“internal covariate shift 是否是真正原因”有争议，但方法的有效性是公认的。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 1706.03762 · NeurIPS 2017 · 关键词：自注意力、多头、位置编码</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · Transformer</div>
+    <p>Vaswani et al., <em>Attention Is All You Need</em>。提出完全基于注意力的 encoder–decoder：$d_{model}=512$、8 头、$d_k=d_v=64$、FFN 内层 2048、正弦位置编码（本章 3.7 节的公式原型）。之后 <strong>BERT</strong>（arXiv 1810.04805，encoder-only + MLM）与 <strong>T5</strong>（arXiv 1910.10683，encoder–decoder + 文本到文本）分别代表另外两种架构。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 1607.06450 · 2016 · 关键词：LayerNorm、逐样本归一化</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · Layer Normalization</div>
+    <p>Ba, Kiros, Hinton, <em>Layer Normalization</em>。把归一化从“跨 batch”改为“跨特征”，使其适用于 RNN 与变长序列；这是 Transformer 全线使用 LN 的原因。对比阅读 3.4.2 节的 BN/LN 表格。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 2010.11929 · ICLR 2021 · 关键词：ViT、patch token、大数据预训练</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · ViT</div>
+    <p>Dosovitskiy et al., <em>An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale</em>。把图像切成 16×16 patch 当 token（本章 3.8 节），并给出“CNN 在小数据更强、ViT 在超大规模预训练后反超”的结论。建议同时看 MAE（arXiv 2111.06377）——用掩码重建做 ViT 自监督预训练。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 2005.12872 · ECCV 2020 · 关键词：DETR、object query、二分匹配</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · DETR</div>
+    <p>Carion et al., <em>End-to-End Object Detection with Transformers</em>。把检测变成集合预测 + 匈牙利匹配，去掉 anchor 与 NMS（本章 3.9.2 节）。改进版可看 Deformable DETR（arXiv 2010.04159）。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 2103.00020 · 2021 · 关键词：CLIP、对比学习、零样本</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · CLIP</div>
+    <p>Radford et al., <em>Learning Transferable Visual Models From Natural Language Supervision</em>。4 亿图文对上的对比预训练 + 零样本迁移（本章 3.9.3 节）；重点看 prompt 模板与“zero-shot vs linear probe”的对比实验。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 2304.02643 · ICCV 2023 · 关键词：可提示分割、SA-1B</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · SAM</div>
+    <p>Kirillov et al., <em>Segment Anything</em>。提出 promptable segmentation 任务、三段式结构与 11 亿 mask 的数据引擎（本章 3.9.4 节）。值得关注“歧义感知”的多 mask 输出设计。</p>
+  </div>
+
+  <p class="paper-meta">arXiv 2104.14294 · ICCV 2021 · 关键词：自蒸馏、EMA teacher、防坍缩</p>
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · DINO / DINOv2</div>
+    <p>Caron et al., <em>Emerging Properties in Self-Supervised Vision Transformers</em>（DINO）。student–teacher 自蒸馏 + centering/sharpening 防坍缩（本章 3.9.5 节）；其自注意力图能自发地分割出物体的现象是该论文的著名观察。后续 <strong>DINOv2</strong>（arXiv 2304.07193）把自监督特征做成可复用的通用视觉主干，值得作为“视觉基础模型”的收尾阅读。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示 · 延伸阅读怎么用</div>
+    <ul>
+      <li>考试不会要求背诵 arXiv 编号，但会考“某个模型的<strong>核心贡献一句话</strong>”：AlexNet=深度 CNN 首次大幅超越传统方法；VGG=3×3 堆深度；GoogLeNet=Inception+1×1 降维；ResNet=残差解决退化；ViT=patch token + 大数据；CLIP=图文对比 + 零样本；SAM=可提示分割；DINO=自蒸馏防坍缩。</li>
+      <li>问“某某模型为什么重要”时，答案要落在<strong>机制</strong>上（解决了什么优化/结构问题），而不是“效果更好”。</li>
+    </ul>
+  </div>
+
+  <p>更多逐步计算示例见 <a href="calc-examples.html">计算题算例专项</a>。</p>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · 内容基于课程讲义整理并扩充 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/vendor/highlight/python.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

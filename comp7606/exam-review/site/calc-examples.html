@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>计算题算例专项：公式 → 数字 → 步骤 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="DASC7606C 期末计算题专项：多分类交叉熵、BCE、softmax、信息增益、kNN、正规方程、k-means、PCA、反向传播、卷积尺寸/参数量/FLOPs/感受野、注意力、LoRA、KV cache、DPO/PPO/GRPO、PSNR/SSIM、公平性/ECE、Amdahl/Roofline/量化等 40+ 个逐步算例。">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="chapter-page" data-chapter="examples">
+
+<header class="chapter-hero" data-no="Σ">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Worked Examples</p>
+    <h1>计算题算例专项：公式 → 数字 → 步骤</h1>
+    <p class="subtitle">全课程 40+ 个逐步算例：多分类交叉熵打头，覆盖每一类「给定数字求结果」的考法</p>
+    <ul class="hero-tags">
+      <li><strong>用法</strong> 先遮住答案自己算，再对照步骤找差异</li>
+      <li><strong>约定</strong> 交叉熵默认自然对数 $\ln$；信息熵默认 $\log_2$（会注明）</li>
+      <li><strong>配套</strong> 各章内联「算例」色块 + 第 8 章模拟题</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">这份页面专门解决「公式我背了，但给数字不会算」的问题。每个算例都按<b>题目 → 公式 → 代入 → 中间结果 → 最终答案 → 易错点</b>展开；建议先遮住答案独立算一遍，再对照。数学习惯：概率与交叉熵用自然对数 $\ln$（$e$ 为底），信息增益/熵用 $\log_2$（单位为 bit），会把两种口径都写清楚。</p>
+
+  <div class="callout note">
+    <div class="callout-label">考场三步法</div>
+    <ol class="steps">
+      <li><b>先写公式</b>（带符号说明），不要一上来代数字——这一步单独给分的情况很多。</li>
+      <li><b>再代数字</b>，写清维度与单位；对数先算比值、不要过早四舍五入。</li>
+      <li><b>分步保留中间量</b>（如 softmax 分母、$p_k$、sigmoid 值），最后给 3–4 位小数；能验算的验算（如概率和为 1、梯度分量和为 0、$\mathrm{PSNR}$ 单调性）。</li>
+    </ol>
+  </div>
+
+  <h2>1. 机器学习基础算例</h2>
+
+  <h3>1.1 ★ 多分类交叉熵（categorical cross-entropy）完整算例</h3>
+  <p>这是用户点名要补的算例：给定 logits 与 one-hot 标签，算出 softmax 概率、交叉熵损失、以及损失对 logits 的梯度。考试里常见三连问：<b>p 是多少 → loss 是多少 → 梯度是多少</b>。如果还要求「推导为什么梯度是 p−y」，见紧接的 <a href="#sec-1-2">1.1.1</a>。</p>
+
+  <div class="callout example">
+    <div class="callout-label">算例 1.1（单样本）</div>
+    <p><b>题目：</b>三分类模型输出 logits $z=(2.0,\ 1.0,\ 0.1)$，真实类别为第 2 类（1-based 第 2 类，即 one-hot $y=(0,1,0)$）。求 softmax 概率 $p$、交叉熵损失 $\mathcal L$、以及 $\partial\mathcal L/\partial z$。</p>
+    <ol class="steps">
+      <li><b>softmax 公式：</b>$p_k=\dfrac{e^{z_k}}{\sum_{j=1}^{3}e^{z_j}}$。分子：$e^{2.0}=7.389056,\ e^{1.0}=2.718282,\ e^{0.1}=1.105171$。</li>
+      <li><b>分母（配分函数）：</b>$7.389056+2.718282+1.105171=11.212509$。</li>
+      <li><b>概率：</b>$p=(0.6590,\ 0.2424,\ 0.0986)$（$0.659001,\ 0.242433,\ 0.098566$；三者相加 $=1.0000$，可用于验算）。</li>
+      <li><b>交叉熵：</b>$\mathcal L=-\sum_k y_k\ln p_k=-\ln p_2=-\ln(0.242433)=1.4170$（单位 nat）。若题目要求以 2 为底：$-\log_2(0.242433)=2.0446$ bit（换算 $\div\ln 2$）。</li>
+      <li><b>梯度：</b>对 softmax+CE 有 $\dfrac{\partial\mathcal L}{\partial z_k}=p_k-y_k$，所以
+        $\partial\mathcal L/\partial z=(0.659001,\ 0.242433-1,\ 0.098566)=(0.6590,\ -0.7576,\ 0.0986)$。</li>
+      <li><b>验算：</b>三个梯度分量之和 $=0.6590-0.7576+0.0986\approx 0$（softmax 的平移不变性导致），这是常见的检查点。</li>
+    </ol>
+    <p class="answer">答案：$p=(0.6590,0.2424,0.0986)$，$\mathcal L=1.4170$ nat（$2.0446$ bit），梯度 $(0.6590,-0.7576,0.0986)$。</p>
+    <p><b>易错：</b>① 把「第 2 类」当成下标 2（0-based），于是取了 $p_3$——看清题目约定；② 交叉熵只取真实类那一项的 $-\ln p_y$，不是所有类求和再平均；③ 梯度是 $p-y$，不要写成 $y-p$（符号反了会变成梯度上升）。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例 1.2（batch 平均）</div>
+    <p><b>题目：</b>一个 batch 有 2 个样本，logits 分别为 $z^{(1)}=(2.0,1.0,0.1)$、$z^{(2)}=(0.2,0.4,-0.5)$；标签分别是第 2 类、第 1 类。求 batch 的平均交叉熵。</p>
+    <ol class="steps">
+      <li>样本 1 已在算例 1.1 得 $\mathcal L_1=1.4170$。</li>
+      <li>样本 2：$e^{0.2}=1.221403,\ e^{0.4}=1.491825,\ e^{-0.5}=0.606531$，分母 $=3.319759$；$p^{(2)}=(0.3679,\ 0.4494,\ 0.1827)$。</li>
+      <li>真实类为第 1 类：$\mathcal L_2=-\ln p_1=-\ln 0.3679=1.0002$。</li>
+      <li>平均：$\bar{\mathcal L}=(\mathcal L_1+\mathcal L_2)/2=(1.4170+1.0002)/2=1.2086$。</li>
+    </ol>
+    <p class="answer">答案：$\bar{\mathcal L}\approx 1.2086$（若用 sum reduction 则为 $2.4172$）。</p>
+    <p><b>易错：</b>PyTorch 的 <code>CrossEntropyLoss</code> 默认对 batch 取 <b>mean</b>，所以反向传播时梯度也要乘 $1/B$；若题目写「sum」，则不除 $B$。另外 PyTorch 传入的是 <b>logits</b>（不是 softmax 后的概率），目标传类别下标（不是 one-hot）。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例 1.3（梯度如何继续反传）</div>
+    <p><b>题目：</b>承接算例 1.1，设最后一层为仿射层 $z=Wh+b$，其中 $W\in\mathbb R^{3\times 4}$、$h=(1,2,0.5,0)^\top$。求 $\partial\mathcal L/\partial W$（只写形式与形状）。</p>
+    <ol class="steps">
+      <li>已知 $\delta=\partial\mathcal L/\partial z=(0.6590,-0.7576,0.0986)^\top$，形状 $(3,)$。</li>
+      <li>仿射层反向：$\partial\mathcal L/\partial W=\delta h^\top$，形状 $(3,4)$；第 $k$ 行为 $\delta_k\cdot h^\top$，即 $(0.6590,1.3180,0.3295,0)$ 等。</li>
+      <li>$\partial\mathcal L/\partial b=\delta$，形状 $(3,)$。</li>
+    </ol>
+    <p class="answer">答案：$\partial\mathcal L/\partial W=\delta h^\top\in\mathbb R^{3\times4}$，$\partial\mathcal L/\partial b=\delta$；batch 版本再对样本求和并除以 $B$。</p>
+    <p><b>易错：</b>形状对齐：单个样本时 $Wh$ 是 $(3,4)\times(4,)=(3,)$；batch 时 $Z=HW^\top$（$H$ 为 $(B,4)$）得到 $(B,3)$，此时 $\partial W=\delta^\top H$（$(3,B)\times(B,4)$），别把转置漏掉。</p>
+  </div>
+
+  <h3 id="sec-1-2">1.1.1 推导：∂L/∂z = p − y 是怎么来的（必考）</h3>
+  <p>算例只会用结论还不够，考试常要求「从 softmax 和交叉熵推一遍」。关键只有一步容易漏：<b>softmax 的 Jacobian 不是对角阵</b>，链式法则必须对所有类别求和。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">设定</div>
+    <p>logits $z\in\mathbb R^K$，$p_i=\dfrac{e^{z_i}}{\sum_j e^{z_j}}$，one-hot（或任意概率）目标 $y$ 满足 $\sum_i y_i=1$，损失 $L=-\sum_{i=1}^{K}y_i\ln p_i$。求 $\partial L/\partial z_k$。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">推导（四步）</div>
+    <ol class="steps">
+      <li><b>CE 对概率求导：</b>$\dfrac{\partial L}{\partial p_i}=-\dfrac{y_i}{p_i}$（只有 $\ln p_i$ 这一项含 $p_i$）。</li>
+      <li><b>softmax Jacobian：</b>记 $S=\sum_j e^{z_j}$。
+        <ul>
+          <li>对角：$\dfrac{\partial p_i}{\partial z_i}=\dfrac{e^{z_i}S-e^{z_i}e^{z_i}}{S^2}=p_i(1-p_i)$；</li>
+          <li>非对角：$\dfrac{\partial p_i}{\partial z_k}=\dfrac{0\cdot S-e^{z_i}e^{z_k}}{S^2}=-p_ip_k$；</li>
+          <li>合并：$\dfrac{\partial p_i}{\partial z_k}=p_i(\delta_{ik}-p_k)$。</li>
+        </ul></li>
+      <li><b>链式法则求和（易错点）：</b>每个 $p_i$ 都依赖 $z_k$，必须对 $i$ 求和
+        $$ \frac{\partial L}{\partial z_k}=\sum_i \left(-\frac{y_i}{p_i}\right)p_i(\delta_{ik}-p_k)=-\sum_i y_i\delta_{ik}+p_k\sum_i y_i=-y_k+p_k $$
+        （最后用到 $\sum_i y_i=1$）。</li>
+      <li><b>向量形式：</b>对每个 $k$ 成立，故 $\nabla_z L=p-y$；矩阵写法 $J_{\text{softmax}}=\mathrm{diag}(p)-pp^\top$，$\nabla_zL=J_{\text{softmax}}^\top(-y\oslash p)=-y+p\,(1^\top y)=p-y$。</li>
+    </ol>
+    <p class="answer">结论：$\partial L/\partial z_k=p_k-y_k$，即 $\nabla_zL=p-y$。</p>
+    <p>易错：①只算对角项会得到 $-y_k(1-p_k)$，漏了非对角项贡献；②$p-y$ 是对 <b>logit</b> 的梯度，不是对概率的；③若损失用以 2 为底的对数，梯度要再除 $\ln2$；④batch 取平均时梯度为 $(p-y)/B$。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">数值验证</div>
+    <p><b>题目：</b>用 $z=(2.0,1.0,0.1)$、one-hot 标签为第 2 类，验证上述推导。</p>
+    <ol class="steps">
+      <li>前向得 $p=(0.659001,\ 0.242433,\ 0.098566)$，故解析梯度 $p-y=(0.659001,\ -0.757567,\ 0.098566)$。</li>
+      <li>对每个 $z_k$ 做中心差分 $\dfrac{L(z+\epsilon e_k)-L(z-\epsilon e_k)}{2\epsilon}$（$\epsilon=10^{-6}$），得 $(0.6590011,\ -0.7575670,\ 0.0985659)$。</li>
+      <li>最大误差 $\sim2\times10^{-10}$，且三分量之和为 0（softmax 平移不变性的体现）。</li>
+    </ol>
+    <p class="answer">答案：解析梯度与数值梯度一致；$\sum_k(p_k-y_k)=0$。</p>
+  </div>
+
+  <p>更完整的两种推导（链式法则版 + log-softmax 捷径版）、batch/温度/标签平滑推广，见 <a href="ch02.html#softmax-ce-gradient">第 2 章 §2.6.3</a>。下面的数值算例可以直接套用这个结论。</p>
+
+  <h3>1.2 二分类交叉熵（BCE）+ sigmoid</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 1.4</div>
+    <p><b>题目：</b>模型输出 logit $z=0.8$，分别求真实标签 $y=1$ 与 $y=0$ 时的 sigmoid 概率、BCE 损失与 $\partial\mathcal L/\partial z$。</p>
+    <ol class="steps">
+      <li>sigmoid：$p=\sigma(0.8)=\dfrac{1}{1+e^{-0.8}}=\dfrac{1}{1+0.449329}=0.689974$。</li>
+      <li>$y=1$：$\mathcal L=-\ln p=-\ln(0.689974)=0.3711$；$y=0$：$\mathcal L=-\ln(1-p)=-\ln(0.310026)=1.1711$。</li>
+      <li>梯度统一为 $\partial\mathcal L/\partial z=p-y$：$y=1$ 时 $0.689974-1=-0.3100$；$y=0$ 时 $0.689974-0=0.6900$。</li>
+    </ol>
+    <p class="answer">答案：$p=0.6900$；$y=1$ 时 $\mathcal L=0.3711$、梯度 $-0.3100$；$y=0$ 时 $\mathcal L=1.1711$、梯度 $+0.6900$。</p>
+    <p><b>易错：</b>BCE 的 log 中 $p$ 与 $1-p$ 不能颠倒；把 BCE 写成「$-\ln p$」而不带 $(1-y)\ln(1-p)$ 项会在 $y=0$ 时全错。实现上应用 <code>binary_cross_entropy_with_logits</code> 避免 $\ln 0$ 溢出。</p>
+  </div>
+
+  <h3>1.3 softmax 数值稳定（为什么先减 max）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 1.5</div>
+    <p><b>题目：</b>logits $z=(1000,1001,999)$。直接算 $e^{z_k}$ 会溢出（$e^{1000}\approx\infty$）。用「减最大值」技巧求 softmax。</p>
+    <ol class="steps">
+      <li>取 $m=\max z=1001$，计算 $z-m=(-1,\ 0,\ -2)$。</li>
+      <li>$e^{-1}=0.367879,\ e^{0}=1,\ e^{-2}=0.135335$，分母 $=1.503214$。</li>
+      <li>$p=(0.2447,\ 0.6652,\ 0.0900)$，和为 1。</li>
+    </ol>
+    <p class="answer">答案：$p=(0.2447,0.6652,0.0900)$；减去同一个常数不改变 softmax（$e^{z_k-m}/e^{z_j-m}=e^{z_k}/e^{z_j}$）。</p>
+    <p><b>易错：</b>减 max 只影响数值稳定性，不改变结果；反向传播时对 logits 的梯度仍是 $p-y$，但若你手动实现了「减 max」，要保证梯度回传到原始 $z$ 时正确（减常数的 Jacobian 是单位阵）。</p>
+  </div>
+
+  <h3>1.4 信息增益（ID3 单次分裂）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 1.6</div>
+    <p><b>题目：</b>数据集 $D$ 共 6 个样本，标签为 $[1,1,1,0,0,0]$。候选特征 A 划分为 $D_A^1=[1,1,1,0]$（4 个）、$D_A^0=[0,0]$（2 个）；候选特征 B 划分为 $[1,1,0]$ 与 $[1,0,0]$（各 3 个）。用信息增益选择根节点特征。</p>
+    <ol class="steps">
+      <li>父节点熵：$H(D)=-\tfrac12\log_2\tfrac12-\tfrac12\log_2\tfrac12=1$ bit。</li>
+      <li>特征 A：$H([1,1,1,0])=-\tfrac34\log_2\tfrac34-\tfrac14\log_2\tfrac14=0.8113$；$H([0,0])=0$。条件熵 $=\tfrac46(0.8113)+\tfrac26(0)=0.5409$。$IG_A=1-0.5409=0.4591$。</li>
+      <li>特征 B：两个子集都是 $[1,1,0]$ 型，$H=0.9183$；条件熵 $=0.9183$。$IG_B=1-0.9183=0.0817$。</li>
+    </ol>
+    <p class="answer">答案：$IG_A=0.4591&gt;IG_B=0.0817$，选特征 A 作为分裂特征。</p>
+    <p><b>易错：</b>条件熵要按子集样本数<b>加权</b>；熵用 $\log_2$（bit），换成 $\ln$ 会得到不同数值（考试通常默认 bit）。若两个特征增益相同，需要看增益率（C4.5）或基尼指数（CART）。</p>
+  </div>
+
+  <h3>1.5 kNN 回归（取平均）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 1.7</div>
+    <p><b>题目：</b>训练样本 $(x,y)=(1,2),(2,4),(3,6),(4,8)$。查询 $x=2.5$，分别用 $k=2$ 与 $k=3$ 的 kNN 回归预测。</p>
+    <ol class="steps">
+      <li>距离：$|1-2.5|=1.5,\ |2-2.5|=0.5,\ |3-2.5|=0.5,\ |4-2.5|=1.5$。</li>
+      <li>$k=2$：最近的是 $x=2$（$y=4$）与 $x=3$（$y=6$），预测 $=(4+6)/2=5$。</li>
+      <li>$k=3$：再加入 $x=1$（$y=2$）或 $x=4$（$y=8$）——两者距离相同，需要约定 tie-break（如取索引小者），假设取 $x=1$，预测 $=(4+6+2)/3=4$。</li>
+    </ol>
+    <p class="answer">答案：$k=2$ 时 $\hat y=5$；$k=3$ 时 $\hat y=4$（若 tie 取 $x=4$ 则为 $16/3\approx 5.33$——所以题目给出 tie 规则才能唯一作答）。</p>
+    <p><b>易错：</b>kNN 回归是取<b>邻居标签的均值</b>（不是加权平均，除非题目说明）；距离要先做特征缩放，否则量纲大的特征会主导；k 增大→偏差增大、方差减小。</p>
+  </div>
+
+  <h3>1.6 混淆矩阵 → Precision / Recall / F1</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 1.8</div>
+    <p><b>题目：</b>某二分类器在 200 个样本上得到 $TP=40,\ FP=10,\ FN=20,\ TN=130$。求 accuracy、precision、recall、$F_1$、FPR，并写出 ROC 曲线上的一个点。</p>
+    <ol class="steps">
+      <li>Accuracy $=(TP+TN)/N=(40+130)/200=0.850$。</li>
+      <li>Precision $=TP/(TP+FP)=40/50=0.800$；Recall $=TP/(TP+FN)=40/60=0.6667$。</li>
+      <li>$F_1=\dfrac{2PR}{P+R}=\dfrac{2\times0.8\times0.6667}{1.4667}=0.7273$。</li>
+      <li>FPR $=FP/(FP+TN)=10/140=0.0714$；TPR = Recall $=0.6667$ → ROC 点 $(0.0714,\ 0.6667)$。</li>
+    </ol>
+    <p class="answer">答案：Acc 0.850 / P 0.800 / R 0.6667 / F1 0.7273 / FPR 0.0714；ROC 点 $(0.0714,0.6667)$。</p>
+    <p><b>易错：</b>$F_1$ 是调和平均，别写成算术平均 $(P+R)/2=0.7333$；类别不平衡时 accuracy 会虚高（本例若全预测为负，accuracy 仍有 $150/200=0.75&gt;$ 0.85 的错觉——注意全负只有 $150/200$）。</p>
+  </div>
+
+  <h3>1.7 线性回归正规方程</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 1.9</div>
+    <p><b>题目：</b>数据 $(x,y)=(1,2),(2,4),(3,6)$，模型 $\hat y=w_0+w_1x$。用正规方程求参数。</p>
+    <ol class="steps">
+      <li>设计矩阵（含截距列）$X=\begin{bmatrix}1&amp;1\\1&amp;2\\1&amp;3\end{bmatrix}$，$y=(2,4,6)^\top$。</li>
+      <li>$X^\top X=\begin{bmatrix}3&amp;6\\6&amp;14\end{bmatrix}$，$X^\top y=(12,28)^\top$。</li>
+      <li>求逆：$\det=3\cdot14-6\cdot6=6$，$(X^\top X)^{-1}=\tfrac16\begin{bmatrix}14&amp;-6\\-6&amp;3\end{bmatrix}$。</li>
+      <li>$w=(X^\top X)^{-1}X^\top y=\tfrac16\begin{bmatrix}14&amp;-6\\-6&amp;3\end{bmatrix}\begin{bmatrix}12\\28\end{bmatrix}=\tfrac16\begin{bmatrix}0\\12\end{bmatrix}=(0,\ 2)^\top$。</li>
+    </ol>
+    <p class="answer">答案：$\hat y=0+2x$（完美拟合，残差为 0）。</p>
+    <p><b>易错：</b>设计矩阵第一列是 1（截距），漏掉会得到无截距解；$X^\top X$ 不可逆时用岭回归 $(X^\top X+\lambda I)^{-1}X^\top y$；考试若给的是极小数据，先用「均值点必在回归线上」验算：$\bar x=2,\ \bar y=4$，代入 $\hat y=2x$ 成立。</p>
+  </div>
+
+  <h3>1.8 k-means 一次迭代</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 1.10</div>
+    <p><b>题目：</b>四个点 $(0,0),(1,1),(4,4),(5,5)$，$K=2$，初始质心 $c_1=(0,0)$、$c_2=(5,5)$。做一次完整的分配 + 更新，并判断是否收敛。</p>
+    <ol class="steps">
+      <li>分配：$(0,0)\to c_1$（距离 0）；$(1,1)\to c_1$（$\sqrt2\approx1.414$，到 $c_2$ 为 $\sqrt{32}\approx5.657$）；$(4,4)\to c_2$；$(5,5)\to c_2$。</li>
+      <li>更新：$c_1=\text{mean}\{(0,0),(1,1)\}=(0.5,0.5)$；$c_2=\text{mean}\{(4,4),(5,5)\}=(4.5,4.5)$。</li>
+      <li>再分配：$(0,0),(1,1)$ 到 $c_1$ 更近，$(4,4),(5,5)$ 到 $c_2$ 更近 → 分配不变，算法收敛。</li>
+    </ol>
+    <p class="answer">答案：新质心 $c_1=(0.5,0.5)$、$c_2=(4.5,4.5)$；第二次迭代分配不变，已收敛。</p>
+    <p><b>易错：</b>质心更新是<b>取均值</b>不是取中位数；k-means 对初始化敏感（本题初始若选 $(0,0)$ 与 $(1,1)$ 会得到不同结果）；损失函数是各点到所属质心的平方距离和 $\sum_i\|x_i-c_{k(i)}\|^2$，不要漏平方。</p>
+  </div>
+
+  <h3>1.9 PCA（2D 手算）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 1.11</div>
+    <p><b>题目：</b>数据点 $(-1,-1),(0,0),(1,1)$。中心化后求协方差矩阵、主成分方向与第一主成分方向上的方差。</p>
+    <ol class="steps">
+      <li>数据已零均值（均值为 $(0,0)$）。协方差矩阵（除以 $n=3$）：$C=\tfrac13\sum_i x_ix_i^\top=\tfrac13\begin{bmatrix}2&amp;2\\2&amp;2\end{bmatrix}=\begin{bmatrix}2/3&amp;2/3\\2/3&amp;2/3\end{bmatrix}$。</li>
+      <li>求解 $Cv=\lambda v$：$C$ 的两行相同，特征向量为 $v_1=(1,1)/\sqrt2$（$\lambda_1=4/3$）与 $v_2=(1,-1)/\sqrt2$（$\lambda_2=0$）。</li>
+      <li>第一主成分方差 $=v_1^\top Cv_1=\lambda_1=4/3\approx1.333$；第二主成分为 0（数据完全落在一条直线上）。</li>
+    </ol>
+    <p class="answer">答案：$C=\begin{bmatrix}2/3&amp;2/3\\2/3&amp;2/3\end{bmatrix}$，$v_1=(1,1)/\sqrt2$，第一主成分方差 $4/3$；保留 1 维即可无损表示。</p>
+    <p><b>易错：</b>PCA 前必须<b>中心化</b>（不中心化算的是二阶矩，不是协方差）；方差取的是特征值（若你除以 $n-1$，则为 $2.0$——看清题目约定）；特征向量方向可差一个负号，不影响。</p>
+  </div>
+
+  <h2>2. 神经网络与反向传播算例</h2>
+
+  <h3>2.1 两层 MLP 前向 + 反向 + 一步更新（完整数值）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 2.1</div>
+    <p><b>题目：</b>输入 $x=(1,2)^\top$，隐藏层 2 个 ReLU 单元，输出 1 个线性单元，目标 $y=1$，损失为平方误差 $\mathcal L=\tfrac12(\hat y-y)^2$。参数：
+      $W_1=\begin{bmatrix}0.1&amp;0.2\\0.3&amp;-0.1\end{bmatrix}$、$b_1=(0,0.1)^\top$、$W_2=(0.5,-0.5)$、$b_2=0.1$。求前向输出、损失、全部梯度；再用 $\eta=0.1$ 更新一步并验证损失下降。</p>
+    <ol class="steps">
+      <li>隐藏层：$z_1=W_1x+b_1=(0.1+0.4,\ 0.3-0.2)^\top+(0,0.1)^\top=(0.5,\ 0.2)^\top$；ReLU 后 $a_1=(0.5,\ 0.2)^\top$。</li>
+      <li>输出：$\hat y=W_2a_1+b_2=0.5\times0.5-0.5\times0.2+0.1=0.25$；损失 $\mathcal L=\tfrac12(0.25-1)^2=0.28125$。</li>
+      <li>输出层梯度：$\partial\mathcal L/\partial\hat y=\hat y-y=-0.75$；$\partial\mathcal L/\partial W_2=(\partial\mathcal L/\partial\hat y)\,a_1^\top=(-0.375,\ -0.15)$；$\partial\mathcal L/\partial b_2=-0.75$。</li>
+      <li>回传隐藏层：$\partial\mathcal L/\partial a_1=(\partial\mathcal L/\partial\hat y)\,W_2=(-0.375,\ 0.375)$；经 ReLU（两个 $z$ 都 $&gt;0$）得 $\partial\mathcal L/\partial z_1=(-0.375,\ 0.375)$。</li>
+      <li>输入侧参数：$\partial\mathcal L/\partial W_1=(\partial\mathcal L/\partial z_1)x^\top=\begin{bmatrix}-0.375&amp;-0.75\\0.375&amp;0.75\end{bmatrix}$；$\partial\mathcal L/\partial b_1=(-0.375,\ 0.375)$。</li>
+      <li>更新（$\eta=0.1$）：$W_2=(0.5375,-0.485)$，$b_2=0.175$，$W_1=\begin{bmatrix}0.1375&amp;0.275\\0.2625&amp;-0.175\end{bmatrix}$，$b_1=(0.0375,0.0625)$。</li>
+      <li>验证：新 $z_1=(0.725,\ -0.025)$，$a_1=(0.725,0)$，$\hat y=0.5647$，新损失 $=\tfrac12(0.5647-1)^2=0.0947$，从 $0.28125$ 下降。</li>
+    </ol>
+    <p class="answer">答案：$\hat y=0.25$，$\mathcal L=0.28125$；梯度见步骤，更新后 $\mathcal L=0.0947$（下降）。</p>
+    <p><b>易错：</b>ReLU 的局部导数在 $z&lt;0$ 时为 0（本题第二个隐藏单元更新后 $z_2&lt;0$，下一轮它的梯度就被截断）；$W_1$ 的梯度是外积 $\delta x^\top$，不是 $x\delta^\top$（维度会不匹配）；平方误差的 $\partial\mathcal L/\partial\hat y$ 是 $(\hat y-y)$，不是 $2(\hat y-y)$——因为损失里带了 $1/2$。</p>
+  </div>
+
+  <h3>2.2 梯度检验（中心差分）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 2.2</div>
+    <p><b>题目：</b>$f(w)=w^3$，在 $w=2$ 处解析梯度为 $3w^2=12$。用中心差分 $\dfrac{f(w+\epsilon)-f(w-\epsilon)}{2\epsilon}$ 验证，取 $\epsilon=10^{-3}$ 与 $\epsilon=10^{-1}$。</p>
+    <ol class="steps">
+      <li>$\epsilon=10^{-3}$：$f(2.001)=8.012006001$，$f(1.999)=7.988005999$；差 $=0.024$，除以 $2\epsilon=0.002$ 得 $11.999999\ldots$，误差约 $10^{-9}$ 量级（浮点舍入决定）。</li>
+      <li>$\epsilon=10^{-1}$：$f(2.1)=9.261$，$f(1.9)=6.859$；差 $=2.402$，除以 $0.2$ 得 $12.01$，误差 $0.01$（截断误差 $O(\epsilon^2)$）。</li>
+    </ol>
+    <p class="answer">答案：两种 $\epsilon$ 都接近 12；$\epsilon$ 太大截断误差大、太小舍入误差大，实践中取 $10^{-4}\sim10^{-6}$（相对误差通常 $10^{-7}$ 以下才算通过）。</p>
+    <p><b>易错：</b>用前向差分 $(f(w+\epsilon)-f(w))/\epsilon$ 只有 $O(\epsilon)$ 精度；梯度检验要在<b>随机点</b>、且关掉 dropout/BN 的训练模式；检出的应该是 $\max$ 相对误差，不是平均。</p>
+  </div>
+
+  <h3>2.3 初始化方差：Xavier 与 He</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 2.3</div>
+    <p><b>题目：</b>某层输入维度 $n_{\text{in}}=1000$、输出维度 $n_{\text{out}}=500$。分别用 Xavier 与 He 初始化，求权重方差与标准差；若用均匀分布，Xavier 的边界是多少？</p>
+    <ol class="steps">
+      <li>Xavier：$\mathrm{Var}(w)=\dfrac{2}{n_{\text{in}}+n_{\text{out}}}=\dfrac{2}{1500}=0.001333$，标准差 $=0.03651$。</li>
+      <li>He：$\mathrm{Var}(w)=\dfrac{2}{n_{\text{in}}}=\dfrac{2}{1000}=0.002000$，标准差 $=0.04472$。</li>
+      <li>Xavier 均匀分布边界：$\sqrt{\dfrac{6}{n_{\text{in}}+n_{\text{out}}}}=\sqrt{0.004}=0.06325$。</li>
+    </ol>
+    <p class="answer">答案：Xavier 方差 $1.333\times10^{-3}$（std 0.0365，均匀边界 0.0632）；He 方差 $2\times10^{-3}$（std 0.0447）。</p>
+    <p><b>易错：</b>He 初始化配套 ReLU（负半轴归零会减半方差，所以用 $2/n_{\text{in}}$）；Xavier 配套 tanh/sigmoid。考试若问「为什么方差要按 fan-in 缩放」，回答：保持每层激活方差近似不变，避免连乘导致指数级衰减/放大。</p>
+  </div>
+
+  <h2>3. CNN、Transformer 与视觉算例</h2>
+
+  <h3>3.1 卷积输出尺寸（四种组合）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 3.1</div>
+    <p><b>题目：</b>用 $O=\left\lfloor\dfrac{I+2P-K}{S}\right\rfloor+1$ 计算下列卷积层输出边长：<br>
+      (a) $I=32,K=5,P=2,S=1$；(b) $I=224,K=3,P=1,S=2$；(c) $I=7,K=3,P=0,S=1$；(d) $I=28,K=5,P=0,S=2$。</p>
+    <ol class="steps">
+      <li>(a) $O=\lfloor(32+4-5)/1\rfloor+1=31+1=32$（same padding）。</li>
+      <li>(b) $O=\lfloor(224+2-3)/2\rfloor+1=\lfloor223/2\rfloor+1=111+1=112$（下采样 2 倍）。</li>
+      <li>(c) $O=\lfloor(7+0-3)/1\rfloor+1=4+1=5$。</li>
+      <li>(d) $O=\lfloor(28+0-5)/2\rfloor+1=\lfloor23/2\rfloor+1=11+1=12$（注意向下取整：$23/2=11.5\to11$）。</li>
+    </ol>
+    <p class="answer">答案：(a) 32；(b) 112；(c) 5；(d) 12。</p>
+    <p><b>易错：</b>向下取整发生在除法之后，不能先四舍五入；$P$ 要乘 2；当 $I+2P&lt;K$ 时公式给出非正数，说明卷积核放不下。可验算「same 输出」：$S=1$ 时 $P=(K-1)/2$ 保持尺寸不变。</p>
+  </div>
+
+  <h3>3.2 卷积参数量与 FLOPs</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 3.2</div>
+    <p><b>题目：</b>输入 $3\times32\times32$，一个卷积层有 64 个 $3\times3$ 卷积核，$P=1,S=1$。(1) 分别求无 bias/有 bias 的参数量；(2) 求该层前向 FLOPs（乘加各算 1 次，计 2 FLOPs）；(3) 再接一层 64→128 的 $3\times3$ 卷积（$P=1$），求参数量。</p>
+    <ol class="steps">
+      <li>单核参数 $=K^2C_{\text{in}}=9\times3=27$；64 个核 $=27\times64=1728$；加 bias $+64=1792$。</li>
+      <li>输出尺寸 $32\times32$；FLOPs $=2\cdot O^2\cdot K^2\cdot C_{\text{in}}\cdot C_{\text{out}}=2\times1024\times9\times3\times64=3{,}538{,}944\approx3.54$ MFLOPs。</li>
+      <li>第二层：$64\times128\times9+128=73{,}856$ 个参数。</li>
+    </ol>
+    <p class="answer">答案：(1) 1728 / 1792；(2) 约 3.54 MFLOPs；(3) 73,856。</p>
+    <p><b>易错：</b>参数量不含输入通道的「每次滑动」——权重共享，所以与图像大小无关；但 FLOPs 与输出尺寸成正比。考试若问「换成 $5\times5$ 核参数量变几倍」：$25/9\approx2.78$ 倍（bias 另算）。</p>
+  </div>
+
+  <h3>3.3 感受野递推</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 3.3</div>
+    <p><b>题目：</b>三层卷积：$K_1=3,S_1=1$；$K_2=3,S_2=2$；$K_3=3,S_3=1$。求第三层一个神经元的感受野。</p>
+    <ol class="steps">
+      <li>递推式：$R_l=R_{l-1}+(K_l-1)\prod_{i&lt;l}S_i$，$R_0=1$。</li>
+      <li>第 1 层：$R_1=1+(3-1)\times1=3$。</li>
+      <li>第 2 层：$R_2=3+(3-1)\times1=5$（此时累计 stride 变为 2）。</li>
+      <li>第 3 层：$R_3=5+(3-1)\times2=9$。</li>
+    </ol>
+    <p class="answer">答案：感受野 $R_3=9\times9$（输入像素范围）。</p>
+    <p><b>易错：</b>只看「层数 × 核大小」会算成 7；跳跃连接（stride&gt;1）后每层贡献要乘以之前所有 stride 的乘积；池化也算一次「带 stride 的窗口」，同样参与递推。</p>
+  </div>
+
+  <h3>3.4 BatchNorm 一个 batch 的手算</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 3.4</div>
+    <p><b>题目：</b>某通道一个 batch 的 4 个激活值为 $(1,2,3,4)$，$\gamma=1,\beta=0,\epsilon=10^{-5}$。求训练模式下 BN 的输出；并说明推理模式用什么统计量。</p>
+    <ol class="steps">
+      <li>均值 $\mu=(1+2+3+4)/4=2.5$。</li>
+      <li>方差（有偏，除以 $n$）$\sigma^2=\frac{(1.5)^2+(0.5)^2+(0.5)^2+(1.5)^2}{4}=\frac{5}{4}=1.25$，$\sigma=1.118034$。</li>
+      <li>归一化：$\hat x_i=(x_i-\mu)/\sqrt{\sigma^2+\epsilon}$ → $(-1.3416,-0.4472,0.4472,1.3416)$。</li>
+      <li>仿射：$\gamma\hat x+\beta$ 不变；若 $\gamma=2,\beta=1$，则输出 $(-1.6833,0.1056,1.8944,3.6833)$。</li>
+      <li>推理：用训练时累计的 running mean/var（指数滑动平均），不再用当前 batch 统计量。</li>
+    </ol>
+    <p class="answer">答案：$(-1.3416,-0.4472,0.4472,1.3416)$；推理用 running statistics。</p>
+    <p><b>易错：</b>训练用<b>有偏</b>方差（除以 $n$），但 running var 更新时常用<b>无偏</b>估计（除以 $n-1$，本例 $1.6667$）——这是实现细节题常考点；$\epsilon$ 在根号内；BN 的 $\gamma,\beta$ 是可学习参数（每个通道一组）。</p>
+  </div>
+
+  <h3>3.5 Scaled dot-product attention 小矩阵算例</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 3.5</div>
+    <p><b>题目：</b>2 个 token、$d_k=2$。$Q=\begin{bmatrix}1&amp;0\\0&amp;1\end{bmatrix}$、$K=\begin{bmatrix}1&amp;0\\0&amp;1\end{bmatrix}$、$V=\begin{bmatrix}10&amp;0\\0&amp;10\end{bmatrix}$。求注意力权重矩阵与输出。</p>
+    <ol class="steps">
+      <li>打分：$QK^\top=\begin{bmatrix}1&amp;0\\0&amp;1\end{bmatrix}$。</li>
+      <li>缩放：除以 $\sqrt{d_k}=\sqrt2\approx1.4142$ → $\begin{bmatrix}0.7071&amp;0\\0&amp;0.7071\end{bmatrix}$。缩放原因：$d_k$ 增大时点积方差随之增大，softmax 会饱和。</li>
+      <li>逐行 softmax：第 1 行 $e^{0.7071}=2.0281,\ e^{0}=1$，和为 $3.0281$ → $(0.6698,\ 0.3302)$；第 2 行对称 → $(0.3302,\ 0.6698)$。</li>
+      <li>加权求和：输出第 1 行 $=0.6698\times(10,0)+0.3302\times(0,10)=(6.698,\ 3.302)$；第 2 行为 $(3.302,\ 6.698)$。</li>
+    </ol>
+    <p class="answer">答案：$A=\begin{bmatrix}0.6698&amp;0.3302\\0.3302&amp;0.6698\end{bmatrix}$，输出 $\begin{bmatrix}6.698&amp;3.302\\3.302&amp;6.698\end{bmatrix}$。</p>
+    <p><b>易错：</b>缩放因子是 $\sqrt{d_k}$ 不是 $d_k$；softmax 按<b>行</b>做（每行权重和 1，不能按列）；若加 causal mask，要把上三角（未来位置）在 softmax 前置 $-\infty$。</p>
+  </div>
+
+  <h3>3.6 注意力复杂度 / ViT token 数</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 3.6</div>
+    <p><b>题目：</b>序列长度 $n=1024$、维度 $d=64$。(1) 估算单层 self-attention 中 $QK^\top$ 与 $AV$ 的 FLOPs；(2) ViT 输入 $224\times224$、patch $16\times16$，求 patch 数与 token 数（含 [CLS]）；(3) 说明 ViT 注意力矩阵大小。</p>
+    <ol class="steps">
+      <li>$QK^\top$：$n\times d$ 与 $d\times n$ 相乘 → $2n^2d=2\times1024^2\times64\approx1.342\times10^8$ FLOPs；$AV$ 同量级，合计约 $2.68\times10^8$。</li>
+      <li>patch 数 $=(224/16)^2=14^2=196$；token 数 $=196+1=197$。</li>
+      <li>注意力矩阵 $197\times197\approx38{,}809$ 个元素（每头）。</li>
+    </ol>
+    <p class="answer">答案：(1) 约 $2.68\times10^8$ FLOPs（$O(n^2d)$）；(2) 196 patch、197 token；(3) 每头 $197^2=38{,}809$ 个分数。</p>
+    <p><b>易错：</b>注意力复杂度是 $O(n^2d)$，随序列长度平方增长（这是长上下文昂贵的原因）；ViT 的 [CLS] 要算进 token；patch 数按每边整除计算，不能整除时通常先 resize。</p>
+  </div>
+
+  <h2>4. 大语言模型算例</h2>
+
+  <h3>4.1 LoRA 参数量与占比</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 4.1</div>
+    <p><b>题目：</b>某层权重 $W\in\mathbb R^{4096\times4096}$，用 LoRA 微调，秩 $r=8$、$\alpha=16$。求该层 LoRA 可训练参数量、占原矩阵比例；若对 32 层的 $W_q$ 与 $W_v$ 都加 LoRA，总可训练参数量与 fp16 显存是多少？</p>
+    <ol class="steps">
+      <li>LoRA 分解 $W+\Delta W=W+BA$，$B\in\mathbb R^{4096\times8}$、$A\in\mathbb R^{8\times4096}$，参数量 $=r(d_{\text{in}}+d_{\text{out}})=8\times(4096+4096)=65{,}536$。</li>
+      <li>原矩阵 $4096^2=16{,}777{,}216$；占比 $=65{,}536/16{,}777{,}216=0.003906=0.39\%$。</li>
+      <li>缩放系数 $\alpha/r=16/8=2$，即 $\Delta W$ 前乘 2。</li>
+      <li>32 层 × 2 个矩阵 × 65,536 $=4{,}194{,}304\approx4.19$ M 参数；fp16 存储 $=4.19\text{M}\times2$ B $\approx8.39$ MB。</li>
+    </ol>
+    <p class="answer">答案：单层 65,536 参数（0.39%）；32 层 Q/V 共约 4.19 M 参数，fp16 约 8.4 MB。</p>
+    <p><b>易错：</b>别把 $r\cdot d_{\text{in}}\cdot d_{\text{out}}$ 当 LoRA 参数量（那是原矩阵的秩分解总乘积）；LoRA 初始化 $B=0$、$A$ 随机，所以训练开始时 $\Delta W=0$；推理可把 $BA$ 合并回 $W$，无额外延迟。</p>
+  </div>
+
+  <h3>4.2 KV cache 显存</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 4.2</div>
+    <p><b>题目：</b>LLaMA-2-7B：32 层、32 个注意力头、每头维度 128、fp16（2 字节）。求 4096 上下文、batch=1 时 KV cache 大小；若改用 GQA（8 个 KV 头）呢？</p>
+    <ol class="steps">
+      <li>每 token 每层：K 与 V 各 $n_{\text{heads}}\times d_{\text{head}}=32\times128=4096$ 个元素 → 2×4096=8192 元素。</li>
+      <li>字节：8192×2 B=16,384 B=16 KB（每 token 每层）；32 层 → 512 KB/token。</li>
+      <li>4096 token：$512\text{ KB}\times4096=2{,}097{,}152\text{ KB}\approx2.0$ GiB（按 $10^9$ 记为 2.15 GB）。</li>
+      <li>GQA 8 个 KV 头：KV 头数变为 1/4 → 约 0.5 GiB（0.54 GB），显存省 4 倍。</li>
+    </ol>
+    <p class="answer">答案：batch=1、4096 ctx 时约 2.0 GiB（2.15 GB）；GQA 8 头约 0.54 GB。</p>
+    <p><b>易错：</b>公式是 $2\times L\times n_{\text{kv\_heads}}\times d_{\text{head}}\times \text{ctx}\times \text{bytes}$——系数 2 表示 K 和 V；GQA 减的是 <b>KV 头数</b>（不是 Q 头数）；batch 数量线性放大；长上下文部署时 KV cache 常比权重还大。</p>
+  </div>
+
+  <h3>4.3 MoE：总参数 vs 激活参数</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 4.3</div>
+    <p><b>题目：</b>Mixtral 8×7B 总参数 46.7B，每个 token 激活约 12.9B。求激活比例，并说明显存与算力的估算口径。</p>
+    <ol class="steps">
+      <li>激活比例 $=12.9/46.7=0.2762\approx27.6\%$（每层 8 个专家中选 top-2）。</li>
+      <li>显存（fp16）按<b>总参数</b>估算：$46.7\text{B}\times2$ B $\approx93.4$ GB（不含 KV cache，需多卡）。</li>
+      <li>单 token 前向算力按<b>激活参数</b>估算：约 $2\times12.9\text{B}$ FLOPs/token（只看线性层量级）。</li>
+    </ol>
+    <p class="answer">答案：激活约 27.6%；显存按 46.7B 算（约 93 GB fp16），算力按 12.9B 算——「大显存、小算力」是 MoE 的核心权衡。</p>
+    <p><b>易错：</b>不能因为「激活 12.9B」就按 13B 模型估显存；路由器（router）与共享层对所有 token 生效；负载不均衡会导致某些专家显存/带宽成为瓶颈。</p>
+  </div>
+
+  <h3>4.4 DPO loss 数值</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 4.4</div>
+    <p><b>题目：</b>DPO 取 $\beta=0.1$。某偏好对：$\log\pi_\theta(y_w|x)=-1.0$，$\log\pi_{\text{ref}}(y_w|x)=-1.2$；$\log\pi_\theta(y_l|x)=-2.0$，$\log\pi_{\text{ref}}(y_l|x)=-1.5$。求 DPO 损失。</p>
+    <ol class="steps">
+      <li>DPO 的隐式奖励差：$\Delta=\beta\left[(\log\pi_\theta(y_w)-\log\pi_{\text{ref}}(y_w))-(\log\pi_\theta(y_l)-\log\pi_{\text{ref}}(y_l))\right]$。</li>
+      <li>括号内：$( -1.0-(-1.2))-(-2.0-(-1.5))=0.2-(-0.5)=0.7$。</li>
+      <li>$\Delta=0.1\times0.7=0.07$；$\sigma(0.07)=\dfrac{1}{1+e^{-0.07}}=0.5175$。</li>
+      <li>$\mathcal L_{\text{DPO}}=-\ln\sigma(0.07)=-\ln0.5175=0.6588$。</li>
+    </ol>
+    <p class="answer">答案：$\Delta=0.07$，$\sigma(\Delta)=0.5175$，$\mathcal L=0.6588$（模型偏好与参考接近时 loss≈0.693，越大越差）。</p>
+    <p><b>易错：</b>DPO 的参考模型是<b>固定的</b> $\pi_{\text{ref}}$（通常是 SFT 模型），不要和策略混为一谈；若 $\log\pi_\theta$ 与 $\log\pi_{\text{ref}}$ 都取 mean log-prob，长度归一化方式要一致；$\beta$ 越小越允许偏离参考。</p>
+  </div>
+
+  <h3>4.5 PPO-Clip 目标数值</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 4.5</div>
+    <p><b>题目：</b>PPO 取 $\epsilon=0.2$，优势 $A=0.8$。求概率比 $r=1.3$ 与 $r=0.7$ 时的裁剪目标 $\min(rA,\ \mathrm{clip}(r,1-\epsilon,1+\epsilon)A)$；再求 $A=-0.8$ 时 $r=1.3$ 的情形。</p>
+    <ol class="steps">
+      <li>$r=1.3$：原始 $rA=1.04$；裁剪后比例 $=1.2$，裁剪目标 $=1.2\times0.8=0.96$；取 min → $0.96$。</li>
+      <li>$r=0.7$：原始 $=0.56$；裁剪比例 $=0.8$，裁剪目标 $=0.64$；取 min → $0.56$（此时 min 取「未裁剪」）。</li>
+      <li>$A=-0.8,r=1.3$：原始 $=-1.04$；裁剪后 $=-0.96$；min → $-1.04$（对负优势不奖励过度增大比例）。</li>
+    </ol>
+    <p class="answer">答案：0.96；0.56；-1.04。理解：$\min$ 只在「优势为正且比例过大」或「优势为负且比例过小」时起作用，防止一步更新太猛。</p>
+    <p><b>易错：</b>$\mathrm{clip}$ 只裁比例 $r$，不裁优势；$\min$ 的方向别漏（负优势时 min 选择更负的值）；PPO 优化的是 $\min$ 结果，等价 loss 是它的相反数。</p>
+  </div>
+
+  <h3>4.6 GRPO 组内优势</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 4.6</div>
+    <p><b>题目：</b>对同一个 prompt 采样 5 个回答，奖励为 $(1,0,0,1,1)$。用组内标准化求每个回答的优势（GRPO 不使用 critic）。</p>
+    <ol class="steps">
+      <li>均值 $\mu=(1+0+0+1+1)/5=0.6$。</li>
+      <li>标准差（总体）$\sigma=\sqrt{\frac{(0.4)^2+(-0.6)^2+(-0.6)^2+(0.4)^2+(0.4)^2}{5}}=\sqrt{\frac{1.2}{5}}=\sqrt{0.24}=0.4899$。</li>
+      <li>优势 $\hat A_i=(r_i-\mu)/\sigma$：$0.4/0.4899=0.8165$；$-0.6/0.4899=-1.2247$；…</li>
+      <li>结果：$(0.8165,-1.2247,-1.2247,0.8165,0.8165)$。</li>
+    </ol>
+    <p class="answer">答案：优势为 $(0.8165,-1.2247,-1.2247,0.8165,0.8165)$（和为 0；全对/全错时标准差为 0，需要加 $\epsilon$ 或用可验证奖励过滤）。</p>
+    <p><b>易错：</b>GRPO 用<b>组内</b>统计量替代 value function，所以同一个 prompt 的样本才互相比；标准差分母是组大小（实现里常加 $\epsilon$ 防除零）；DeepSeek-R1 的 RLVR 场景奖励是规则可验证的 0/1，优势即「比组内平均好多少」。</p>
+  </div>
+
+  <h3>4.7 Chinchilla 计算最优与预训练 FLOPs</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 4.7</div>
+    <p><b>题目：</b>按 Chinchilla 的「约 20 token/参数」经验，$P=7$B 的模型应训练多少 token？预训练总 FLOPs 约为多少（$C\approx6PD$）？</p>
+    <ol class="steps">
+      <li>数据量 $D\approx20P=20\times7\times10^9=1.4\times10^{11}$（140B tokens）。</li>
+      <li>总计算 $C\approx6PD=6\times7\times10^9\times1.4\times10^{11}=5.88\times10^{21}$ FLOPs。</li>
+      <li>若只有 300B token（约 43 token/参数），按同一公式 $C\approx6\times7\times10^9\times3\times10^{11}=1.26\times10^{22}$ FLOPs，但「计算最优」意义下已经不划算（更小的模型+更多数据可能更好）。</li>
+    </ol>
+    <p class="answer">答案：约 140B tokens，$5.88\times10^{21}$ FLOPs；$6PD$ 中 6 来自前向 2PD + 反向 4PD。</p>
+    <p><b>易错：</b>「20 token/参数」是计算最优配比，不是越大越好；$6PD$ 是训练 FLOPs 的常用近似（推理另算）；Kaplan 与 Chinchilla 是不同拟合口径，考试要写清引用的是哪一个。</p>
+  </div>
+
+  <h2>5. 具身智能与世界模型算例</h2>
+
+  <h3>5.1 PD 控制一步输出</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 5.1</div>
+    <p><b>题目：</b>关节目标 $q^*=1.0$ rad、当前 $q=0.9$ rad，$\dot q^*=0$、$\dot q=0.2$ rad/s，$K_p=40$、$K_d=2$。求 PD 输出的力矩 $\tau$。</p>
+    <ol class="steps">
+      <li>$\tau=K_p(q^*-q)+K_d(\dot q^*-\dot q)$。</li>
+      <li>$K_p(q^*-q)=40\times(1.0-0.9)=4.0$。</li>
+      <li>$K_d(\dot q^*-\dot q)=2\times(0-0.2)=-0.4$。</li>
+      <li>$\tau=4.0-0.4=3.6$（N·m；方向为增大 $q$）。</li>
+    </ol>
+    <p class="answer">答案：$\tau=3.6$ N·m。</p>
+    <p><b>易错：</b>位置误差与速度误差的符号都遵循「目标减当前」；$K_d$ 太大也会导致高频抖动；PD 只是低层跟踪，人形全身控制还需要上层 WBC/QP 产生 $q^*$。</p>
+  </div>
+
+  <h3>5.2 阻尼最小二乘 IK 一步（1 连杆）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 5.2</div>
+    <p><b>题目：</b>1 连杆平面臂，$l=1$，当前关节角 $\theta=30^\circ$，目标末端位置 $x^*=0.8$。用阻尼最小二乘（$\lambda^2=0.01$）求一步 $\Delta\theta$ 并验证更新后的末端位置。</p>
+    <ol class="steps">
+      <li>正运动学：$x=l\cos\theta=\cos30^\circ=0.8660$；误差 $e=x^*-x=0.8-0.8660=-0.0660$。</li>
+      <li>雅可比 $J=\dfrac{\partial x}{\partial\theta}=-l\sin\theta=-0.5$。</li>
+      <li>DLS 更新：$\Delta\theta=\dfrac{J\,e}{JJ^\top+\lambda^2}=\dfrac{(-0.5)(-0.0660)}{0.25+0.01}=\dfrac{0.0330}{0.26}=0.1270$ rad $\approx7.27^\circ$。</li>
+      <li>更新后 $\theta=37.27^\circ$，$x=0.7957$，误差从 $0.0660$ 降到 $0.0043$。</li>
+    </ol>
+    <p class="answer">答案：$\Delta\theta=0.127$ rad（约 $7.27^\circ$），更新后误差约 $0.0043$（一步收敛，因 1 连杆线性化很强）。</p>
+    <p><b>易错：</b>$J$ 在 1 连杆下是标量，别把 $J^\top(JJ^\top+\lambda^2I)^{-1}$ 写成标量除法以外的形式；$\lambda$ 越大步长越小、越稳定但收敛慢；多连杆时 $J$ 按「末端位置对关节角」逐项求导。</p>
+  </div>
+
+  <h3>5.3 重定向（retargeting）最小二乘</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 5.3</div>
+    <p><b>题目：</b>把人体 2 个关节点映射到机器人：源点 $p_1=(0,0),p_2=(1,0)$，目标点 $q_1=(1,1),q_2=(3,1)$。拟合 2D 相似变换 $q=sRp+t$（这里只考虑无旋转的水平情况：$q_x=sp_x+t_x,\ q_y=sp_y+t_y$），求 $s,t$ 与残差。</p>
+    <ol class="steps">
+      <li>水平方向：$s(p_2-p_1)=q_2-q_1\Rightarrow s(1)=2\Rightarrow s=2$。</li>
+      <li>平移：$t=q_1-sp_1=(1,1)-(0,0)=(1,1)$。</li>
+      <li>验算：$p_2\to s\cdot1+t=(3,1)=q_2$，残差 0。</li>
+    </ol>
+    <p class="answer">答案：$s=2$、$t=(1,1)$，两个对应点完美拟合（两点确定相似变换）。</p>
+    <p><b>易错：</b>现实中点数远多于参数、且人体与机器人骨骼长度不同，需最小二乘（$A^\top A$ 求逆）并加关节限位/物理约束；只做位置重定向会丢失接触信息，OmniH2O/HumanPlus 还要做低层 RL 策略跟踪。</p>
+  </div>
+
+  <h3>5.4 PSNR 计算与对比</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 5.4</div>
+    <p><b>题目：</b>$2\times2$ 灰度图原图 $A=\begin{bmatrix}100&amp;120\\130&amp;150\end{bmatrix}$，重建图 $B=\begin{bmatrix}102&amp;118\\128&amp;152\end{bmatrix}$（8 bit，$MAX=255$）。求 MSE 与 PSNR；若另一个模型 MSE$=10$，其 PSNR 是多少？</p>
+    <ol class="steps">
+      <li>误差矩阵：$(2,-2,-2,2)$，平方和 $=4+4+4+4=16$；MSE $=16/4=4$。</li>
+      <li>$\mathrm{PSNR}=10\log_{10}\dfrac{MAX^2}{\mathrm{MSE}}=10\log_{10}\dfrac{255^2}{4}=10\log_{10}16256.25=42.11$ dB。</li>
+      <li>MSE$=10$：$\mathrm{PSNR}=10\log_{10}(65025/10)=38.13$ dB。</li>
+    </ol>
+    <p class="answer">答案：MSE=4、PSNR≈42.11 dB；MSE=10 时 PSNR≈38.13 dB（MSE 增大 2.5 倍，PSNR 降低约 3.98 dB）。</p>
+    <p><b>易错：</b>PSNR 是对数尺度，dB 差 3 dB 约等于 MSE 差 2 倍；MSE 用所有像素平均（不是求和）；若像素归一化到 $[0,1]$，$MAX=1$，结果差 $20\log_{10}255\approx48.13$ dB，比较前必须统一口径。</p>
+  </div>
+
+  <h3>5.5 CEM 规划一步</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 5.5</div>
+    <p><b>题目：</b>一维动作 $a$，代价 $c(a)=(a-1)^2$。采样 5 个候选 $a=(-2,-1,0,1,2)$，做一轮 CEM：选 2 个精英、更新均值/标准差。</p>
+    <ol class="steps">
+      <li>代价：$c=(9,4,1,0,1)$。</li>
+      <li>前 2 精英：$a=1$（代价 0）与 $a=0$（代价 1；$a=2$ 也是 1，按 tie-break 取索引小者）。</li>
+      <li>更新：$\mu=(1+0)/2=0.5$，$\sigma=\sqrt{\frac{(0.5)^2+(0.5)^2}{2}}=0.5$。</li>
+      <li>下一轮从 $\mathcal N(0.5,0.5^2)$ 采样（实际还需限制在动作范围内并加噪声下限）。</li>
+    </ol>
+    <p class="answer">答案：新分布 $\mu=0.5,\sigma=0.5$（相比初始采样分布向最优点 $a=1$ 收缩）。</p>
+    <p><b>易错：</b>精英数量与方差收缩速度要调（$\sigma$ 塌缩会过早收敛）；代价函数方向别搞反（CEM 最小化代价/最大化回报）；tie-break 要写清规则。</p>
+  </div>
+
+  <h2>6. Responsible AI 算例</h2>
+
+  <h3>6.1 混淆矩阵 → 公平性指标（DP / EO）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 6.1</div>
+    <p><b>题目：</b>群体 A：$TP=40,FP=10,FN=20,TN=130$；群体 B：$TP=15,FP=15,FN=35,TN=85$。求两组的 TPR、FPR、正例率，以及 demographic parity 差与 equalized odds 的 TPR/FPR 差。</p>
+    <ol class="steps">
+      <li>群体 A：TPR $=40/(40+20)=0.6667$；FPR $=10/(10+130)=0.0714$；正例率 $=(40+10)/200=0.25$。</li>
+      <li>群体 B：TPR $=15/(15+35)=0.3000$；FPR $=15/(15+85)=0.1500$；正例率 $=(15+15)/150=0.20$。</li>
+      <li>DP 差 $=|0.25-0.20|=0.05$；EO 的 TPR 差 $=|0.6667-0.30|=0.3667$，FPR 差 $=|0.0714-0.15|=0.0786$。</li>
+      <li>若组织规定阈值 $0.1$：DP 通过（0.05），但 EO 不通过（TPR 差 0.3667）。</li>
+    </ol>
+    <p class="answer">答案：DP 差 0.05（通过 0.1 阈值）；TPR 差 0.3667、FPR 差 0.0786，equalized odds 不通过。结论：单一指标通过不等于公平达标。</p>
+    <p><b>易错：</b>DP 看<i>预测正例率</i>，EO 看<i>条件错误率</i>（TPR/FPR 同时近似相等），两者可能冲突；分母是各组人数（A 200、B 150），不是总人数；不要用 accuracy 代替。</p>
+  </div>
+
+  <h3>6.2 ECE（期望校准误差）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 6.2</div>
+    <p><b>题目：</b>10 个样本的（置信度，是否正确）为：$(0.95,1),(0.9,1),(0.85,0),(0.7,1),(0.6,0),(0.55,1),(0.5,0),(0.3,1),(0.2,0),(0.1,0)$。按 3 个置信区间 $[0,0.5),[0.5,0.8),[0.8,1]$ 分箱，求 ECE。</p>
+    <ol class="steps">
+      <li>箱 1（3 个）：conf 均值 $=(0.3+0.2+0.1)/3=0.2$，acc $=1/3=0.3333$，gap $=0.1333$，权重 $0.3$。</li>
+      <li>箱 2（4 个）：conf $=(0.7+0.6+0.55+0.5)/4=0.5875$，acc $=2/4=0.5$，gap $=0.0875$，权重 $0.4$。</li>
+      <li>箱 3（3 个）：conf $=(0.95+0.9+0.85)/3=0.9$，acc $=2/3=0.6667$，gap $=0.2333$，权重 $0.3$。</li>
+      <li>$\mathrm{ECE}=0.3\times0.1333+0.4\times0.0875+0.3\times0.2333=0.145$。</li>
+    </ol>
+    <p class="answer">答案：ECE$=0.145$（模型整体置信度偏高约 14.5 个百分点）。</p>
+    <p><b>易错：</b>ECE 是「按样本数加权的 |acc−conf|」，不是各箱 gap 的算术平均；分箱边界与数量要按题目约定；完美校准的模型在每个箱内 acc=conf，ECE=0。</p>
+  </div>
+
+  <h3>6.3 分母与置信区间（Wilson）</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 6.3</div>
+    <p><b>题目：</b>两个评估结果：$8/10$ 与 $80/100$，点估计都是 0.8。用 Wilson 区间（$z=1.96$）求各自 95% 置信区间，并说明为什么不能只比点估计。</p>
+    <ol class="steps">
+      <li>Wilson 中心：$\tilde p=\dfrac{\hat p+z^2/2n}{1+z^2/n}$；半宽：$h=\dfrac{z\sqrt{\hat p(1-\hat p)/n+z^2/4n^2}}{1+z^2/n}$。</li>
+      <li>$8/10$：$\tilde p=0.7167$，$h=0.2266$ → $[0.4902,\ 0.9433]$。</li>
+      <li>$80/100$：$\tilde p=0.7889$，$h=0.0777$ → $[0.7112,\ 0.8666]$。</li>
+      <li>解释：小样本区间宽（约 ±22.7%），大样本窄（约 ±7.8%）；两个区间重叠，不能断言「80/100 更好」。</li>
+    </ol>
+    <p class="answer">答案：$8/10\to[0.490,0.943]$；$80/100\to[0.711,0.867]$。报告必须带分母与区间。</p>
+    <p><b>易错：</b>正态近似的 Wald 区间在 $p$ 接近 0/1 或小 $n$ 时失效，Wilson 更稳；「95% 置信」指重复采样时有 95% 的区间覆盖真值，不是「真值有 95% 概率落在本区间」。</p>
+  </div>
+
+  <h2>7. GPU 与算力算例</h2>
+
+  <h3>7.1 Amdahl 定律</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 7.1</div>
+    <p><b>题目：</b>程序可并行比例 $p=0.95$、$p=0.9$ 两种情况下，$N=8$、$N=16$、$N\to\infty$ 的加速比各是多少？</p>
+    <ol class="steps">
+      <li>公式：$S(N)=\dfrac{1}{(1-p)+p/N}$。</li>
+      <li>$p=0.95$：$N=8\to 1/(0.05+0.11875)=5.926$；$N=16\to1/(0.05+0.059375)=9.143$；$N\to\infty\to1/0.05=20$。</li>
+      <li>$p=0.9$：$N=8\to 4.706$；$N=16\to 6.400$；$N\to\infty\to 10$。</li>
+    </ol>
+    <p class="answer">答案：$p=0.95$ 时 5.93/9.14/20；$p=0.9$ 时 4.71/6.40/10。串行部分决定加速上限。</p>
+    <p><b>易错：</b>$p$ 是「可并行部分占总时间比例」，不是「并行部分的加速倍数」；$\infty$ 时上限 $1/(1-p)$；通信/同步开销会使实际低于理论值。</p>
+  </div>
+
+  <h3>7.2 Roofline 判断算力受限 / 带宽受限</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 7.2</div>
+    <p><b>题目：</b>某 GPU 峰值 FP16 算力 $989$ TFLOPS、显存带宽 $3.35$ TB/s。求脊点算术强度 $I^*$；分别判断 $I=60$ 与 $I=1364$ 的 kernel 受限于什么，并求其性能上限。</p>
+    <ol class="steps">
+      <li>脊点 $I^*=\pi_{\text{peak}}/\beta=989\times10^{12}/(3.35\times10^{12})=295.2$ FLOP/Byte。</li>
+      <li>$I=60&lt;I^*$ → 带宽受限：性能上限 $=\beta I=3.35\times10^{12}\times60=201$ TFLOPS。</li>
+      <li>$I=1364&gt;I^*$ → 算力受限：性能上限 $=989$ TFLOPS。</li>
+      <li>结论：LLM decode 阶段算术强度很低（每读一个权重只做极少 FLOPs），是典型带宽受限；prefill/GEMM 算术强度高，更接近算力受限。</li>
+    </ol>
+    <p class="answer">答案：$I^*=295.2$；$I=60$ 带宽受限（上限 201 TFLOPS）；$I=1364$ 算力受限（上限 989 TFLOPS）。</p>
+    <p><b>易错：</b>算术强度单位是 FLOP/Byte，要把读取字节数算全（权重+激活+输出）；Roofline 给的是上限，实际还要乘利用率；用假设带宽/峰值时要在答案中注明。</p>
+  </div>
+
+  <h3>7.3 INT8 对称量化</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 7.3</div>
+    <p><b>题目：</b>权重范围 $[-2,2]$，做对称 INT8 量化。求 scale；把浮点值 $1.234,-0.5,0.02$ 量化并反量化，求误差。</p>
+    <ol class="steps">
+      <li>scale $=\dfrac{\max|w|}{127}=\dfrac{2}{127}=0.015748$。</li>
+      <li>量化 $q=\mathrm{round}(w/\text{scale})$：$1.234\to78$；$-0.5\to-32$；$0.02\to1$。</li>
+      <li>反量化 $\hat w=q\times\text{scale}$：$1.22835$；$-0.50394$；$0.01575$。</li>
+      <li>误差：$-0.00565$；$-0.00394$；$-0.00425$（最大约半个 scale）。</li>
+    </ol>
+    <p class="answer">答案：scale$=0.015748$；$q=(78,-32,1)$；反量化 $(1.2283,-0.5039,0.0157)$，最大误差约 0.0079（半个 scale）。</p>
+    <p><b>易错：</b>对称量化零点固定为 0（适合权重），非对称需另算 zero-point；反量化误差上限为 scale/2；INT8 矩阵乘需在 int32 累加后乘 scale 还原。</p>
+  </div>
+
+  <h3>7.4 GEMM 的 FLOPs 与耗时估算</h3>
+  <div class="callout example">
+    <div class="callout-label">算例 7.4</div>
+    <p><b>题目：</b>方阵乘法 $C=A B$，$N=4096$，fp16。求 FLOPs、读取字节数、算术强度；若算力 400 TFLOPS、带宽 3.35 TB/s，理论上算力/带宽各需多长时间？</p>
+    <ol class="steps">
+      <li>FLOPs $=2N^3=2\times4096^3=1.3744\times10^{11}$。</li>
+      <li>数据量：$A,B,C$ 各 $N^2$ 个 fp16 元素 → $3\times4096^2\times2=100.66$ MB。</li>
+      <li>算术强度 $=1.3744\times10^{11}/(1.0066\times10^8)=1365$ FLOP/Byte（远高于脊点 295 → 算力受限）。</li>
+      <li>算力时间 $=1.3744\times10^{11}/400\times10^{12}=0.344$ ms；带宽时间 $=1.0066\times10^8/3.35\times10^{12}=0.030$ ms → 算力是瓶颈。</li>
+    </ol>
+    <p class="answer">答案：约 $1.37\times10^{11}$ FLOPs、100.7 MB、AI≈1365；算力约 0.344 ms，带宽约 0.03 ms，算力受限。这解释了为什么大 GEMM 需要高 FLOPS，而 decode 需要高带宽。</p>
+    <p><b>易错：</b>FLOPs 系数是 2（一次乘一次加）；缓存命中会降低实际带宽需求（理想估算用 DRAM 读取）；fp16 每元素 2 字节。</p>
+  </div>
+
+  <h2>8. 综合大题（跨章）</h2>
+
+  <h3>8.1 小型 CNN：参数量 + FLOPs + 交叉熵</h3>
+  <div class="callout example">
+    <div class="callout-label">综合题 1</div>
+    <p><b>题目：</b>CIFAR-10 分类器：输入 $3\times32\times32$ → conv1（32 个 $3\times3$，$P=1$，ReLU）→ conv2（64 个 $3\times3$，$P=1$，$S=2$，ReLU）→ maxpool $2\times2$ → 全连接 10 类。求 (1) 总参数量；(2) 单张图前向 FLOPs（卷积与 FC）；(3) 若某样本 logits 为 $(2.4,0.1,-1.2,\ldots)$ 且真实类别为第 1 类，写出交叉熵公式与计算步骤。</p>
+    <ol class="steps">
+      <li>conv1：$3\times32\times9+32=896$；conv2：$32\times64\times9+64=18{,}496$；FC：$64\times8\times8\times10+10=40{,}970$。总计 $60{,}362$。</li>
+      <li>FLOPs：conv1 $=2\times32^2\times3\times9\times32=1{,}769{,}472$；conv2 输出 $16\times16$：$2\times16^2\times32\times9\times64=9{,}437{,}184$；FC $=2\times4096\times10=81{,}920$；合计约 $11.29$ MFLOPs。</li>
+      <li>CE：$p_k=\mathrm{softmax}(z)_k$；$\mathcal L=-\ln p_1$；梯度 $\partial\mathcal L/\partial z=p-y$。给具体数字时先减 max 再算指数（数值稳定）。</li>
+    </ol>
+    <p class="answer">答案：参数量 60,362；FLOPs 约 11.29 M；CE 按 softmax→取真实类概率→$-\ln p$→梯度 $p-y$ 四步算。</p>
+    <p><b>易错：</b>conv2 后尺寸 $32\to16$（$S=2$），pool 后 $16\to8$，FC 输入是 $64\times8\times8$ 不是 $64\times16\times16$；参数量与 FLOPs 都要算全，且不要漏 bias。</p>
+  </div>
+
+  <h3>8.2 LLM 显存可行性判断</h3>
+  <div class="callout example">
+    <div class="callout-label">综合题 2</div>
+    <p><b>题目：</b>7B 模型 fp16 部署，上下文 4096、batch=8。权重显存多少？KV cache 多少（按算例 4.2 的 512 KB/token）？单张 80GB GPU 是否够用？若换 GQA（8 KV 头）呢？</p>
+    <ol class="steps">
+      <li>权重：$7\times10^9\times2$ B $=14$ GB。</li>
+      <li>KV cache：每序列 $512\text{ KB}\times4096=2$ GiB；batch=8 → 16 GiB（按 $10^9$ 记 17.18 GB）。</li>
+      <li>合计约 $14+17.18=31.2$ GB，再加激活/临时张量/框架开销（通常再留 10–20%），80 GB 够用。</li>
+      <li>GQA 8 头：KV cache 降为 1/4 ≈4.3 GB，总约 18.3 GB，更宽裕，可增大 batch 或上下文。</li>
+    </ol>
+    <p class="answer">答案：权重 14 GB + KV 约 17.2 GB ≈ 31.2 GB，80 GB 可部署；GQA 后 KV≈4.3 GB，总≈18.3 GB。</p>
+    <p><b>易错：</b>KV cache 按 batch 线性增长、按上下文线性增长；权重之外还有 KV、激活、通信 buffer；真实部署还要考虑 TP/PP 切分与量化（INT8/INT4 可再砍权重显存）。</p>
+  </div>
+
+  <h3>8.3 世界模型评估指标组合</h3>
+  <div class="callout example">
+    <div class="callout-label">综合题 3</div>
+    <p><b>题目：</b>两个视频预测模型在同一验证集上：模型 A 的 MSE$=4$、模型 B 的 MSE$=10$（8 bit 像素）。求 PSNR 并比较；再说明为什么还要看 FVD 与下游规划收益。</p>
+    <ol class="steps">
+      <li>PSNR(A)$=10\log_{10}(255^2/4)=42.11$ dB；PSNR(B)$=10\log_{10}(255^2/10)=38.13$ dB → A 高 3.98 dB。</li>
+      <li>PSNR 只衡量逐像素误差，对模糊/纹理/运动一致性不敏感；FVD 在特征空间比较视频分布，更接近"生成质量"。</li>
+      <li>世界模型的最终目的是服务决策：还要看动作可控性、长时一致性、以及下游规划/策略的成功率或收益（例如 ReSim 用 reward 估计与策略选择验证）。</li>
+    </ol>
+    <p class="answer">答案：A 比 B 高约 3.98 dB；评估应三角化：像素指标（PSNR/SSIM）+ 分布指标（FVD）+ 下游任务收益。</p>
+    <p><b>易错：</b>PSNR 对高斯噪声类误差友好，对结构性错误不敏感；不同论文的 FVD 实现/帧数/分辨率不同，数字不可直接横比。</p>
+  </div>
+
+  <h2>9. 答案速查</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>算例</th><th>核心答案</th><th>对应章节</th></tr></thead>
+      <tbody>
+        <tr><td>1.1 多分类 CE</td><td>$p=(0.6590,0.2424,0.0986)$；$\mathcal L=1.4170$；梯度 $(0.6590,-0.7576,0.0986)$</td><td><a href="ch01.html">ch01</a> / <a href="ch02.html">ch02</a></td></tr>
+        <tr><td>1.2 batch CE</td><td>$\bar{\mathcal L}=1.2086$</td><td><a href="ch02.html">ch02</a></td></tr>
+        <tr><td>1.4 BCE</td><td>$p=0.6900$；$y=1$ 时 L=0.3711、梯度 −0.3100</td><td><a href="ch02.html">ch02</a></td></tr>
+        <tr><td>1.5 softmax 稳定</td><td>$p=(0.2447,0.6652,0.0900)$</td><td><a href="ch02.html">ch02</a></td></tr>
+        <tr><td>1.6 信息增益</td><td>$IG_A=0.4591&gt;IG_B=0.0817$</td><td><a href="ch01.html">ch01</a></td></tr>
+        <tr><td>1.7 kNN 回归</td><td>$k=2\to5$；$k=3\to4$（tie 规则）</td><td><a href="ch01.html">ch01</a></td></tr>
+        <tr><td>1.8 指标</td><td>P=0.8，R=0.6667，F1=0.7273，FPR=0.0714</td><td><a href="ch01.html">ch01</a></td></tr>
+        <tr><td>1.9 正规方程</td><td>$w=(0,2)$</td><td><a href="ch01.html">ch01</a></td></tr>
+        <tr><td>1.10 k-means</td><td>$c_1=(0.5,0.5)$，$c_2=(4.5,4.5)$，收敛</td><td><a href="ch01.html">ch01</a></td></tr>
+        <tr><td>1.11 PCA</td><td>$\lambda_1=4/3$，$v_1=(1,1)/\sqrt2$</td><td><a href="ch01.html">ch01</a></td></tr>
+        <tr><td>2.1 MLP</td><td>$\hat y=0.25$，$\mathcal L=0.28125$；更新后 $\mathcal L=0.0947$</td><td><a href="ch02.html">ch02</a></td></tr>
+        <tr><td>2.3 初始化</td><td>Xavier std 0.0365；He std 0.0447</td><td><a href="ch02.html">ch02</a></td></tr>
+        <tr><td>3.1 卷积尺寸</td><td>32 / 112 / 5 / 12</td><td><a href="ch03.html">ch03</a></td></tr>
+        <tr><td>3.2 参数量/FLOPs</td><td>1728（1792）/ 3.54 M / 73,856</td><td><a href="ch03.html">ch03</a></td></tr>
+        <tr><td>3.3 感受野</td><td>$9\times9$</td><td><a href="ch03.html">ch03</a></td></tr>
+        <tr><td>3.4 BN</td><td>$(-1.3416,-0.4472,0.4472,1.3416)$</td><td><a href="ch03.html">ch03</a></td></tr>
+        <tr><td>3.5 attention</td><td>$A=\begin{bmatrix}0.6698&amp;0.3302\\0.3302&amp;0.6698\end{bmatrix}$，输出 $(6.698,3.302)$ 等</td><td><a href="ch03.html">ch03</a></td></tr>
+        <tr><td>3.6 复杂度/ViT</td><td>≈2.68e8 FLOPs；196 patch / 197 token</td><td><a href="ch03.html">ch03</a></td></tr>
+        <tr><td>4.1 LoRA</td><td>65,536（0.39%）；32 层约 4.19 M，fp16 约 8.4 MB</td><td><a href="ch04.html">ch04</a></td></tr>
+        <tr><td>4.2 KV cache</td><td>512 KB/token；4096 ctx ≈2.0 GiB；GQA ≈0.5 GiB</td><td><a href="ch04.html">ch04</a></td></tr>
+        <tr><td>4.3 MoE</td><td>激活 27.6%；显存按 46.7B、算力按 12.9B</td><td><a href="ch04.html">ch04</a></td></tr>
+        <tr><td>4.4 DPO</td><td>$\Delta=0.07$，loss=0.6588</td><td><a href="ch04.html">ch04</a></td></tr>
+        <tr><td>4.5 PPO-Clip</td><td>0.96 / 0.56 / −1.04</td><td><a href="ch04.html">ch04</a></td></tr>
+        <tr><td>4.6 GRPO</td><td>$(0.8165,-1.2247,-1.2247,0.8165,0.8165)$</td><td><a href="ch04.html">ch04</a></td></tr>
+        <tr><td>4.7 Chinchilla</td><td>140B tokens；$5.88\times10^{21}$ FLOPs</td><td><a href="ch04.html">ch04</a></td></tr>
+        <tr><td>5.1 PD</td><td>$\tau=3.6$ N·m</td><td><a href="ch05.html">ch05</a></td></tr>
+        <tr><td>5.2 DLS-IK</td><td>$\Delta\theta=0.127$ rad；新误差 0.0043</td><td><a href="ch05.html">ch05</a></td></tr>
+        <tr><td>5.3 retargeting</td><td>$s=2,t=(1,1)$，残差 0</td><td><a href="ch05.html">ch05</a></td></tr>
+        <tr><td>5.4 PSNR</td><td>MSE=4 → 42.11 dB；MSE=10 → 38.13 dB</td><td><a href="ch07.html">ch07</a></td></tr>
+        <tr><td>5.5 CEM</td><td>$\mu=0.5,\sigma=0.5$</td><td><a href="ch07.html">ch07</a></td></tr>
+        <tr><td>6.1 公平性</td><td>DP diff 0.05；TPR diff 0.3667</td><td><a href="ch06.html">ch06</a></td></tr>
+        <tr><td>6.2 ECE</td><td>0.145</td><td><a href="ch06.html">ch06</a></td></tr>
+        <tr><td>6.3 Wilson</td><td>[0.490,0.943]；[0.711,0.867]</td><td><a href="ch06.html">ch06</a></td></tr>
+        <tr><td>7.1 Amdahl</td><td>p=0.95：5.93/9.14/20</td><td><a href="appendix-gpu.html">附录 A</a></td></tr>
+        <tr><td>7.2 Roofline</td><td>$I^*=295.2$；$I=60$ 带宽受限</td><td><a href="appendix-gpu.html">附录 A</a></td></tr>
+        <tr><td>7.3 INT8</td><td>scale=0.015748；$q=(78,-32,1)$</td><td><a href="appendix-gpu.html">附录 A</a></td></tr>
+        <tr><td>7.4 GEMM</td><td>AI≈1365；算力约 0.344 ms</td><td><a href="appendix-gpu.html">附录 A</a></td></tr>
+        <tr><td>8.1 CNN 综合</td><td>60,362 参数；约 11.29 MFLOPs</td><td><a href="ch03.html">ch03</a> / <a href="ch08.html">ch08</a></td></tr>
+        <tr><td>8.2 LLM 显存</td><td>31.2 GB（GQA 后 18.3 GB）</td><td><a href="ch04.html">ch04</a></td></tr>
+        <tr><td>8.3 评估</td><td>A 高 3.98 dB；需 PSNR+FVD+下游收益</td><td><a href="ch07.html">ch07</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">做题顺序建议</div>
+    <ul>
+      <li><b>先做 1.1、1.2、4.4、4.5、7.1、3.1、3.2</b>：这几类是最高频的送分题，必须 0 失误。</li>
+      <li><b>再做 2.1、3.5、4.1、4.2、5.4</b>：需要多步运算，注意保留中间量。</li>
+      <li><b>最后挑战 8.1–8.3</b>：跨章综合，按「参数量 → 显存/FLOPs → 损失/指标」的顺序拆解。</li>
+    </ul>
+  </div>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · 计算题算例专项 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

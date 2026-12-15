@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>考前速查：公式、要点与易错清单 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="DASC7606C 期末考前速查：机器学习基础、反向传播、CNN/Transformer、LLM、具身世界模型、Responsible AI 的公式、对比表与易错清单。">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="chapter-page" data-chapter="cheatsheet">
+
+<header class="chapter-hero" data-no="★">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Cheat Sheet</p>
+    <h1>考前速查：公式、要点与易错清单</h1>
+    <p class="subtitle">全课程高频公式 / 对比结论 / 计算套路 / 答题模板 · 考前 1–2 天只看这一页</p>
+    <ul class="hero-tags">
+      <li><strong>用法</strong> 先背 §1–§4 的公式，再过 §5–§9 的对比与结论，最后做 §10 的易错自测</li>
+      <li><strong>配合</strong> 各章「考点提示」与第 8 章模拟题</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">这份速查表把 8 个模块里最可能出现在期末卷面上的定义、公式、对比结论、计算套路压缩在一起。建议用法：<b>第一遍</b>顺着读，把不熟的点标出来，回到对应章节精读；<b>第二遍</b>只看加粗结论与「易错」；<b>考前最后一遍</b>只看 §10 的易错清单。</p>
+
+  <div class="callout note">
+    <div class="callout-label">配套</div>
+    <p>公式会背之后，务必用 <a href="calc-examples.html"><b>计算题算例专项 Σ</b></a> 把每一类「给定数字求结果」的题亲手算一遍：多分类交叉熵、BCE、softmax、参数量/FLOPs、注意力、LoRA/KV cache、DPO/PPO/GRPO、PSNR、Amdahl/Roofline 等 94 个算例/推导（专项页 44 个 + 各章内联 50 个）都给了「题目→步骤→答案→易错」。各章内联的「算例」色块也与此页呼应。</p>
+    <p>代码看不懂没关系：先看 <a href="python-basics.html"><b>Python / NumPy 速成与代码导读</b></a>，每章代码块下方都有「代码导读」说明这段在做什么、输入输出形状和关键行。</p>
+  </div>
+
+  <h2>1. 机器学习基础：一页公式</h2>
+
+  <h3>1.1 学习目标与优化</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>概念</th><th>公式 / 结论</th><th>备注</th></tr></thead>
+    <tbody>
+      <tr><td>经验风险最小化</td><td>$\hat\theta=\arg\min_\theta \frac1N\sum_{i=1}^N \ell(f_\theta(x_i),y_i)+\lambda\Omega(\theta)$</td><td>$\Omega$ 是正则项，$\lambda$ 是超参</td></tr>
+      <tr><td>梯度下降</td><td>$\theta_{t+1}=\theta_t-\eta\nabla_\theta\mathcal{L}(\theta_t)$</td><td>$\eta$ 过大震荡/发散，过小收敛慢</td></tr>
+      <tr><td>mini-batch SGD</td><td>$\nabla_\theta \frac{1}{B}\sum_{i\in\mathcal{B}}\ell_i$</td><td>$B$ 大→方差小、显存大；$B$ 小→噪声大、可能正则化</td></tr>
+      <tr><td>L2 正则</td><td>$\Omega(\theta)=\frac12\|\theta\|_2^2$，梯度 $\lambda\theta$</td><td>权重衰减；偏好小权重</td></tr>
+      <tr><td>L1 正则</td><td>$\Omega(\theta)=\|\theta\|_1$，次梯度 $\lambda\,\mathrm{sign}(\theta)$</td><td>稀疏解</td></tr>
+      <tr><td>泛化误差</td><td>$R(f)=\mathbb{E}_{(x,y)\sim p_{\text{data}}}[\ell(f(x),y)]$</td><td>训练集上无法直接测量</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout exam">
+    <div class="callout-label">高频结论</div>
+    <ul>
+      <li>过拟合：训练误差低、验证误差高 → 加正则 / 更多数据 / 数据增强 / 早停 / 降模型容量。</li>
+      <li>欠拟合：训练误差也高 → 增容量 / 更强特征 / 减正则 / 训练更久。</li>
+      <li>Dropout 只在训练时开、推理时关（或按 inverted dropout 缩放）；它可看作指数多个子网络的 ensemble。</li>
+      <li>交叉验证：K-fold 用 $K-1$ 折训练、1 折验证；测试集只能在最后用一次。</li>
+    </ul>
+  </div>
+
+  <h3>1.2 分类 / 回归 / 无监督 算法速查</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>算法</th><th>核心公式 / 目标</th><th>关键点</th></tr></thead>
+    <tbody>
+      <tr><td>Logistic 回归</td><td>$p=\sigma(w^\top x+b)$，$\mathcal{L}_{\text{BCE}}=-\frac1N\sum[y\log p+(1-y)\log(1-p)]$</td><td>梯度 $\frac1N\sum(\sigma(z)-y)x$；线性决策边界</td></tr>
+      <tr><td>Softmax 回归</td><td>$p_k=\frac{e^{z_k}}{\sum_j e^{z_j}}$，$\mathcal{L}_{\text{CE}}=-\sum_k y_k\log p_k$</td><td>$\partial\mathcal{L}/\partial z=p-y$；多分类互斥</td></tr>
+      <tr><td>朴素贝叶斯</td><td>$\hat y=\arg\max_y p(y)\prod_j p(x_j|y)$</td><td>条件独立假设；需拉普拉斯平滑；生成式模型</td></tr>
+      <tr><td>kNN</td><td>分类：多数投票；回归：邻居均值</td><td>无训练、推理贵；对尺度敏感；$k$ 小→过拟合</td></tr>
+      <tr><td>决策树 ID3</td><td>信息增益 $IG(D,A)=H(D)-\sum_v\frac{|D_v|}{|D|}H(D_v)$，$H(D)=-\sum_k p_k\log_2 p_k$</td><td>贪心分裂；易过拟合→剪枝、限制深度</td></tr>
+      <tr><td>线性回归</td><td>$\hat w=(X^\top X)^{-1}X^\top y$</td><td>最小二乘；$X^\top X$ 可逆性问题→岭回归</td></tr>
+      <tr><td>K-means</td><td>$\min_{\{c_k\},\{r_{ik}\}}\sum_i\sum_k r_{ik}\|x_i-c_k\|^2$</td><td>交替 assign/update；初始化敏感（k-means++）；非凸</td></tr>
+      <tr><td>PCA</td><td>$\max_{\|v\|=1}\mathrm{Var}(Xv)=v^\top\Sigma v$ → $\Sigma$ 前 $d'$ 个特征向量</td><td>中心化；与 SVD 等价；去相关+降维</td></tr>
+      <tr><td>行为克隆（IL）</td><td>$\min_\pi \mathbb{E}_{(s,a)\sim\mathcal{D}}[\ell(\pi(s),a)]$</td><td>分布漂移：测试时偏离训练分布，误差累积 $O(T^2\epsilon)$</td></tr>
+      <tr><td>DAgger</td><td>$\mathcal{D}\leftarrow\mathcal{D}\cup\{(s,\pi^*(s)):s\sim d_{\pi_i}\}$</td><td>用专家标注 learner 访问到的状态；需可交互专家</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>1.3 评估指标（必背）</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>指标</th><th>公式</th><th>什么时候看</th></tr></thead>
+    <tbody>
+      <tr><td>Accuracy</td><td>$(TP+TN)/(TP+TN+FP+FN)$</td><td>类别均衡</td></tr>
+      <tr><td>Precision</td><td>$TP/(TP+FP)$</td><td>误报代价高（垃圾邮件拦截）</td></tr>
+      <tr><td>Recall</td><td>$TP/(TP+FN)$</td><td>漏报代价高（疾病筛查）</td></tr>
+      <tr><td>F1</td><td>$2PR/(P+R)$</td><td>类别不平衡、兼顾 P/R</td></tr>
+      <tr><td>ROC / AUC</td><td>TPR–FPR 曲线下面积</td><td>与阈值无关，衡量排序</td></tr>
+      <tr><td>Cross-Entropy</td><td>$-\sum_k y_k\log p_k$</td><td>概率输出训练</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>2. 神经网络与反向传播</h2>
+
+  <h3>2.1 前向传播</h3>
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>单样本：$z^{(l)}=W^{(l)}a^{(l-1)}+b^{(l)}$，$a^{(l)}=\sigma(z^{(l)})$，$\hat y=a^{(L)}$。</p>
+    <p>批量：$Z=XW_1^\top+\mathbf{1}b_1^\top$ → $A=\sigma(Z)$；权重约定 <code>(out, in)</code> 时 $X$ 形状 $(B,d)$、$W_1$ 形状 $(h,d)$。</p>
+    <p>参数量：仿射层 $d\to h$ 有 $d\cdot h+h$ 个参数。</p>
+  </div>
+
+  <h3>2.2 激活函数与导数（必背）</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>函数</th><th>表达式</th><th>导数</th><th>特点 / 易错</th></tr></thead>
+    <tbody>
+      <tr><td>Sigmoid</td><td>$\sigma(z)=1/(1+e^{-z})$</td><td>$\sigma'=\sigma(1-\sigma)$</td><td>两端饱和→梯度消失；输出非零均值</td></tr>
+      <tr><td>Tanh</td><td>$\tanh(z)$</td><td>$1-\tanh^2 z$</td><td>零均值，仍饱和</td></tr>
+      <tr><td>ReLU</td><td>$\max(0,z)$</td><td>$\mathbb{1}[z>0]$</td><td>快、缓解梯度消失；可能"死亡 ReLU"</td></tr>
+      <tr><td>Leaky ReLU</td><td>$\max(\alpha z,z)$</td><td>$1$ 或 $\alpha$</td><td>负半轴保留小梯度</td></tr>
+      <tr><td>Softmax</td><td>$p_k=e^{z_k}/\sum_j e^{z_j}$</td><td>$\mathrm{diag}(p)-pp^\top$</td><td>数值上先减 $\max z$</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>2.3 反向传播四件套（考试核心）</h3>
+  <div class="callout formula">
+    <div class="callout-label">推导</div>
+    <p>设上游梯度 $\delta^{(l)}=\partial\mathcal{L}/\partial z^{(l)}$：</p>
+    <p>$$ \delta^{(l)}=\big(W^{(l+1)\top}\delta^{(l+1)}\big)\odot\sigma'(z^{(l)})\qquad (\text{隐藏层}) $$</p>
+    <p>$$ \frac{\partial\mathcal{L}}{\partial W^{(l)}}=\delta^{(l)}a^{(l-1)\top},\quad \frac{\partial\mathcal{L}}{\partial b^{(l)}}=\delta^{(l)}\quad(\text{单样本}) $$</p>
+    <p>批量（mean loss）：$\partial\mathcal{L}/\partial W^{(l)}=\frac1B\delta^{(l)\top}A^{(l-1)}$，其中 $\delta^{(l)}$ 形状 $(B,h)$。</p>
+  </div>
+  <div class="callout formula">
+    <div class="callout-label">输出层梯度（必背）</div>
+    <ul>
+      <li>平方误差 $\mathcal{L}=\frac12\|\hat y-y\|^2$：$\partial\mathcal{L}/\partial\hat y=\hat y-y$。</li>
+      <li>二分类 BCE：$\partial\mathcal{L}/\partial z=\hat y-y$（sigmoid 输出）。</li>
+      <li>多分类 softmax+CE：$\partial\mathcal{L}/\partial z=p-y$（one-hot $y$）。</li>
+      <li>BCE with logits（数值稳定）：$\max(z,0)-zy+\log(1+e^{-|z|})$。</li>
+    </ul>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">必考推导</div>
+    <p>为什么 softmax+交叉熵的梯度是 $p-y$？设 $J=-\sum_i y_i\ln p_i$、$p=\mathrm{softmax}(z)$：</p>
+    <ol class="steps">
+      <li>$\dfrac{\partial J}{\partial p_i}=-\dfrac{y_i}{p_i}$；</li>
+      <li>softmax Jacobian：$\dfrac{\partial p_i}{\partial z_k}=p_i(\delta_{ik}-p_k)$（<b>非对角项 $-p_ip_k$ 不为 0</b>）；</li>
+      <li>链式法则<b>对 $i$ 求和</b>：$\dfrac{\partial J}{\partial z_k}=-\sum_i y_i(\delta_{ik}-p_k)=p_k\sum_i y_i-y_k=p_k-y_k$。</li>
+    </ol>
+    <p>易错：只算对角项 → 错成 $-y_k(1-p_k)$；以 2 为底的对数梯度要除 $\ln2$；batch mean 时梯度为 $(p-y)/B$。完整推导（含 log-softmax 捷径与数值验证）见 <a href="ch02.html#softmax-ce-gradient">第 2 章 §2.6.3</a>。</p>
+  </div>
+
+  <h3>2.4 梯度流与初始化</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>问题</th><th>原因</th><th>对策</th></tr></thead>
+    <tbody>
+      <tr><td>梯度消失</td><td>$\prod$ 连乘小于 1（饱和、小权重）</td><td>ReLU、Xavier/He 初始化、残差、BatchNorm</td></tr>
+      <tr><td>梯度爆炸</td><td>连乘大于 1</td><td>梯度裁剪、合理初始化、残差</td></tr>
+      <tr><td>对称性不破</td><td>隐藏单元初始化相同</td><td>随机初始化（小方差）</td></tr>
+    </tbody>
+  </table></div>
+  <p>Xavier：$\mathrm{Var}(w)=2/(n_{\text{in}}+n_{\text{out}})$；He：$\mathrm{Var}(w)=2/n_{\text{in}}$（配 ReLU）。残差块 $y=x+F(x)$，反传含恒等项 $1$，缓解连乘衰减。</p>
+
+  <h2>3. CNN、Transformer 与视觉</h2>
+
+  <h3>3.1 卷积算术（计算题必考）</h3>
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>输出边长：$O=\left\lfloor\frac{I+2P-K}{S}\right\rfloor+1$（dilation 为 $D$ 时 $K\to D(K-1)+1$）。</p>
+    <p>参数量（一个卷积层）：$K^2\cdot C_{\text{in}}\cdot C_{\text{out}}+C_{\text{out}}$；FC 层：$n_{\text{in}}\cdot n_{\text{out}}+n_{\text{out}}$。</p>
+    <p>FLOPs（一次前向）：$O^2\cdot K^2\cdot C_{\text{in}}\cdot C_{\text{out}}\cdot 2$（乘加算 2）。</p>
+    <p>感受野递推：$R_l=R_{l-1}+(K_l-1)\prod_{i&lt;l}S_i$，$R_0=1$。</p>
+  </div>
+  <div class="callout exam">
+    <div class="callout-label">例题</div>
+    <p>输入 $3\times224\times224$，卷积层 $64$ 个 $3\times3$、stride 1、padding 1：输出 $64\times224\times224$；参数 $3\cdot64\cdot9+64=1792$；FLOPs ≈ $224^2\cdot9\cdot3\cdot64\cdot2\approx1.7\times10^9$。</p>
+  </div>
+
+  <h3>3.2 结构 / 训练技巧</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>组件</th><th>结论</th></tr></thead>
+    <tbody>
+      <tr><td>局部连接 + 权值共享</td><td>参数不随图像尺寸增长；带来平移等变性</td></tr>
+      <tr><td>Pooling</td><td>无参数、降分辨率；max pooling 取局部最大，平均池化平滑</td></tr>
+      <tr><td>BatchNorm</td><td>训练用 batch 统计量，推理用滑动平均；稳定训练、允许更大学习率</td></tr>
+      <tr><td>VGG</td><td>用堆叠 $3\times3$ 代替大核：同感受野、更少参数、更多非线性</td></tr>
+      <tr><td>ResNet</td><td>学习残差 $F(x)=H(x)-x$；恒等 shortcut 改善梯度流与 loss landscape</td></tr>
+      <tr><td>Attention</td><td>$\mathrm{Attn}(Q,K,V)=\mathrm{softmax}(QK^\top/\sqrt{d_k})V$；复杂度 $O(n^2d)$</td></tr>
+      <tr><td>多头</td><td>$h$ 个头在不同子空间并行注意，拼接后投影；$d_k=d/h$ 保持总计算量</td></tr>
+      <tr><td>位置编码</td><td>attention 本身置换不变；正弦/可学习/RoPE 注入位置</td></tr>
+      <tr><td>三种 Transformer</td><td>Encoder-only（BERT 类，理解）、Decoder-only（GPT 类，生成）、Encoder-Decoder（T5，翻译/seq2seq）</td></tr>
+      <tr><td>ViT</td><td>图像切 patch 当 token；数据少时弱于 CNN（缺归纳偏置），大数据下更强</td></tr>
+      <tr><td>CLIP</td><td>图文对比学习（InfoNCE），zero-shot 分类</td></tr>
+      <tr><td>SAM</td><td>promptable segmentation：点/框/掩码 prompt → mask</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>4. LLM 与基础模型</h2>
+
+  <h3>4.1 三阶段训练与目标</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>阶段</th><th>数据 / 目标</th><th>关键点</th></tr></thead>
+    <tbody>
+      <tr><td>预训练</td><td>海量文本，下一 token 交叉熵 $\mathcal{L}_{\text{LM}}=-\sum_t\log p_\theta(x_t|x_{&lt;t})$</td><td>学习世界知识与语言能力；scaling laws</td></tr>
+      <tr><td>SFT</td><td>指令-回答对，同样用 LM loss（只对回答部分计权）</td><td>教格式与指令跟随；覆盖度重要</td></tr>
+      <tr><td>RLHF</td><td>偏好数据→奖励模型→PPO 最大化 $r_\phi$，KL 约束 $\beta\,\mathrm{KL}(\pi_\theta\|\pi_{\text{ref}})$</td><td>PPO 有 clip；reward hacking 风险</td></tr>
+      <tr><td>DPO</td><td>直接用偏好对：$\mathcal{L}=-\log\sigma\big(\beta[\log\frac{\pi_\theta(y_w|x)}{\pi_{\text{ref}}(y_w|x)}-\log\frac{\pi_\theta(y_l|x)}{\pi_{\text{ref}}(y_l|x)}]\big)$</td><td>无需奖励模型与在线 RL；离线、稳定</td></tr>
+      <tr><td>GRPO</td><td>同一 prompt 采样一组回答，用组内均值/标准差归一化优势，无 critic</td><td>DeepSeek-R1 使用；配可验证奖励（RLVR）</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout formula">
+    <div class="callout-label">计算题：LoRA / KV cache / MoE</div>
+    <ul>
+      <li><b>LoRA 参数量</b>：原矩阵 $d_{\text{in}}\times d_{\text{out}}$，LoRA 秩 $r$ → 可训练参数量 $r(d_{\text{in}}+d_{\text{out}})$；相对比例 $=r(d_{\text{in}}+d_{\text{out}})/(d_{\text{in}}d_{\text{out}})$。</li>
+      <li><b>KV cache</b>（每 token）：$2\times L\times n_{\text{kv\_heads}}\times d_{\text{head}}$ 个元素 × 每元素字节数；GQA 让 $n_{\text{kv\_heads}}&lt;n_{\text{heads}}$。</li>
+      <li><b>MoE</b>：总参数大、每 token 只激活 top-$k$ 专家；显存看总参数，算力看激活参数。Mixtral 8×7B 总 46.7B、激活约 12.9B。</li>
+      <li><b>Attention 复杂度</b>：序列 $n$、维度 $d$：$O(n^2d)$ 时间、$O(n^2)$ 注意力矩阵；KV cache 每步 $O(nd)$。</li>
+    </ul>
+  </div>
+
+  <h3>4.2 架构组件对照表（必背）</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>组件</th><th>作用 / 公式</th><th>典型模型</th></tr></thead>
+    <tbody>
+      <tr><td>RMSNorm</td><td>$x/\sqrt{\mathrm{mean}(x^2)+\epsilon}\cdot\gamma$，无均值中心化</td><td>LLaMA、DeepSeek</td></tr>
+      <tr><td>SwiGLU</td><td>$(\mathrm{Swish}(xW_1)\odot xW_3)W_2$，门控 FFN</td><td>LLaMA、PaLM</td></tr>
+      <tr><td>RoPE</td><td>旋转位置编码：$q,k$ 按位置角度旋转，点积含相对位置</td><td>LLaMA、Qwen</td></tr>
+      <tr><td>GQA/MQA</td><td>$n$ 个 query 头共享 $g$ 个 KV 头（$1\le g\le n$），降低 KV cache</td><td>LLaMA-2/3、Mistral</td></tr>
+      <tr><td>FlashAttention</td><td>IO-aware 分块 softmax，不存 $n\times n$ 矩阵；显存线性、速度更快</td><td>GPT 类训练/推理</td></tr>
+      <tr><td>MLA</td><td>低秩压缩 KV 潜向量，推理时展开；大幅降低 KV cache</td><td>DeepSeek-V2/V3</td></tr>
+      <tr><td>MoE</td><td>$y=\sum_{i\in\text{top-}k}g_i(x)E_i(x)$；负载均衡 loss 防专家坍塌</td><td>Mixtral、DeepSeek-V3</td></tr>
+      <tr><td>Mamba/SSM</td><td>状态空间递推：$h_t=Ah_{t-1}+Bx_t,\ y_t=Ch_t$；选择性扫描，线性复杂度</td><td>Mamba、混合架构</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>Scaling laws：Kaplan 近似 $L(N,D)\propto N^{-\alpha}+D^{-\beta}$；Chinchilla 结论——给定算力预算下参数与 token 应同比 Scaling，约 <b>20 token/参数</b> 更优。</p>
+
+  <h2>5. 具身智能：人形机器人 + 世界模型</h2>
+
+  <h3>5.1 人形机器人技术链路</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>环节</th><th>一句话要点</th><th>代表工作</th></tr></thead>
+    <tbody>
+      <tr><td>全身控制（WBC）</td><td>全身动力学 + 接触约束的优化控制（QP/MPC）；低层关节 PD 跟踪</td><td>经典 WBC、MPC</td></tr>
+      <tr><td>PD 控制</td><td>$\tau=K_p(q^\*-q)+K_d(\dot q^\*-\dot q)$</td><td>所有机器人底层</td></tr>
+      <tr><td>运动重定向</td><td>把人体动作（SMPL）映射到机器人关节：最小二乘/优化 + 物理约束</td><td>OmniH2O、HumanPlus</td></tr>
+      <tr><td>Sim2Real RL</td><td>仿真中 PPO 训练 → 域随机化 → 部署真实机器人</td><td>ASAP、FALCON</td></tr>
+      <tr><td>Teacher-Student</td><td>教师用特权信息（速度/摩擦/地形）训练，学生只用可观测信息蒸馏</td><td>OmniH2O、HumanPlus</td></tr>
+      <tr><td>动作模仿/跟踪</td><td>奖励 = 关节/位置/速度跟踪误差 + 正则；BeyondMimic 用动作先验扩展</td><td>ASAP、HITTER</td></tr>
+      <tr><td>VLA</td><td>视觉-语言-动作模型：VLM backbone + 动作头，端到端输出动作</td><td>π0（flow matching）</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout paper">
+    <div class="callout-label">论文一句话</div>
+    <ul>
+      <li><b>ASAP (RSS 2025)</b>：先用仿真预训练，再用真实数据学"残差动力学"对齐仿真与真实，实现敏捷全身技能。</li>
+      <li><b>FALCON</b>：面向力/接触的自适应人形全身控制（强化学习 + 力估计）。</li>
+      <li><b>OmniH2O</b>：统一的人到人形机器人全身遥操作与自主系统：重定向 → 低层 RL 策略 → 部署 → 自主（视觉/语言指令）。</li>
+      <li><b>HumanPlus</b>：低成本人形 + 影子遥操作（人类动作模仿）+ 自主模仿学习。</li>
+      <li><b>Open-TeleVision</b>：沉浸式 VR 遥操作，立体视觉 + 手部跟踪，提升数据采集效率。</li>
+      <li><b>HITTER</b>：乒乓人形；模型规划器（球轨迹）+ 全身控制策略跟踪击球动作。</li>
+      <li><b>BeyondMimic</b>：用扩散/动作先验 + 跟踪策略学习自然的全身动作。</li>
+      <li><b>π0</b>：VLA + flow matching 动作生成，跨机器人泛化。</li>
+    </ul>
+  </div>
+
+  <h3>5.2 世界模型：谱系与评估</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>类别</th><th>代表</th><th>核心做法</th></tr></thead>
+    <tbody>
+      <tr><td>潜空间模型 RL</td><td>World Models (Ha 2018)、Dreamer V3</td><td>VAE 编码 → RSSM 动力学 → 在想象中训练策略</td></tr>
+      <tr><td>视频生成预测</td><td>GenAD、Vista、GAIA-1</td><td>大规模驾驶视频自监督；以视频预测为预训练任务；动作/语言条件</td></tr>
+      <tr><td>几何预测</td><td>ViDAR</td><td>用历史图像预测未来视觉点云，几何监督</td></tr>
+      <tr><td>可靠仿真</td><td>ReSim</td><td>真实+仿真数据联合训练；视频奖励估计；用于策略评估/选择</td></tr>
+      <tr><td>具身 WM + VLA</td><td>RISE、VLAW、WMPO、World-VLA-Loop</td><td>世界模型与策略/价值共同改进，闭环自提升</td></tr>
+    </tbody>
+  </table></div>
+  <p>评估：FVD / PSNR / SSIM（画质）、一致性（物理/几何）、可控性（对动作响应）、下游收益（规划成功率、策略提升）。记住：<b>真实感 ≠ 物理理解</b>，要按下游任务评估。</p>
+
+  <h2>6. Responsible AI（简答/场景题模板）</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>考点</th><th>记忆要点</th></tr></thead>
+    <tbody>
+      <tr><td>NIST AI RMF 四功能</td><td>Govern（治理，贯穿）→ Map（场景/风险识别）→ Measure（评估证据）→ Manage（处置/监控）</td></tr>
+      <tr><td>责任三层级</td><td>模型层（能力/偏见）→ 系统层（检索/工具/权限/记忆）→ 组织层（流程/责任/发布决策）</td></tr>
+      <tr><td>风险陈述模板</td><td>「在【场景】下，【系统】可能因【失效机制】导致【对象】遭受【危害】，可通过【指标/证据】检测，由【负责人】负责」</td></tr>
+      <tr><td>五类失败</td><td>越权/注入、幻觉、偏见、reward hacking、过度拒答/谄媚、回归与分布漂移</td></tr>
+      <tr><td>控制链</td><td>Risk → Control（预防/检测/缓解）→ Evidence（如何验证有效）→ Owner（谁负责）</td></tr>
+      <tr><td>部署判断</td><td>Go / Conditional Go（附条件与监控计划）/ No-Go；最小权限、人类监督、事件响应、回滚、残余风险</td></tr>
+      <tr><td>Prompt injection</td><td>检索内容视为数据、不视为指令；应用层做权限与工具白名单；输入/输出过滤</td></tr>
+      <tr><td>评估原则</td><td>声明范围与分母；开发/测试集分离；对抗测试单独设定威胁模型；格式正确 ≠ 语义正确 ≠ 有权限</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>7. GPU / 算力（附录速记）</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>概念</th><th>公式 / 结论</th></tr></thead>
+    <tbody>
+      <tr><td>Amdahl 定律</td><td>$S=\frac{1}{(1-p)+p/s}$，$p$ 为可并行比例、$s$ 为并行加速；串行部分限制上限</td></tr>
+      <tr><td>Roofline</td><td>性能上限 $=\min(\pi_{\text{peak}},\ \beta\cdot I)$，$I=\text{FLOPs}/\text{Bytes}$（算术强度）</td></tr>
+      <tr><td>CUDA 层次</td><td>grid → block → thread；warp = 32 线程；shared memory 块内共享，寄存器最快</td></tr>
+      <tr><td>SIMT</td><td>32 线程执行同一指令（不同数据）；分支发散降低效率</td></tr>
+      <tr><td>LLM 推理瓶颈</td><td>decode 阶段算术强度低 → memory-bound；KV cache 显存 + 带宽是瓶颈</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>8. 常用计算套路（考试直接套）</h2>
+  <ol class="steps">
+    <li><b>BP 手推</b>：画图 → 标形状 → 从 loss 写 $\partial\mathcal{L}/\partial\hat y$ → 逐层用「上游梯度 × 局部导数」→ 汇总 $\partial W=\delta a^\top$。</li>
+    <li><b>参数量</b>：卷积 $K^2C_{in}C_{out}+C_{out}$；FC $n_{in}n_{out}+n_{out}$；BN $2C$；Embedding $Vd$；注意「bias 是否计」。 </li>
+    <li><b>FLOPs</b>：卷积乘加各一次 → $2\cdot O^2K^2C_{in}C_{out}$；self-attention $O(n^2d)$ 乘 $2$（QK 与 AV）。</li>
+    <li><b>输出尺寸</b>：$O=\lfloor(I+2P-K)/S\rfloor+1$；池化同理。</li>
+    <li><b>Softmax+CE 梯度</b>：先算 $p-y$，再乘上游；数值实现先减 max。</li>
+    <li><b>LoRA/KV cache/MoE</b>：代入上表公式，注意单位（bytes/GB）与 per-token/per-layer 的区别。</li>
+    <li><b>概率/信息</b>：$H(p)=-\sum p\log p$；交叉熵 $=H(p,q)=-\sum p\log q$；KL 非对称、$\ge0$。</li>
+  </ol>
+
+  <h2>9. 高频对比题（能写 3 条差异即可拿分）</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>对比</th><th>关键差异</th></tr></thead>
+    <tbody>
+      <tr><td>GD vs SGD</td><td>全量 vs mini-batch；噪声 vs 精确；显存/收敛速度/泛化权衡</td></tr>
+      <tr><td>L1 vs L2</td><td>稀疏 vs 平滑；几何（菱形 vs 圆）；特征选择 vs 权重衰减</td></tr>
+      <tr><td>Dropout vs 数据增强</td><td>模型侧随机失活 vs 数据侧分布扩展；都近似 ensemble/正则</td></tr>
+      <tr><td>BatchNorm vs LayerNorm</td><td>跨样本 vs 单样本特征；BN 依赖 batch 统计，LN 用于序列/Transformer</td></tr>
+      <tr><td>CNN vs ViT</td><td>局部/平移等变/归纳偏置 vs 全局/数据 hungry/可扩展</td></tr>
+      <tr><td>Encoder-only vs Decoder-only vs Enc-Dec</td><td>双向理解 / 因果生成 / 输入输出序列转换</td></tr>
+      <tr><td>PPO vs DPO</td><td>在线 RL + 奖励模型 + KL vs 离线偏好直接优化（隐式奖励）</td></tr>
+      <tr><td>SFT vs RLHF</td><td>模仿（最大似然） vs 优化偏好（探索+奖励）</td></tr>
+      <tr><td>潜空间 vs 像素空间世界模型</td><td>紧凑、可控、利于规划 vs 真实、可解释、生成质量</td></tr>
+      <tr><td>Model-based vs Model-free RL</td><td>用世界模型规划/想象 vs 直接学策略；样本效率 vs 模型误差</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>10. 易错清单（考前最后 10 分钟看这里）</h2>
+  <div class="callout warn">
+    <div class="callout-label">易错 Top 20</div>
+    <ol>
+      <li>把正则项算进「数据损失」的梯度里——正则梯度是 $\lambda\theta$，不经过模型输出。</li>
+      <li>softmax 求导写成 $\mathrm{diag}(p)$——完整 Jacobian 是 $\mathrm{diag}(p)-pp^\top$。</li>
+      <li>BCE 与 CE 混用；二分类 sigmoid+BCE、多分类 softmax+CE 不要配错。</li>
+      <li>反向传播时忘记乘 $\sigma'(z)$，或对 ReLU 在 $z&lt;0$ 时仍传梯度。</li>
+      <li>矩阵维度搞反：$XW^\top$ 与 $WX$ 的约定要统一（课程用 $(out,in)$ 权重）。</li>
+      <li>batch mean loss 的反向忘记除以 $B$（或重复除）。</li>
+      <li>卷积输出尺寸公式里 stride 与 padding 用错顺序。</li>
+      <li>把「参数量」与「计算量」混为一谈。</li>
+      <li>CNN 参数不随图像尺寸变化——但 FLOPs 随特征图尺寸变化。</li>
+      <li>残差是 $y=F(x)+x$，不是拼接；维度不匹配用 $1\times1$ 卷积投影。</li>
+      <li>BatchNorm 推理用当前 batch 统计量——错，用训练滑动平均。</li>
+      <li>attention 里缩放因子是 $\sqrt{d_k}$ 而非 $d_k$；mask 要在 softmax 前加 $-\infty$。</li>
+      <li>位置编码是加在 embedding 上，不是替换。</li>
+      <li>LoRA 初始化：$A$ 随机、$B=0$（保证初始 $\Delta W=0$）；不要两个都随机。</li>
+      <li>DPO 的 $\beta$ 与 KL 约束方向：$y_w$ 相对参考模型概率升高、$y_l$ 降低。</li>
+      <li>KV cache 的 head 数是 KV 头数（GQA 下小于 Q 头数）。</li>
+      <li>MoE 参数量按总专家算、算力按激活专家算。</li>
+      <li>Amdahl 定律 $p$ 是「可并行时间比例」，不是「并行部分加速比」。</li>
+      <li>世界模型「生成逼真」不等于「预测正确/有用」，评估要看下游任务。</li>
+      <li>RAI 里「解释 ≠ 证明」「benchmark 分数 ≠ 部署许可」「冻结权重 ≠ 冻结系统」三句常考。</li>
+    </ol>
+  </div>
+
+  <h2>11. 论述题四段式模板</h2>
+  <div class="callout note">
+    <div class="callout-label">模板</div>
+    <p><b>①定义</b>：用一句话给出概念的精确定义与符号；<b>②机制</b>：分步骤说明它如何工作（给公式/算法流程）；<b>③对比/证据</b>：与最相近的方法比较 2–3 条差异，或给出实验/理论证据；<b>④局限</b>：说明假设、失败模式、适用边界。最后用一句话回扣题目。</p>
+  </div>
+
+  <p style="margin-top:34px;color:#667085;font-size:14px;">配套：各章「考点提示」色块、第 8 章模拟题、首页的考点地图。祝考试顺利 🎯</p>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · 考前速查 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>
+
+

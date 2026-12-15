@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Python / NumPy 速成与代码导读 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="写给 Python 基础薄弱同学的速成页：30 分钟看懂本资料代码——Python 最小语法、NumPy 形状与广播、矩阵乘法、本资料 25 个高频惯用法、五步读代码法、4 个逐行拆解、常见报错与各章代码难度地图。">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="chapter-page" data-chapter="python">
+
+<header class="chapter-hero" data-no="Py">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Python for Beginners</p>
+    <h1>Python / NumPy 速成与代码导读</h1>
+    <p class="subtitle">写给「代码看不懂」的你：不需要成为程序员，只要看懂形状、循环和公式如何落到数组上</p>
+    <ul class="hero-tags">
+      <li><strong>目标</strong> 30–60 分钟建立读代码的最低知识</li>
+      <li><strong>用法</strong> 先读 §1–§3，再回章节看「代码导读」，遇到不懂的语法回来查 §3 词典</li>
+      <li><strong>结论</strong> 考试考的是思路与公式，不是背语法</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">这份资料里的代码大多是<b>「十几行、只做一件事」</b>的 numpy 小程序：给定输入数组，按公式算一步，再 <code>print</code> 出来。你不需要会写工程代码，只需要认识三件事：<b>① 数组的形状（shape）</b>、<b>② 几个基本运算（加乘、求和、矩阵乘、softmax）</b>、<b>③ 循环和函数怎么写</b>。本页按这个顺序补课，最后给出 4 个逐行拆解和一份「报错急救表」。建议边看边在本地新建 <code>test.py</code> 里照抄运行。</p>
+
+  <div class="callout note">
+    <div class="callout-label">你不需要学的东西</div>
+    <ul>
+      <li>不需要会面向对象设计、装饰器、异步、多线程、环境配置——本资料几乎不用。</li>
+      <li>不需要背 numpy 全部 API——常用的只有 20 来个（§3 给了词典）。</li>
+      <li>不需要 GPU、不需要联网、不需要安装新包（numpy / torch 已装好）。</li>
+    </ul>
+  </div>
+
+  <h2 id="run">0. 先把代码跑起来</h2>
+
+  <h3>0.1 三种运行方式</h3>
+  <ol class="steps">
+    <li><b>新建文件运行（推荐）：</b>用记事本/VSCode 新建 <code>test.py</code>，粘贴代码保存，在终端输入 <code>python test.py</code>，屏幕上就是 <code>print</code> 的输出。</li>
+    <li><b>交互式运行：</b>终端输入 <code>python</code> 进入 <code>&gt;&gt;&gt;</code> 提示符，逐行粘贴代码；适合做小实验（按 <code>Ctrl+Z</code> 回车退出 Windows，或 <code>exit()</code>）。</li>
+    <li><b>Jupyter / VSCode Notebook：</b>把代码粘进单元格，按 <code>Shift+Enter</code>。输出会直接显示在单元格下面。</li>
+  </ol>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">本页 §0</span></p>
+    <p><b>这段在做什么：</b>验证你的 Python 环境能用 numpy。</p>
+    <div class="code-block"><pre><code class="language-python">import numpy as np          # 导入 numpy，起个别名 np（全资料统一这么写）
+
+a = np.array([1, 2, 3])     # 把 Python 列表变成 numpy 数组
+print(a)                    # 输出: [1 2 3]
+print(a.shape)              # 输出: (3,)  → 形状：3 个数的一维数组
+print(a * 2)                # 输出: [2 4 6] → 每个元素乘 2（逐元素运算）
+</code></pre></div>
+    <p><b>看到什么算成功：</b>没有红色报错、三行输出如上。<b>报错</b> <code>ModuleNotFoundError: No module named 'numpy'</code> 说明用错了 Python 环境（换 <code>python</code> 的路径，或直接用课程环境）。</p>
+    <p><b>记住：</b><code>print(x)</code> 是最重要的调试工具——不确定某个变量是什么，就 <code>print(x)</code> 或 <code>print(x.shape)</code>。</p>
+  </div>
+
+  <h3>0.2 读懂报错信息（只看出错行和错误类型）</h3>
+  <p>Python 报错会打印一大段英文，但只需要看最后两行：<b>哪一行</b>（<code>File "test.py", line 3</code>）和<b>错误类型</b>（最后一行冒号前）。常见错误类型见 §6。</p>
+
+  <h2 id="py-syntax">1. Python 最小语法（够看懂本资料即可）</h2>
+
+  <h3 id="py-vars">1.1 变量、数字、字符串</h3>
+  <p>Python 不需要声明类型，直接赋值；<code>#</code> 后面是注释（不会执行）。</p>
+  <div class="code-block"><pre><code class="language-python">x = 3                # 整数
+y = 0.5              # 浮点数
+name = "softmax"     # 字符串，单双引号都行
+flag = True          # 布尔值 True/False（注意大写）
+z = None             # 空值
+
+print(x + y)         # 3.5
+print(f"x={x}, y={y}")   # f-string：把变量塞进字符串 → x=3, y=0.5
+</code></pre></div>
+  <p><b>幂运算与整数除法：</b><code>2 ** 10</code> 是 $2^{10}$；<code>7 // 2</code> 得 3（整除），<code>7 % 2</code> 得 1（取余），<code>7 / 2</code> 得 3.5。</p>
+
+  <h3 id="py-list">1.2 列表、字典、切片</h3>
+  <div class="code-block"><pre><code class="language-python">xs = [10, 20, 30, 40]       # 列表（list）
+xs[0]                       # 10  → Python 下标从 0 开始！
+xs[-1]                      # 40  → 负数表示从末尾数
+xs[1:3]                     # [20, 30] → 左闭右开：含下标 1，不含 3
+xs.append(50)               # 末尾追加一个元素
+
+d = {"lr": 0.1, "epochs": 10}   # 字典（dict）：键 → 值
+d["lr"]                         # 0.1
+</code></pre></div>
+
+  <h3 id="py-control">1.3 条件、循环</h3>
+  <div class="code-block"><pre><code class="language-python">loss = 0.35
+if loss &lt; 0.5:              # 注意冒号
+    print("还不错")         # 缩进 4 个空格 = 属于 if 的代码块
+else:
+    print("再练练")
+
+for i in range(3):          # i = 0, 1, 2
+    print(i)
+
+for i, x in enumerate([10, 20, 30]):   # 同时拿到下标和值
+    print(i, x)
+
+for name, value in {"a": 1, "b": 2}.items():   # 遍历字典
+    print(name, value)
+</code></pre></div>
+  <p><b>缩进就是语法：</b>Python 用缩进（通常 4 个空格）表示"这些行属于上面的语句"。缩进错了会报 <code>IndentationError</code>。</p>
+
+  <h3 id="py-func">1.4 函数：把一段计算打包</h3>
+  <div class="code-block"><pre><code class="language-python">def softmax_one(z):
+    """输入一个列表，返回 softmax 概率（演示用，简化版）。"""
+    e = [2.718281828 ** v for v in z]   # 列表推导式：对每个 v 算 e^v
+    s = sum(e)                          # 求和
+    return [v / s for v in e]           # 每一项除以总和
+
+p = softmax_one([2.0, 1.0, 0.1])
+print(p)                                # [0.659..., 0.242..., 0.098...]
+</code></pre></div>
+  <p><code>def 函数名(参数):</code> 定义函数，<code>return</code> 返回结果。<b>本资料里绝大多数代码都是"定义一个函数 + 在文件末尾调用它 + print 结果"这个结构。</b></p>
+
+  <h3 id="py-class">1.5 类（只在少数玩具代码里出现）</h3>
+  <p>看到 <code>class Foo:</code> 和 <code>def __init__(self, ...)</code> 不要慌：它只是"把几个变量和函数打成一个包"。本资料用它来模拟一个小环境（比如一个网格世界）。<b>你只要知道 <code>self.x</code> 表示"这个对象自己的 x"即可。</b></p>
+
+  <h3 id="py-import">1.6 import 与常见库</h3>
+  <div class="code-block"><pre><code class="language-python">import numpy as np              # 数值计算（本资料 90% 的代码）
+import matplotlib.pyplot as plt # 画图（自制插图才用）
+import torch                    # 深度学习框架（第 2/4/7 章的 PyTorch 平行实现）
+from math import log, exp       # 从 math 库拿两个函数
+</code></pre></div>
+
+  <h2 id="numpy">2. NumPy 核心：把公式变成数组运算</h2>
+  <p>深度学习的代码之所以"看起来短"，是因为 numpy 把循环藏进了数组运算。你只需要盯住两件事：<b>shape（形状）</b>和<b>运算逐元素还是矩阵乘</b>。</p>
+
+  <h3 id="shape">2.1 形状 shape：一切的基础</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>形状</th><th>含义</th><th>例子</th></tr></thead>
+    <tbody>
+      <tr><td><code>(3,)</code></td><td>3 个数的一维数组（向量）</td><td><code>np.array([1,2,3])</code></td></tr>
+      <tr><td><code>(2, 3)</code></td><td>2 行 3 列的矩阵</td><td><code>np.zeros((2,3))</code></td></tr>
+      <tr><td><code>(4, 3)</code></td><td>batch=4 个样本、每个 3 维特征</td><td><code>X.shape</code></td></tr>
+      <tr><td><code>(4, 3, 2)</code></td><td>4 个样本、每个是 3×2 的矩阵</td><td>图像/序列数据常用</td></tr>
+    </tbody>
+  </table></div>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+a = np.array([1, 2, 3])        # shape (3,)
+B = np.zeros((2, 3))           # 2 行 3 列全 0
+C = np.ones((4, 3))            # 4 行 3 列全 1
+D = np.arange(6)               # [0 1 2 3 4 5]
+E = D.reshape(2, 3)            # 变成 2×3（元素总数不变：6 = 2*3）
+
+print(a.shape, B.shape, E.shape)   # (3,) (2, 3) (2, 3)
+print(E.T.shape)                    # (3, 2)  → 转置：行列互换
+</code></pre></div>
+
+  <h3 id="add-mul">2.2 逐元素运算 vs 矩阵乘法（最容易混）</h3>
+  <div class="callout warn">
+    <div class="callout-label">一张表分清</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>写法</th><th>含义</th><th>要求</th></tr></thead>
+      <tbody>
+        <tr><td><code>a + b</code>, <code>a * b</code>, <code>a / b</code></td><td><b>逐元素</b>运算</td><td>形状相同或可广播</td></tr>
+        <tr><td><code>a @ b</code> 或 <code>np.dot(a,b)</code></td><td><b>矩阵乘法</b></td><td><code>(m,k) @ (k,n) → (m,n)</code></td></tr>
+        <tr><td><code>np.sum(a)</code></td><td>所有元素求和 → 标量</td><td>—</td></tr>
+        <tr><td><code>np.sum(a, axis=1)</code></td><td>按行求和（每行变成一个数）</td><td><code>(m,n) → (m,)</code></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+a = np.array([1, 2, 3])
+b = np.array([10, 20, 30])
+print(a * b)        # [10 40 90]   ← 逐元素相乘（不是内积）
+print(np.sum(a * b))# 140          ← 这才是内积
+
+W = np.array([[1, 2], [3, 4]])   # (2,2)
+x = np.array([1, 1])             # (2,)
+print(W @ x)                     # [3 7]  ← 矩阵乘向量：每行与 x 点积
+print(W * x)                     # 逐元素 + 广播：x 被复制成两行
+</code></pre></div>
+
+  <h3 id="axis">2.3 axis 与 keepdims：沿哪个方向压缩</h3>
+  <p><code>axis=0</code> 是"跨行"（对每一列操作，结果长度=列数）；<code>axis=1</code> 是"跨列"（对每一行操作，结果长度=行数）；<code>axis=-1</code> 表示最后一维。记忆法：<b>axis 指"被消掉的那一维"</b>。</p>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+A = np.array([[1, 2, 3],
+              [4, 5, 6]])        # shape (2,3)
+
+print(np.sum(A, axis=0))         # [5 7 9]   把行消掉 → 每列一个数，shape (3,)
+print(np.sum(A, axis=1))         # [6 15]    把列消掉 → 每行一个数，shape (2,)
+print(np.sum(A, axis=1, keepdims=True))   # [[6],[15]] shape (2,1) 保留维度
+
+# softmax 里为什么用 keepdims=True：为了能"每行减自己的最大值"
+m = np.max(A, axis=1, keepdims=True)      # (2,1)，每行的最大值
+print(A - m)                              # (2,3) 与 (2,1) 广播：每行减自己的 m
+</code></pre></div>
+
+  <h3 id="broadcast">2.4 广播 broadcasting：形状不同也能算</h3>
+  <p>规则（从右往左比）：<b>维度相等 → 可以；某维是 1 → 拉伸；缺失 → 补 1</b>。例如 <code>(2,3)</code> 与 <code>(3,)</code> 可以，<code>(2,1)</code> 与 <code>(2,3)</code> 也可以。</p>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+X = np.array([[1, 2, 3], [4, 5, 6]])   # (2,3) 两个样本，每个 3 维
+w = np.array([0.1, 0.2, 0.3])          # (3,)  每个特征一个权重
+print(X * w)       # 每行都乘同一个 w（广播），shape (2,3)
+print(X + 1)       # 标量广播，每个元素 +1
+# 想让 w 当作"列向量"来乘，可以写 w[:, None] 或 w.reshape(3,1)，形状 (3,1)
+</code></pre></div>
+
+  <h3 id="index">2.5 索引与布尔掩码</h3>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+z = np.array([2.0, 1.0, 0.1])
+
+print(z[0], z[-1])               # 2.0 0.1
+print(z[np.array([0, 2])])       # [2.0 0.1] 取第 0、2 个
+mask = z &gt; 0.5                  # [True, True, False]
+print(z[mask])                   # [2.0 1.0] 只取满足条件的位置
+print(np.maximum(0, z))          # [2.0 1.0 0.0]  ← ReLU！
+print(np.argmax(z))              # 0  → 最大值的位置（分类预测类别）
+</code></pre></div>
+
+  <h3 id="random">2.6 随机数、常用数学函数</h3>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+rng = np.random.default_rng(0)        # 固定随机种子，保证每次结果一样
+W = rng.normal(0, 0.1, size=(3, 4))   # 均值 0、标准差 0.1、形状 (3,4) 的随机矩阵
+y = rng.integers(0, 3, size=5)        # 5 个 0/1/2 的整数（分类标签）
+
+z = np.array([1.0, 2.0, 3.0])
+print(np.exp(z))        # e^z
+print(np.log(z))        # 自然对数
+print(np.sqrt(z))       # 开方
+print(np.clip(z, 1.5, 2.5))   # 截断到 [1.5, 2.5]
+</code></pre></div>
+  <p><b>两个注意点：</b>① 本资料用 <code>np.log</code>（自然对数）计算交叉熵；有些代码用 <code>np.log2</code>，数值会不同。② 看到 <code>1e-8</code> 表示 $10^{-8}$，用来防止除以 0 或 log(0)。</p>
+
+  <h2 id="idioms">3. 本资料 25 个高频惯用法词典</h2>
+  <p>下面这些写法在整套资料里反复出现。看不懂某一行时，先来这里查；查不到就 <code>print</code> 一下对应的变量和 <code>.shape</code>。</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>写法</th><th>含义（大白话）</th><th>在哪见</th></tr></thead>
+    <tbody>
+      <tr><td><code>np.array([...])</code></td><td>把列表变成数组</td><td>所有章</td></tr>
+      <tr><td><code>x.shape</code> / <code>.reshape(a,b)</code></td><td>形状 / 变形（元素总数不变）</td><td>所有章</td></tr>
+      <tr><td><code>x.T</code></td><td>转置（行列互换）</td><td>ch02/ch03</td></tr>
+      <tr><td><code>A @ B</code></td><td>矩阵乘法（不是逐元素！）</td><td>所有章</td></tr>
+      <tr><td><code>A * B</code></td><td>逐元素相乘（可广播）</td><td>所有章</td></tr>
+      <tr><td><code>X.T @ X</code></td><td>正规方程里的 $X^\top X$</td><td>ch01</td></tr>
+      <tr><td><code>np.eye(K)</code></td><td>K×K 单位矩阵（常用它把标签变成 one-hot）</td><td>ch01/ch02</td></tr>
+      <tr><td><code>np.eye(K)[y]</code></td><td>用整数标签数组取行 → one-hot 矩阵</td><td>ch02</td></tr>
+      <tr><td><code>np.sum(x, axis=1, keepdims=True)</code></td><td>按行求和并保留维度（便于广播）</td><td>ch01/ch02</td></tr>
+      <tr><td><code>x - x.max(axis=-1, keepdims=True)</code></td><td>softmax 前的数值稳定操作</td><td>ch02/ch04</td></tr>
+      <tr><td><code>np.exp(x) / np.exp(x).sum(...)</code></td><td>softmax 本体</td><td>ch01/ch02</td></tr>
+      <tr><td><code>np.maximum(0, z)</code></td><td>ReLU</td><td>ch02/ch03</td></tr>
+      <tr><td><code>(z &gt; 0)</code></td><td>布尔数组，ReLU 反向用的掩码</td><td>ch02</td></tr>
+      <tr><td><code>p[np.arange(B), y]</code></td><td>第 b 个样本取它真实类别的概率（高级索引）</td><td>ch02/ch04</td></tr>
+      <tr><td><code>np.log(p + 1e-8)</code></td><td>防 log(0) 的平滑</td><td>ch01</td></tr>
+      <tr><td><code>np.argmax(p, axis=1)</code></td><td>每行概率最大的类别（预测）</td><td>ch01/ch03</td></tr>
+      <tr><td><code>np.mean(...)</code> / <code>np.std(...)</code></td><td>均值 / 标准差</td><td>ch02/ch06</td></tr>
+      <tr><td><code>np.linalg.solve(A, b)</code></td><td>解线性方程组 $Ax=b$（正规方程用它）</td><td>ch01</td></tr>
+      <tr><td><code>np.linalg.eigh(C)</code></td><td>对称矩阵特征分解（PCA 用它）</td><td>ch01</td></tr>
+      <tr><td><code>rng.normal(0, 1, size=(m,n))</code></td><td>正态随机数组（初始化权重/采样）</td><td>ch02/ch04</td></tr>
+      <tr><td><code>rng = np.random.default_rng(0)</code></td><td>固定随机种子 → 结果可复现</td><td>全站</td></tr>
+      <tr><td><code>for b in range(B):</code></td><td>对每个样本循环一次</td><td>ch02/ch05</td></tr>
+      <tr><td><code>for i, (x, y) in enumerate(zip(A, B)):</code></td><td>同时遍历两个列表（带下标）</td><td>ch05/ch07</td></tr>
+      <tr><td><code>def f(x, lr=0.1):</code></td><td>函数 + 默认参数（不传就用 0.1）</td><td>全站</td></tr>
+      <tr><td><code>return</code> / <code>print</code></td><td>返回结果 / 打印出来看</td><td>全站</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2 id="read-code">4. 五步读代码法（拿到任何一段代码都这么读）</h2>
+  <ol class="steps">
+    <li><b>先看输入输出，不看细节。</b>找 <code>def</code> 的参数和 <code>return</code>，或看文件末尾"造数据 → 调函数 → print"的三行。搞清楚：输入是什么形状、输出是什么。</li>
+    <li><b>找它对应哪条公式。</b>每个代码块上方或「代码说明」里都写了对应公式编号。例如看到 <code>np.exp(z) / ...</code> 就是 softmax，看到 <code>X.T @ (X @ w - y) / B</code> 就是线性回归梯度。</li>
+    <li><b>认准两个维度：</b>哪一维是 batch（样本数 B），哪一维是特征/类别（d 或 K）。看到 <code>axis=1</code> 通常就是"每个样本内部"的求和/最大值。</li>
+    <li><b>看 print 的输出注释。</b>作者通常把关键量 <code>print</code> 出来（如 <code>print(p, loss)</code>），旁边注释写着预期输出；对照数字就能确认自己理解对不对。</li>
+    <li><b>改一个数字再跑。</b>把输入改掉、把 batch 改成 1、把 print 加在中间变量上——这是最快建立直觉的方式，比盯着看有效 10 倍。</li>
+  </ol>
+
+  <div class="callout intuition">
+    <div class="callout-label">例子：用五步法读 softmax</div>
+    <p>看到 <code>p = np.exp(z - z.max(axis=-1, keepdims=True)); p = p / p.sum(axis=-1, keepdims=True)</code>：①输入 <code>z</code> 形状 (B,K)，输出 <code>p</code> 同形状；②公式是 softmax；③<code>axis=-1</code> = 在类别维上操作，所以每个样本的概率和是 1；④<code>z.max(...)</code> 只是数值稳定；⑤把 z 改成 <code>[[2,1,0.1]]</code> 跑一下，看输出是否为 <code>[[0.659,0.242,0.099]]</code>。</p>
+  </div>
+
+  <h2 id="walkthrough">5. 四个逐行拆解（最典型的代码）</h2>
+
+  <h3 id="walk-softmax">5.1 拆解一：softmax + 交叉熵 + 梯度（12 行）</h3>
+  <p>对应讲义：多分类交叉熵（第 1、2 章）。这是全资料最基础的一段代码，务必看懂。</p>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+def softmax_ce(z, y):
+    """z: (K,) 一个样本的 K 个 logits；y: 真实类别下标（0 到 K-1）。返回 (概率, 损失, 梯度)。"""
+    # ① 数值稳定：减去最大值。只影响计算过程，数学上 softmax( z - m ) == softmax( z )
+    z_shift = z - np.max(z)
+
+    # ② softmax：先取指数，再除以总和
+    e = np.exp(z_shift)           # (K,) 每个类别的"未归一化分数"
+    p = e / np.sum(e)             # (K,) 概率，和为 1
+
+    # ③ 交叉熵：只取真实类别的概率。np.log 是自然对数
+    loss = -np.log(p[y])          # 标量
+
+    # ④ 梯度：p 减去 one-hot(y)，只有真实类别那一项会减 1
+    grad = p.copy()               # 先复制一份概率（避免改到 p）
+    grad[y] -= 1.0                # 真实类别减 1 → p[y]-1；其余保持不变
+    return p, loss, grad
+
+z = np.array([2.0, 1.0, 0.1])
+y = 1                              # 真实类别是第 2 类（下标 1）
+p, loss, grad = softmax_ce(z, y)
+
+print("p    =", p.round(4))        # [0.659  0.2424 0.0986]
+print("loss =", round(loss, 4))    # 1.417
+print("grad =", grad.round(4))     # [0.659  -0.7576 0.0986]
+</code></pre></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>代码</th><th>逐行解释</th></tr></thead>
+    <tbody>
+      <tr><td><code>z - np.max(z)</code></td><td>把 logits 整体平移，最大的变成 0。softmax 结果不变，但 <code>np.exp</code> 不会溢出。</td></tr>
+      <tr><td><code>e / np.sum(e)</code></td><td>逐元素除以一个标量（广播）。结果每个数在 (0,1)，总和 1。</td></tr>
+      <tr><td><code>p[y]</code></td><td>用整数下标取第 y 个概率。交叉熵对 one-hot 标签只剩这一项。</td></tr>
+      <tr><td><code>-np.log(p[y])</code></td><td>概率越接近 1，−ln 越接近 0；越接近 0，损失越大。</td></tr>
+      <tr><td><code>grad = p.copy()</code></td><td>复制数组。若写 <code>grad = p</code>，改 grad 会同时改掉 p（Python 变量是引用），后面 print p 就不对了。</td></tr>
+      <tr><td><code>grad[y] -= 1.0</code></td><td>one-hot 的 1 在位置 y，所以 p−onehot 只有这里减 1。这就是 §第 2 章推导的结论。</td></tr>
+      <tr><td><code>.round(4)</code></td><td>每个元素保留 4 位小数，只为输出好看。</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="walk-mlp">5.2 拆解二：两层 MLP 前向 + 反向（30 行）</h3>
+  <p>对应讲义：反向传播（第 2 章）。这是"手写反向传播"的标准模板，看懂它，其他网络的 BP 都是同一个套路。</p>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+rng = np.random.default_rng(0)
+
+# ---------- 0) 造数据：B=4 个样本，输入 d=3 维，输出 K=2 类 ----------
+X = rng.normal(size=(4, 3))        # (4,3)
+y = np.array([0, 1, 1, 0])         # (4,) 每个样本的真实类别
+
+# ---------- 1) 参数：输入 3 → 隐藏 5 (ReLU) → 输出 2 ----------
+W1 = rng.normal(size=(5, 3)) * 0.1   # (5,3)  行=输出神经元，列=输入维度
+b1 = np.zeros(5)                     # (5,)
+W2 = rng.normal(size=(2, 5)) * 0.1   # (2,5)
+b2 = np.zeros(2)                     # (2,)
+
+# ---------- 2) 前向：X → Z1 → A1 → Z2 → P ----------
+Z1 = X @ W1.T + b1     # (4,3)@(3,5)=(4,5)，再加 (5,) 广播
+A1 = np.maximum(Z1, 0) # ReLU，(4,5)
+Z2 = A1 @ W2.T + b2    # (4,5)@(5,2)=(4,2)  → 每个样本 2 个 logits
+# softmax（按行）：减行最大 → exp → 除以行和
+E = np.exp(Z2 - Z2.max(axis=1, keepdims=True))
+P = E / E.sum(axis=1, keepdims=True)     # (4,2)，每行和为 1
+
+# ---------- 3) 损失：平均交叉熵。P[np.arange(4), y] 取每个样本真实类的概率 ----------
+losses = -np.log(P[np.arange(4), y])     # (4,)
+loss = losses.mean()                     # 标量
+
+# ---------- 4) 反向：从 loss 往回推梯度 ----------
+Y = np.eye(2)[y]                  # (4,2) one-hot
+G2 = (P - Y) / 4                  # (4,2)  softmax+CE 的梯度，再乘 1/B（mean loss）
+dW2 = G2.T @ A1                   # (2,4)@(4,5)=(2,5)  ∂loss/∂W2
+db2 = G2.sum(axis=0)              # (2,)
+G1 = (G2 @ W2) * (Z1 &gt; 0)        # (4,5) 回传过 W2，再乘 ReLU 掩码
+dW1 = G1.T @ X                    # (5,4)@(4,3)=(5,3)  ∂loss/∂W1
+db1 = G1.sum(axis=0)              # (5,)
+
+print("loss =", round(float(loss), 4))
+print("dW2.shape =", dW2.shape, " dW1.shape =", dW1.shape)
+</code></pre></div>
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应 §2.2 / §3 词典</span></p>
+    <p><b>这段在做什么：</b>4 个样本过一层 ReLU 隐藏层、再输出 2 类概率，算平均交叉熵，然后手写反向传播得到每个参数的梯度（不调用任何框架）。</p>
+    <p><b>怎么读（按顺序看 5 个关键行）：</b></p>
+    <ul>
+      <li><code>X @ W1.T</code>：为什么转置？因为约定权重形状是 (输出, 输入)，而 X 是 (样本, 输入)，转置后 (输入, 输出) 才能相乘。<b>看到 <code>.T</code> 先想"为了对齐形状"。</b></li>
+      <li><code>+ b1</code>：b1 形状 (5,)，会自动广播到 4 行——每个样本加同一个偏置。</li>
+      <li><code>E / E.sum(axis=1, keepdims=True)</code>：按行归一化，所以每行是概率分布。少了 <code>keepdims=True</code> 会变成 (4,) 而无法广播。</li>
+      <li><code>P[np.arange(4), y]</code>：第 b 行取第 y[b] 列。这是"取每个样本真实类概率"的固定写法。</li>
+      <li><code>G2 = (P - Y) / 4</code>：来自你刚学的推导（p−y），再除 batch 大小；<b>后面所有梯度都由它连锁得到</b>。</li>
+    </ul>
+    <p><b>预期输出：</b><code>loss</code> 是一个 0.6 左右的数；<code>dW2.shape=(2,5)</code>、<code>dW1.shape=(5,3)</code>，和对应的 W 形状一致（这是判断反向写对没有的通用检查）。</p>
+    <p><b>看不懂的语法：</b>@ 与 .T → §2.2；axis/keepdims → §2.3；广播 → §2.4；布尔掩码 <code>(Z1 &gt; 0)</code> → §2.5。更详细的推导 + 数值例子见 <a href="ch02.html">第 2 章</a>。</p>
+  </div>
+
+  <h3 id="walk-lora">5.3 拆解三：LoRA 的一层（10 行）</h3>
+  <p>对应讲义：参数高效微调（第 4 章）。核心就一句：<b>不训练原来的大矩阵 W，而是训练两个小矩阵 A、B，用 B@A 当作增量。</b></p>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+d_in, d_out, r = 4096, 4096, 8        # 原矩阵 4096×4096，LoRA 秩 r=8
+W = np.zeros((d_out, d_in))           # 假装这是预训练权重（实际是训好的，这里省略）
+A = np.random.default_rng(0).normal(0, 0.01, size=(d_out, r))   # (d_out, r)
+B = np.zeros((r, d_in))               # (r, d_in)   ← B 初始化为 0！
+
+x = np.random.default_rng(1).normal(size=(d_in,))   # 输入向量 (d_in,)
+
+h_base = W @ x                         # 原模型输出 (d_out,)
+h_lora = W @ x + (A @ (B @ x)) * (16 / r)   # 加 LoRA 增量；16/r = α/r 是缩放系数
+
+print("原始:", h_base.shape, " LoRA 后:", h_lora.shape)
+print("LoRA 参数量:", A.size + B.size, " 占原矩阵:", (A.size + B.size) / W.size)
+</code></pre></div>
+  <p><b>逐行要点：</b>① <code>A</code> 形状 (d_out, r)、<code>B</code> 形状 (r, d_in)，相乘得到 (d_out, d_in)，和 W 同形；② <b>B 初始化为 0</b>，所以训练开始时增量 B@A=0，不破坏原模型；③ 参数量 = d_out·r + r·d_in = 65,536，只有原矩阵的 0.39%；④ 推理时可以把 <code>A@B</code> 合并回 W，不增加计算。</p>
+
+  <h3 id="walk-dpo">5.4 拆解四：DPO 损失（12 行）</h3>
+  <p>对应讲义：对齐（第 4 章）。看不懂公式时，先看这段最朴素的实现：都是"取对数、相减、sigmoid、取负 log"。</p>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+def dpo_loss(logp_theta_w, logp_ref_w, logp_theta_l, logp_ref_l, beta=0.1):
+    """w = 更受偏好的回答，l = 较差的回答；logp_* 是各模型对该回答的 log 概率之和。"""
+    # ① 隐式奖励差：策略相对参考模型，对 w 与 l 的"提升幅度"之差
+    margin = beta * ((logp_theta_w - logp_ref_w) - (logp_theta_l - logp_ref_l))
+
+    # ② 用 sigmoid 把 margin 变成概率，取负对数就是 DPO 损失
+    loss = -np.log(1 / (1 + np.exp(-margin)))
+
+    # ③ 用于反传的权重：σ(-margin)，margin 越大越接近 0
+    weight = 1 / (1 + np.exp(margin))
+    return loss, weight
+
+loss, w = dpo_loss(-1.0, -1.2, -2.0, -1.5)
+print("margin = 0.07, loss ≈", round(float(loss), 4), " weight ≈", round(float(w), 4))
+</code></pre></div>
+  <p><b>逐行要点：</b>① 四个 <code>logp</code> 都是标量（对整条回答的 log 概率求和）；② 先算"策略比参考模型好多少"，再对 w/l 相减；③ <code>1/(1+exp(-margin))</code> 就是 sigmoid，<code>-log</code> 就是交叉熵；④ margin=0 时 loss=ln2≈0.693（模型分不清好坏），margin 越大 loss 越小。</p>
+
+  <h2 id="errors">6. 报错急救表</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>报错关键词</th><th>意思</th><th>怎么办</th></tr></thead>
+    <tbody>
+      <tr><td><code>NameError: name 'np' is not defined</code></td><td>没导入 numpy 或拼错</td><td>文件第一行加 <code>import numpy as np</code></td></tr>
+      <tr><td><code>IndentationError</code></td><td>缩进不一致</td><td>统一用 4 个空格；if/for/def 后面必须有缩进块</td></tr>
+      <tr><td><code>SyntaxError: invalid syntax</code></td><td>语法错误（少冒号/括号不配对/中文标点）</td><td>检查上一行结尾有没有 <code>:</code>；把中文 <code>，（）</code> 换成英文</td></tr>
+      <tr><td><code>IndexError: index 3 is out of bounds</code></td><td>下标越界</td><td>数组长度是 3 时最大下标是 2；从 0 开始数</td></tr>
+      <tr><td><code>ValueError: shapes ... not aligned</code></td><td>矩阵乘法形状对不上</td><td>打印两个矩阵的 <code>.shape</code>，乘法要求左边列数 = 右边行数</td></tr>
+      <tr><td><code>ValueError: operands could not be broadcast</code></td><td>逐元素运算形状不兼容</td><td>对比 shape，必要时 <code>reshape</code> 或 <code>[:, None]</code> 加一维</td></tr>
+      <tr><td>结果是 <code>nan</code></td><td>数值溢出/除以 0/log(0)</td><td>softmax 先减 max；log 里加 <code>1e-8</code>；检查学习率是否太大</td></tr>
+      <tr><td><code>RuntimeWarning: overflow encountered</code></td><td><code>exp</code> 太大</td><td>同 nan 处理：先减最大值 / 用 logits 稳定形式</td></tr>
+      <tr><td>没有输出就结束</td><td>没写 <code>print</code>，或函数定义了却没调用</td><td>在文件末尾加 <code>print(...)</code> 调用</td></tr>
+      <tr><td>输出全是 0 / 形状不对</td><td>常见于忘了 <code>keepdims</code>、或整个 batch 用一个标量统计量</td><td>按行/列的单位核对 §2.3 的 axis 表</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2 id="code-map">7. 各章代码难度地图（先读哪些）</h2>
+  <p>不需要按章全部读完代码。按下面的难度顺序挑"性价比最高"的读：</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>章节</th><th>主要代码</th><th>难度</th><th>建议</th></tr></thead>
+    <tbody>
+      <tr><td><a href="ch01.html">第 1 章</a>（12 段）</td><td>logistic / softmax 交叉熵、朴素贝叶斯、kNN、ID3、正规方程、k-means、PCA、DAgger</td><td><span class="pill teal">★★☆</span></td><td><b>先读</b> softmax 交叉熵与 k-means、PCA；这些最像考试题</td></tr>
+      <tr><td><a href="ch02.html">第 2 章</a>（11 段）</td><td>从零 MLP 前向+反向、梯度检验、梯度流实验、PyTorch 对照</td><td><span class="pill orange">★★★</span></td><td>先看本页 §5.2 拆解，再回第 2 章看完整版；其余可先跳过</td></tr>
+      <tr><td><a href="ch03.html">第 3 章</a>（13 段）</td><td>naive conv / im2col、维度计算器、pooling、BN、attention、多头、ViT</td><td><span class="pill teal">★★☆</span></td><td>优先 conv 维度/参数量计算器与 attention 小例子</td></tr>
+      <tr><td><a href="ch04.html">第 4 章</a>（12 段）</td><td>attention mask、BPE、LoRA、MoE 路由、KV cache、BT 奖励、PPO、DPO、GRPO</td><td><span class="pill orange">★★☆–★★★</span></td><td>先 LoRA（§5.3）和 DPO（§5.4）拆解；PPO/GRPO 看公式即可</td></tr>
+      <tr><td><a href="ch05.html">第 5 章</a>（8 段）</td><td>PD 控制、奖励函数、DR、teacher-student、PPO、DLS-IK、retargeting</td><td><span class="pill teal">★★☆</span></td><td>PD 与 IK 很直觉，优先；PPO 那段看懂 clip 即可</td></tr>
+      <tr><td><a href="ch06.html">第 6 章</a>（12 段）</td><td>公平性指标、ECE、risk register、prompt injection、漂移检测、置信区间</td><td><span class="pill teal">★☆☆–★★☆</span></td><td>都是"算指标"，代码短，适合练手</td></tr>
+      <tr><td><a href="ch07.html">第 7 章</a>（8 段）</td><td>RSSM、视频预测、DDPM、点云投影、CEM、PSNR/SSIM</td><td><span class="pill orange">★★–★★★</span></td><td>先点云投影与 PSNR（纯几何/算术），RSSM 可最后看</td></tr>
+      <tr><td><a href="ch08.html">第 8 章</a>（8 段）</td><td>手推梯度、CNN 容量、正则化对比、softmax 梯度、DAgger、模拟题</td><td><span class="pill teal">★★☆</span></td><td>考前几天重点看 CNN 容量与梯度验证</td></tr>
+      <tr><td><a href="appendix-gpu.html">附录 A</a>（8 段）</td><td>Amdahl、向量化、GEMM、量化、Roofline、CUDA 伪代码</td><td><span class="pill teal">★☆☆–★★☆</span></td><td>Amdahl / Roofline / 量化三段的数字计算最重要</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout exam">
+    <div class="callout-label">给 Python 不熟的同学的最后建议</div>
+    <ul>
+      <li><b>考试不考语法。</b>考的是公式、形状、推导与结论。代码是帮助你理解公式的"计算器"。</li>
+      <li><b>每段代码只看三行：</b>输入是什么、核心公式在哪一行、输出是什么；其余是造数据和打印。</li>
+      <li><b>不会就跑一遍。</b>复制到本地、改数字、加 <code>print</code>，比读十遍有效。</li>
+      <li><b>遇到看不懂的语法</b>，回本页 §3 词典或 §6 报错表；再不行就把那行注释掉看会发生什么。</li>
+      <li><b>优先掌握：</b>softmax/交叉熵梯度、反向传播链式法则、参数量与 FLOPs 计算——这三类在考试里出现频率最高，而它们都有对应的短代码可对照。</li>
+    </ul>
+  </div>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · Python 速成与代码导读 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DASC7606C Deep Learning · 期末复习 · 中文精读站</title>
+<meta name="description" content="HKU DASC7606C Deep Learning (2026 Fall) 期末复习：8 个模块讲义的完整中文精读、算法图解与 Python 实现、LLM 先进架构补充、具身智能论文导读。">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="home-body">
+
+<header id="topnav">
+  <div class="topnav-inner">
+    <a class="brand" href="index.html">
+      <span class="course">DASC7606C</span><span class="sep">/</span>
+      <span class="site">深度学习 · 期末复习</span>
+    </a>
+    <div class="topnav-links">
+      <a href="#chapters">章节</a>
+      <a href="#exam-map">考点地图</a>
+      <a href="#how-to">使用说明</a>
+      <a href="cheatsheet.html">考前速查 ★</a>
+    </div>
+    <div class="topnav-spacer"></div>
+    <span style="font-size:13px;color:#667085;white-space:nowrap;">Fall 2026 · @CDS-SH</span>
+  </div>
+</header>
+
+<div class="home-page">
+
+  <section class="home-hero">
+    <p class="kicker">HKU · DASC7606C Deep Learning · Fall 2026 · Final Exam Review</p>
+    <h1>期末考试 · 中文精读讲义</h1>
+    <p class="lede">
+      基于课程 8 个模块的英文讲义（Lecture 1–12，共 1000+ 页）整理的中文精读复习站：
+      每章逐节翻译并<b>扩充讲解</b>，算法配图解与<b>可运行 Python 实现</b>；
+      LLM 章节结合 GPT / LLaMA / DeepSeek / Qwen 等技术报告补充先进架构；
+      具身智能章节提供讲义论文的<b>导读</b>，便于后续逐篇带读。
+    </p>
+    <div class="home-stats">
+      <div class="stat"><b>12</b><span>页面文件（章 / 算例 / 附录 / 速成）</span></div>
+      <div class="stat"><b>1000+</b><span>页英文讲义精读</span></div>
+      <div class="stat"><b>240+</b><span>示意图与讲义原图</span></div>
+      <div class="stat"><b>92 段</b><span>代码（全部配「代码导读」）</span></div>
+      <div class="stat"><b>94</b><span>算例与推导</span></div>
+      <div class="stat"><b>19 万+</b><span>中文精读字数</span></div>
+    </div>
+    <div class="home-links">
+      <a class="btn primary" href="#chapters">开始复习 →</a>
+      <a class="btn" href="python-basics.html">Python 基础弱？先看速成页</a>
+      <a class="btn" href="ch08.html">先看考点串讲（第 8 章）</a>
+    </div>
+  </section>
+
+  <section class="home-section" id="how-to">
+    <h2>怎么用这份资料复习</h2>
+    <div class="path-steps">
+      <div class="path-step">
+        <div class="ps-no">Step 1 · 建立全局</div>
+        <h4>先读 <a href="ch08.html">第 8 章 · 课程总结与考点串讲</a></h4>
+        <p>用 30–40 分钟过一遍全课公式速查、对比表与 CNN 容量计算例题，建立知识地图，知道自己哪里薄弱。</p>
+      </div>
+      <div class="path-step">
+        <div class="ps-no">Step 2 · 逐章精读</div>
+        <h4>按考试权重精读第 1–7 章</h4>
+        <p>建议顺序：<a href="ch04.html">LLM</a> → <a href="ch07.html">世界模型</a> → <a href="ch05.html">人形机器人</a> → <a href="ch02.html">反向传播</a> → <a href="ch03.html">CNN/Transformer</a> → <a href="ch01.html">机器学习基础</a> → <a href="ch06.html">Responsible AI</a>。每章侧边栏有完整目录，先看「章节导读」，再看每节末尾的「考点提示」。</p>
+      </div>
+      <div class="path-step">
+        <div class="ps-no">Step 3 · 冲刺查漏</div>
+        <h4>用 <a href="cheatsheet.html">考前速查 ★</a> + <a href="calc-examples.html">计算题算例专项 Σ</a> + 各章考点提示</h4>
+        <p>临考前只看速查表与各章「考点提示 / 易错点」，把公式、对比结论、计算套路背熟；再用「算例专项」把每一类计算题亲手算一遍，代码可一键复制到本地运行验证。</p>
+      </div>
+    </div>
+    <div class="home-note">
+      <h3>每章的阅读方式</h3>
+      <ul>
+        <li><b>侧边目录</b>：自动生成两级目录，滚动时高亮当前小节；手机端点右上角「☰ 目录」展开。</li>
+        <li><b>图片</b>：点击任意图可放大查看；图注标明「自制示意图」或「原讲义第 N 页」，方便对照原 PPT。</li>
+        <li><b>代码</b>：每段代码右上角可一键复制；标注了维度约定，照抄即可运行（numpy / PyTorch 均已环境内置）。</li>
+        <li><b>色块</b>：<span class="pill">定义</span><span class="pill teal">直觉</span><span class="pill violet">公式</span><span class="pill orange">考点提示</span> 四类色块分别对应定义、直觉解释、公式、考试要点；补充/延伸内容用灰色「补充」标注。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="home-section" id="chapters">
+    <h2>章节导航</h2>
+
+    <div class="part-block">
+      <h2>Part 0 · 先补基础（Python 不熟从这里开始）</h2>
+      <div class="chapter-grid">
+        <a class="chapter-card" href="python-basics.html">
+          <div class="cc-no">Py</div>
+          <div class="cc-kicker">入门 · 30–60 分钟</div>
+          <h3>Python / NumPy 速成与代码导读</h3>
+          <p>写给「代码看不懂」的你：Python 最小语法、NumPy 形状/广播/矩阵乘、本资料 25 个高频惯用法、五步读代码法、4 个逐行拆解（softmax+CE、MLP 反向、LoRA、DPO）、报错急救表、各章代码难度地图；每章代码块都配了配套的「代码导读」。</p>
+          <div class="cc-tags"><span>零基础</span><span>NumPy</span><span>逐行拆解</span><span>报错急救</span></div>
+        </a>
+      </div>
+    </div>
+
+    <div class="part-block">
+      <h2>Part I · 机器学习与深度学习基础</h2>
+      <div class="chapter-grid">
+        <a class="chapter-card" href="ch01.html">
+          <div class="cc-no">01</div>
+          <div class="cc-kicker">Lecture 1 · 190 页</div>
+          <h3>深度学习导论、机器学习基础与模仿学习</h3>
+          <p>AI 发展史与智能的本质；监督学习全流程、分类（逻辑回归 / 朴素贝叶斯 / kNN / 决策树）、回归、无监督（k-means / PCA）、模仿学习与 DAgger。</p>
+          <div class="cc-tags"><span>机器学习基础</span><span>分类与评估</span><span>PCA</span><span>DAgger</span></div>
+        </a>
+        <a class="chapter-card" href="ch02.html">
+          <div class="cc-no">02</div>
+          <div class="cc-kicker">Lecture 2 · 143 页</div>
+          <h3>神经网络与反向传播</h3>
+          <p>线性模型局限、MLP 与万能逼近、激活/损失函数、计算图与链式法则、全部梯度推导、自动微分、数值稳定与梯度流。</p>
+          <div class="cc-tags"><span>BP 推导</span><span>计算图</span><span>softmax+CE</span><span>梯度流</span></div>
+        </a>
+        <a class="chapter-card" href="ch03.html">
+          <div class="cc-no">03</div>
+          <div class="cc-kicker">Lecture 3 · 107 页</div>
+          <h3>CNN、Transformer 与计算机视觉</h3>
+          <p>卷积算术与感受野、池化/归一化、AlexNet/VGG/ResNet、注意力机制与 Transformer、ViT、CLIP / SAM / DINO 视觉基础模型。</p>
+          <div class="cc-tags"><span>卷积</span><span>ResNet</span><span>Attention</span><span>ViT</span></div>
+        </a>
+      </div>
+    </div>
+
+    <div class="part-block">
+      <h2>Part II · 大语言模型与基础模型</h2>
+      <div class="chapter-grid">
+        <a class="chapter-card" href="ch04.html">
+          <div class="cc-no">04</div>
+          <div class="cc-kicker">Lecture 4 · 134 页 + 大量技术报告补充</div>
+          <h3>大语言模型与基础模型</h3>
+          <p>Decoder-only 与 scaling laws、SFT / LoRA、RLHF（PPO）/ DPO / GRPO、VLM（CLIP / LLaVA / Flamingo / Molmo / SAM）、前沿决策模型与递归自我改进；补充 GPT / LLaMA / PaLM / Chinchilla / Mixtral / DeepSeek / Qwen / Mamba、FlashAttention、GQA、RoPE、RMSNorm / SwiGLU 等技术报告细节。</p>
+          <div class="cc-tags"><span>LLM 架构</span><span>对齐算法</span><span>PEFT</span><span>MoE / Mamba</span><span>技术报告</span></div>
+        </a>
+      </div>
+    </div>
+
+    <div class="part-block">
+      <h2>Part III · 具身智能（用户重点）</h2>
+      <div class="chapter-grid">
+        <a class="chapter-card" href="ch05.html">
+          <div class="cc-no">05</div>
+          <div class="cc-kicker">Lecture 7 · 128 页</div>
+          <h3>人形机器人与全身智能</h3>
+          <p>人形机器人硬件与感知、全身控制、Sim2Real 强化学习；<b>ASAP / FALCON / OmniH2O / HumanPlus / Open-TeleVision / HITTER / BeyondMimic / π0 论文导读</b>；产业现状与安全伦理。</p>
+          <div class="cc-tags"><span>人形机器人</span><span>Sim2Real</span><span>论文导读</span><span>VLA</span></div>
+        </a>
+        <a class="chapter-card" href="ch07.html">
+          <div class="cc-no">07</div>
+          <div class="cc-kicker">Lecture 9 · 138 页</div>
+          <h3>具身系统中的世界模型</h3>
+          <p>世界模型定义与 LeCun 路线；自动驾驶世界模型谱系（GenAD / Vista / ViDAR / GAIA-1 / Drive into the Future / ReSim）；<b>RISE / VLAW / WMPO / GigaBrain / World-VLA-Loop 等具身世界模型论文导读</b>；评估与 scaling。</p>
+          <div class="cc-tags"><span>世界模型</span><span>视频预测</span><span>论文导读</span><span>World-model RL</span></div>
+        </a>
+      </div>
+    </div>
+
+    <div class="part-block">
+      <h2>Part IV · 治理、串讲与附录</h2>
+      <div class="chapter-grid">
+        <a class="chapter-card" href="ch06.html">
+          <div class="cc-no">06</div>
+          <div class="cc-kicker">Lecture 8 · 84 页</div>
+          <h3>负责任的人工智能（Responsible AI）</h3>
+          <p>AI 事故与风险框架、NIST AI RMF、偏见与代理变量、对齐方法（RLHF/DPO/Constitutional AI）、失败模式与评估、部署控制与 Go/No-Go 决策。</p>
+          <div class="cc-tags"><span>RAI 框架</span><span>风险评估</span><span>对齐</span><span>发布决策</span></div>
+        </a>
+        <a class="chapter-card" href="ch08.html">
+          <div class="cc-no">08</div>
+          <div class="cc-kicker">Lecture 12 · 50 页</div>
+          <h3>课程总结与考点串讲</h3>
+          <p>全课公式速查、对比表、CNN 容量计算例题、LLM 三阶段训练、自动驾驶演进；期末模拟题与简答题答题模板。</p>
+          <div class="cc-tags"><span>考点串讲</span><span>模拟题</span><span>公式速查</span></div>
+        </a>
+        <a class="chapter-card" href="calc-examples.html">
+          <div class="cc-no">Σ</div>
+          <div class="cc-kicker">全课程 · 42 个专项算例 + 各章内联算例</div>
+          <h3>计算题算例专项：公式 → 数字 → 步骤</h3>
+          <p>多分类交叉熵（categorical CE）打头，覆盖 BCE、softmax、信息增益、kNN、正规方程、k-means、PCA、反向传播、梯度检验、卷积尺寸/参数量/FLOPs/感受野、attention、LoRA、KV cache、DPO/PPO/GRPO、PSNR、CEM、公平性/ECE、Amdahl/Roofline/量化等；每个算例给「题目→步骤→答案→易错」。</p>
+          <div class="cc-tags"><span>交叉熵</span><span>参数量/FLOPs</span><span>LLM 算例</span><span>综合大题</span></div>
+        </a>
+        <a class="chapter-card" href="cheatsheet.html">
+          <div class="cc-no">★</div>
+          <div class="cc-kicker">考前冲刺 · 一页式速查</div>
+          <h3>考前速查：公式、要点与易错清单</h3>
+          <p>把每章最可能考的定义、公式、对比结论、计算套路与易错点压缩成速查卡，适合考前最后 1–2 天使用。</p>
+          <div class="cc-tags"><span>公式表</span><span>对比表</span><span>易错清单</span></div>
+        </a>
+        <a class="chapter-card" href="appendix-gpu.html">
+          <div class="cc-no">A</div>
+          <div class="cc-kicker">客座讲座 · GPU / MUSA / AI 算力</div>
+          <h3>附录：GPU 并行计算、MUSA 与 AI 算力</h3>
+          <p>串行 vs 并行、SIMD/SIMT、Amdahl 定律、CUDA / MUSA 编程模型、CPU-GPU 异构、Roofline 与推理优化、分布式推理与算力产业。</p>
+          <div class="cc-tags"><span>CUDA / MUSA</span><span>Amdahl</span><span>Roofline</span><span>推理优化</span></div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="home-section" id="exam-map">
+    <h2>考点地图：这门课通常怎么考</h2>
+    <div class="exam-map">
+      <div class="card">
+        <h4>① 计算题（必拿分）</h4>
+        <p>反向传播手推（affine/ReLU/softmax+CE 梯度）、CNN 参数量 / FLOPs / 输出尺寸、注意力复杂度、交叉熵与 softmax、PCA 投影、Amdahl 加速比。套路都在 <a href="ch02.html">第 2 章</a>、<a href="ch03.html">第 3 章</a>、<a href="ch08.html">第 8 章</a>，逐步数字算例见 <a href="calc-examples.html">计算题算例专项 Σ</a>。</p>
+      </div>
+      <div class="card">
+        <h4>② 概念辨析</h4>
+        <p>GD vs SGD、过拟合与五类正则化、CNN vs ViT、Encoder-only / Decoder-only、预训练 vs SFT vs RLHF、PPO vs DPO、潜在空间 vs 像素空间世界模型、model-based vs model-free。见各章对比表。</p>
+      </div>
+      <div class="card">
+        <h4>③ 推导与简答</h4>
+        <p>链式法则与向量反向传播、softmax 的 Jacobian、DPO 从 KL 正则最优策略的推导、为什么非线性激活必要、残差为什么能训练更深网络。</p>
+      </div>
+      <div class="card">
+        <h4>④ 前沿与论文理解</h4>
+        <p>LLM 架构组件（RoPE / GQA / MoE / FlashAttention / Mamba）、对齐算法差异、世界模型代表工作与评估、人形机器人 Sim2Real 管线。<a href="ch04.html">第 4 章</a>与 <a href="ch07.html">第 7 章</a>的论文导读就是为此准备。</p>
+      </div>
+      <div class="card">
+        <h4>⑤ 场景分析（RAI）</h4>
+        <p>给一个部署场景，要求写出风险陈述、控制措施、证据与负责人，判断 Go / Conditional Go / No-Go。<a href="ch06.html">第 6 章</a>有完整模板与案例。</p>
+      </div>
+      <div class="card">
+        <h4>⑥ 考试形式提醒</h4>
+        <p>课程大纲：Final Exam 50%（problem sets + essay，Moodle 提交）。除计算外很可能有论述题，注意用「定义 → 机制 → 对比 → 局限」四段式答题。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="home-section">
+    <h2>内容说明与来源</h2>
+    <div class="home-note">
+      <ul>
+        <li><b>来源</b>：内容基于课程讲义 <i>Lecture 1–12</i>（PDF）整理、翻译并扩充；原讲义页面截图标注「原讲义第 N 页」，可在站点 <code>assets/slides/</code> 下找到对应原图。</li>
+        <li><b>标注约定</b>：正文讲解以讲义内容为准；课外补充（最新模型、论文、扩展推导）统一放在「补充 / 延伸 / 论文导读」色块中，与考试原文区分。</li>
+        <li><b>准确性</b>：论文导读中的论文信息（标题、年份、arXiv 编号、结论）以讲义与公开技术报告为准；个别 2026 年新论文若无法检索，会注明「据课程讲义」。发现错漏以课程讲义/授课为准。</li>
+        <li><b>仅供个人复习使用</b>：不用于任何商业用途；讲义版权归课程团队与原作者所有。</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer class="home-foot">
+    <p>DASC7606C Deep Learning · Fall 2026 · 期末复习中文精读站 · 共 8 章 + 1 份附录 + 1 份考前速查</p>
+    <p>讲义版权归 HKU DASC7606C 课程团队所有 · 本资料仅供个人复习使用</p>
+  </footer>
+
+</div>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>
+
+

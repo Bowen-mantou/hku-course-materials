@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>附录 A · GPU 并行计算、MUSA 与 AI 算力 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="DASC7606C 深度学习期末复习附录：并行计算基础、CUDA/MUSA 编程模型、Amdahl 定律、Roofline、摩尔线程 MUSA 与 AI 算力时代推理优化">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</head>
+<body class="chapter-page" data-chapter="appx">
+
+<header class="chapter-hero" data-no="A">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Appendix A</p>
+    <h1>附录：GPU 并行计算、MUSA 与 AI 算力</h1>
+    <p class="subtitle">Parallel Computing, MUSA And The Era of AI Compute · 客座讲座（38 + 28 页）· 理解“模型跑得多快”的硬件视角</p>
+    <ul class="hero-tags">
+      <li><strong>对应讲座</strong> 虞新阳（摩尔线程 DevTech）· 朱晟越（Moore Threads）</li>
+      <li><strong>考点权重</strong> ★★★☆☆</li>
+      <li><strong>核心内容</strong> 并行/SIMT / Amdahl / CUDA-MUSA / Roofline / 量化与推理</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">这份附录整理自两场 GPU 客座讲座：一场从“什么是并行计算”讲到“摩尔线程的 MUSA 与 AI 算力产业”（虞新阳，38 页），另一场深入“GPU 到底怎么执行你的代码”（朱晟越，28 页）。它不是考试主线，但有两个用处：① 帮你把课堂上的“卷积/矩阵乘/注意力”与真实硬件的<b>吞吐、带宽、延迟</b>对上号，回答“为什么 Transformer 训练要那么多卡”“为什么 LLM 推理慢”这类题；② 覆盖一批可能出现在选择/填空中的硬概念——Amdahl 定律、SIMT 与 warp、合并访存、occupancy、Roofline、Ridge point、INT8 量化、FlashAttention 的显存动机。本章所有性能数字都区分了「讲义给出的实测数据」与「本文用于讲解的假设性估算」，请勿混淆。</p>
+
+  <!-- ============ A.1 ============ -->
+  <h2>A.1 并行计算基础：串行与并行的边界</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>并行计算 = 同一时刻执行多个计算；目标只有两个：<b>缩短求解时间</b>，或<b>在同样时间内处理更大数据</b>。</li>
+      <li>并行不是“多写几个线程”就完事，<b>任务分解、调度、同步、通信</b>是四个头等设计问题（讲义原文）。</li>
+      <li>串行与并行可互相转化：局部/微观是串行（一个人做一件事的步骤），全局/宏观是并行（一群人各做一件事）。</li>
+      <li>指令执行天然分阶段（IF/ID/EX/MEM/WB），阶段重叠就是最基础的指令级并行。</li>
+      <li>Flynn 分类：SISD / SIMD / MISD（罕见）/ MIMD；GPU 的 <b>SIMT</b> 是在 SIMD 之上加了“可编程线程抽象”。</li>
+    </ul>
+  </div>
+
+  <h3>A.1.1 什么是并行计算、为什么需要它</h3>
+  <p>讲义给出的定义很朴素：“并行计算在同一时刻执行多个计算或过程；目标是减少求解时间（time-to-solution），或者在同样的时间预算内处理更大的数据集。”紧接着它强调了一句容易被忽略的话：<b>任务分解（task decomposition）、调度（scheduling）、同步（synchronization）与通信（communication）是一等公民。</b></p>
+  <p>为什么需要并行？讲座把需求分成了几类典型场景：图形渲染（一帧画面里几百万个片元要做相似的光照计算）、HPC（分子动力学、天气模拟）、深度学习（人脸检测、矩阵乘）、以及 2023 年之后最火的大模型训练与推理。<b>它们共同的特征是“大量互不依赖或弱依赖的相同操作”</b>——这正是并行最擅长的形态。</p>
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><b>数据并行（data parallelism）</b>：把同一操作应用到不同的数据分片上（如向量加法、卷积的不同像素、一批样本的前向）。<b>任务并行（task parallelism）</b>：把不同的操作分配给不同执行单元（如流水线并行、多任务网络的不同 head）。真实系统往往两者混用。</p>
+  </div>
+
+  <h3>A.1.2 指令执行与指令级并行</h3>
+  <p>讲义用经典的五级流水线说明“串行与并行可以互相转化”：一条指令分 <b>IF</b>（取指）、<b>ID</b>（译码）、<b>EX</b>（执行）、<b>MEM</b>（访存）、<b>WB</b>（写回）五个阶段。若严格串行，一条指令走完五步才轮到下一条，五个部件里四个在闲置；若让不同指令的不同阶段重叠（流水线），理想情况下每个周期都能完成一条指令——这就是最基本的指令级并行（instruction-level parallelism, ILP）。</p>
+  <p>同一页讲义还给了“归并排序（merge sort）”的例子：排序整体是串行任务，但“把两个有序序列合并”这一步天然适合分块并行，而分块之间又需要同步与合并。这个例子说明：<b>并行化往往发生在算法的某些阶段，而不是全部阶段</b>——这正是后面 Amdahl 定律要算的账。</p>
+
+  <h3>A.1.3 并行分类：SISD / SIMD / MISD / MIMD 与 GPU 的 SIMT</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>类别</th><th>含义</th><th>典型硬件</th><th>直觉</th></tr></thead>
+      <tbody>
+        <tr><td>SISD</td><td>Single Instruction, Single Data</td><td>经典标量处理器</td><td>一个人按顺序做一件事</td></tr>
+        <tr><td>SIMD</td><td>Single Instruction, Multiple Data</td><td>CPU 的向量指令（SSE/AVX）、GPU 的执行单元</td><td>一个教官喊口令，一排士兵同时做同一个动作</td></tr>
+        <tr><td>MISD</td><td>Multiple Instruction, Single Data</td><td>通用系统中罕见（容错/流水线特例）</td><td>多个工序处理同一个数据</td></tr>
+        <tr><td>MIMD</td><td>Multiple Instruction, Multiple Data</td><td>多核 CPU、多机集群</td><td>多个人各做各的事</td></tr>
+        <tr><td>SIMT（GPU）</td><td>Single Instruction, Multiple Threads</td><td>NVIDIA CUDA / 摩尔线程 MUSA 等 GPU</td><td>在 SIMD 之上加了“每个线程有自己的寄存器与程序计数器”的抽象</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>SIMT 与 SIMD 的关键差别在于<b>可编程性</b>：SIMD 里程序员直接操作向量寄存器，分支被展开成掩码；SIMT 里程序员写的是“每个线程”的标量代码，硬件把 32 个线程组成一个 <b>warp</b> 一起发射。代价是当同一个 warp 内的线程走不同分支时会出现<b>分支发散（divergence）</b>：两条路径要被串行执行，用掩码屏蔽掉不参与的 lane，效率下降。</p>
+
+  <figure class="fig">
+    <img src="assets/img/appx/simt.png" alt="SIMT 执行与 warp 分支发散">
+    <figcaption><b>图 A-1</b>：左：SIMT 下一个 warp 的各 lane 用不同数据执行同一条指令；右：分支发散导致两次发射、每次只有一半 lane 有效（自制示意图；真实 warp 为 32 lane，图为 8 lane 示意）。</figcaption>
+  </figure>
+
+  <p>本章代码可直接复制运行（CUDA/MUSA 为参考代码）；如果对 Python/NumPy 不熟，先看 <a href="python-basics.html"><b>Python / NumPy 速成与代码导读</b></a>。</p>
+
+  <div class="code-block"><pre><code class="language-c">// SIMT 的直觉：同一个 kernel，每个线程用不同的 threadIdx 处理不同数据
+__global__ void add_one(const float* in, float* out, int N) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;   // 全局线程编号
+    if (i &lt; N) out[i] = in[i] + 1.0f;                 // 越界保护
+}
+
+// 下面这种写法在同一个 warp 内制造了发散：
+// 偶数线程做一次乘法，奇数线程做一次加法，硬件只能分两次发射。
+__global__ void divergent(float* x) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (threadIdx.x % 2 == 0) x[i] = x[i] * 2.0f;    // 路径 A：一半 lane
+    else                      x[i] = x[i] + 1.0f;    // 路径 B：另一半 lane
+}
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 A.1 节</span></p>
+    <p><b>这段在做什么：</b>两段 CUDA C <b>参考代码</b>：第一段展示「每个线程用自己的索引处理一个元素」；第二段故意让同一 warp 内线程走不同分支，演示<b>分支发散</b>如何浪费执行槽。<b>注意：这是 GPU 端 C 代码，不能在本机用 Python 运行</b>，只需看懂线程索引与分支。</p>
+    <p><b>线程/网格形状：</b>grid = 若干个 block；block = 若干线程（例中 256）；<code>threadIdx.x</code> 是 block 内编号、<code>blockIdx.x</code> 是 block 编号，全局编号 <code>i = blockIdx.x*blockDim.x + threadIdx.x</code>；一个 warp = 32 个线程。</p>
+    <ul>
+      <li><code>__global__ void add_one(...)</code> —— <code>__global__</code> 表示「由 CPU 调用、在 GPU 上执行」的函数（kernel）。</li>
+      <li><code>int i = blockIdx.x * blockDim.x + threadIdx.x;</code> —— 每个线程算出自己负责的下标。</li>
+      <li><code>if (i &lt; N) out[i] = in[i] + 1.0f;</code> —— 越界保护：最后一个 block 会多出线程。</li>
+      <li><code>if (threadIdx.x % 2 == 0) ... else ...</code> —— 同 warp 一半走 if、一半走 else，硬件只能分两次发射。</li>
+    </ul>
+    <p><b>预期输出：</b>没有打印输出（不是 Python 程序）。看点是「同一行代码被很多线程同时执行，只是各自数据不同」；对应的 Python/NumPy 写法就是 <code>out = inp + 1</code>（见 A.4.6 的代码）。</p>
+    <p><b>看不懂的语法：</b>C 的 <code>int / float / if</code> 与 Python 的差别 → <a href="python-basics.html#read-code">五步读代码法</a>；<code>%</code> 取余 → <a href="python-basics.html#idioms">惯用法</a>；把 block/thread 想成「两层嵌套下标」→ <a href="python-basics.html#shape">shape</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>选择/填空</b>：GPU 属于 SIMT；MIMD 对应多核 CPU；SIMD 对应向量指令；MISD 罕见。</li>
+      <li><b>概念</b>：并行四大关注点（分解/调度/同步/通信）；数据并行 vs 任务并行的区别。</li>
+      <li><b>易错</b>：SIMD 与 SIMT 不等价——SIMT 允许每个线程有独立的寄存器状态和分支（代价是发散）。</li>
+    </ul>
+  </div>
+
+  <!-- ============ A.2 ============ -->
+  <h2>A.2 为什么需要 GPU：低延迟与高吞吐的取舍</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>CPU 的设计目标是<b>让一个线程尽快跑完（低延迟）</b>：复杂控制逻辑、分支预测、乱序执行、大缓存。</li>
+      <li>GPU 的设计目标是<b>单位时间做完更多活（高吞吐）</b>：大量轻量执行单元、众多线程、高内存带宽。</li>
+      <li>两者是<b>异构协作（heterogeneous computing）</b>：CPU 当 Host 负责控制与串行逻辑，GPU 当 Device 负责数据并行计算。</li>
+      <li>“该不该用 GPU”不只看算力：还要看<b>数据在哪、传输与启动开销多大、每个元素的计算量够不够</b>。</li>
+    </ul>
+  </div>
+
+  <h3>A.2.1 架构差异：控制与缓存的“预算”分配不同</h3>
+  <p>经典的对比示意图里，CPU 芯片面积的很大一部分给了控制单元（Control）与多级缓存（L1/L2/L3），只留少量 ALU；GPU 反过来，把绝大部分面积给了执行单元，缓存小、控制简单。这不是“谁更强”，而是<b>面向不同工作负载的预算分配</b>：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>CPU</th><th>GPU</th></tr></thead>
+      <tbody>
+        <tr><td>优化目标</td><td>单线程延迟（latency）</td><td>整体吞吐（throughput）</td></tr>
+        <tr><td>控制逻辑</td><td>复杂：分支预测、乱序执行、推测执行</td><td>简单：大量线程靠切换隐藏延迟</td></tr>
+        <tr><td>缓存</td><td>大且多级，减少访存停顿</td><td>相对小，更多依赖高带宽与并行访存</td></tr>
+        <tr><td>线程数量</td><td>少（几十个硬件线程）</td><td>极多（数万到百万级逻辑线程）</td></tr>
+        <tr><td>擅长</td><td>操作系统、数据库、不规则控制流</td><td>渲染、仿真、张量代数、AI</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/appx/cpu_vs_gpu.png" alt="CPU 与 GPU 的架构取舍与异构协作">
+    <figcaption><b>图 A-2</b>：CPU 用更多控制/缓存换低延迟，GPU 用大量执行单元换高吞吐；下方为 Host-Device 异构协作模型（自制示意图）。</figcaption>
+  </figure>
+
+  <p>讲义用的原话很精炼：<b>“CPU: make a thread finish sooner. GPU: get more total work done.”</b> 这也解释了为什么 GPU 的“单线程性能”很差：一个线程卡在访存上要等几百个周期，GPU 的做法不是让它变快，而是切到别的就绪线程继续算（下一节会讲透）。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch09/p010.jpg" alt="异构 CPU-GPU 计算：低延迟与高吞吐">
+    <figcaption><b>图 A-3</b>：原讲义「Heterogeneous CPU-GPU Computing」页：左侧为低延迟的 CPU 分工，右侧为高吞吐的 GPU 分工（原讲义第 10 页）。</figcaption>
+  </figure>
+
+  <h3>A.2.2 什么时候“不该”用 GPU</h3>
+  <p>讲义专门留了一页讨论这个问题，用一道投票题：A 是“1000 万个独立元素、每个做同样的操作”，B 是“一个很小的、前后依赖的计算”。直觉答案是 A 用 GPU、B 用 CPU，但讲义追问了一句 “Really?”，并列出三个必须考虑的工程因素：</p>
+  <ol class="steps">
+    <li><b>数据在哪（data location）</b>：如果数据本来就在 GPU 显存里，继续在 GPU 上算是划算的；如果数据在 CPU 内存，来回传输可能成为主导成本。</li>
+    <li><b>传输与启动开销（transfer + launch）</b>：一次 kernel 启动有固定开销（微秒量级），一次 PCIe 传输也有固定延迟；计算本身如果只有几微秒，开销会把它吃掉。</li>
+    <li><b>每元素的计算量（work per element）</b>：只做一次加法属于“访存比计算便宜不了多少”的情形，GPU 的算力优势发挥不出来；这也是很多逐元素算子（elementwise）在 GPU 上受带宽限制的原因。</li>
+  </ol>
+  <p>这个判断标准与后面的 <b>Roofline 模型</b>（A.7）完全一致：只有当计算强度（每读取一个字节做多少次浮点运算）足够高时，GPU 的算力才不会浪费。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>简答</b>：CPU 与 GPU 的设计取舍（延迟 vs 吞吐），各举 3 个擅长场景。</li>
+      <li><b>判断</b>：一个纯逐元素加法（数据在 CPU）该不该上 GPU？要考虑传输、启动开销与计算强度。</li>
+      <li><b>术语</b>：host / device、异构计算（heterogeneous computing）。</li>
+    </ul>
+  </div>
+
+  <!-- ============ A.3 ============ -->
+  <h2>A.3 加速比与 Amdahl 定律</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>加速比 $=$ 单处理器用时 $\div$ 并行后用时；它衡量“并行到底赚了多少”。</li>
+      <li><b>Amdahl 定律</b>：若程序中比例为 $p$ 的部分可完美并行、其余 $1-p$ 必须串行，则用 $N$ 个处理单元的加速比为
+      $$ S(N)=\frac{1}{(1-p)+p/N} $$</li>
+      <li>当 $N\to\infty$，加速比上限是 $\dfrac{1}{1-p}$：<b>串行比例决定天花板</b>。</li>
+      <li>讲义的点积问题提醒我们：先<b>识别哪部分串行、哪部分并行</b>，再谈优化。</li>
+      <li>真实的串行部分常常不是“计算”，而是<b>数据加载、I/O、启动开销</b>（讲义列的三个 real-world bottleneck：Image IO、Web server logs、ML data loading）。</li>
+    </ul>
+  </div>
+
+  <h3>A.3.1 公式与直觉</h3>
+  <p>设单核执行总时间为 $T_1=T_{serial}+T_{parallel}$，其中 $T_{serial}$ 不可并行、$T_{parallel}$ 可被 $N$ 个单元均分。则并行后时间与加速比为</p>
+  <p>$$ T_N=T_{serial}+\frac{T_{parallel}}{N},\qquad S(N)=\frac{T_1}{T_N}=\frac{1}{(1-p)+p/N},\quad p=\frac{T_{parallel}}{T_1} $$</p>
+  <p>读法：分母里 $(1-p)$ 是“无论多少核都省不掉”的部分，$p/N$ 是“随核数缩小”的部分。$N$ 增大时后一项趋于 0，于是 $S\to 1/(1-p)$。下面把 $p=0.90$ 与 $p=0.95$ 两组数逐项算出来：</p>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>程序 A 共 100 秒，其中 10 秒必须串行（$p=0.90$）；程序 B 共 100 秒，其中 5 秒必须串行（$p=0.95$）。分别求 $N=8$、$N=16$、$N\to\infty$ 时的加速比。</p>
+    <ol class="steps">
+      <li><b>A，$N=8$：</b>分母 $=(1-0.90)+0.90/8=0.1000+0.1125=0.2125$，$S=1/0.2125\approx4.71\times$。</li>
+      <li><b>A，$N=16$：</b>分母 $=0.1000+0.90/16=0.1000+0.05625=0.15625$，$S=1/0.15625=6.40\times$。</li>
+      <li><b>A，$N\to\infty$：</b>分母 $\to0.1000$，$S\to1/0.1=10\times$。</li>
+      <li><b>B，$N=8$：</b>分母 $=0.0500+0.95/8=0.0500+0.11875=0.16875$，$S=1/0.16875\approx5.93\times$。</li>
+      <li><b>B，$N=16$：</b>分母 $=0.0500+0.059375=0.109375$，$S=1/0.109375\approx9.14\times$。</li>
+      <li><b>B，$N\to\infty$：</b>分母 $\to0.0500$，$S\to1/0.05=20\times$。</li>
+    </ol>
+    <p class="answer">答案：$p=0.90$ 时依次为 $4.71\times$、$6.40\times$、上限 $10\times$；$p=0.95$ 时依次为 $5.93\times$、$9.14\times$、上限 $20\times$。</p>
+    <p>易错：① 把“串行比例”与“并行比例”代反（公式里 $(1-p)$ 是串行项）；② 忘记 $(1-p)$ 这一项，直接用 $1/(p/N)$ 会得到荒谬的大数；③ $N\to\infty$ 时加速比有上限 $1/(1-p)$，不是无穷大。</p>
+    <p>常用数值表（可由上面同样的代入法核对）：</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>可并行比例 $p$</th><th>$N=8$</th><th>$N=64$</th><th>$N=1024$</th><th>$N\to\infty$ 上限</th></tr></thead>
+        <tbody>
+          <tr><td>0.50</td><td>1.78×</td><td>1.97×</td><td>2.00×</td><td>2×</td></tr>
+          <tr><td>0.90</td><td>4.71×</td><td>8.77×</td><td>9.91×</td><td>10×</td></tr>
+          <tr><td>0.95</td><td>5.93×</td><td>15.42×</td><td>19.64×</td><td>20×</td></tr>
+          <tr><td>0.99</td><td>7.48×</td><td>39.3×</td><td>91.2×</td><td>100×</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <p>注意这张表最反直觉的一列：把 $p$ 从 0.95 提到 0.99，上限就从 20 倍跳到 100 倍——<b>优化串行部分（哪怕是几个百分点）常常比堆更多核更值</b>。这也是为什么分布式训练里通信/同步开销（串行成分）值得花大力气优化。</p>
+
+  <figure class="fig">
+    <img src="assets/img/appx/amdahl.png" alt="Amdahl 定律：加速比随核数饱和、随串行比例下降">
+    <figcaption><b>图 A-4</b>：左：不同并行比例下加速比随核数的变化（纵轴对数）；右：给定核数时加速比随串行比例 $S$ 的变化，串行比例才是天花板（自制示意图，数值由公式实算）。</figcaption>
+  </figure>
+
+  <h3>A.3.2 讲义的点积例子：哪些串行、哪些并行？</h3>
+  <p>讲义第 11 页的问题是：“给定一个计算两个<b>两百万元素</b> float 向量的点积的程序，哪些部分是串行、哪些是并行？”这道题的答案需要先把程序拆成阶段：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>阶段</th><th>串行/并行</th><th>原因</th></tr></thead>
+      <tbody>
+        <tr><td>分配内存、准备输入</td><td>串行（或部分可并行）</td><td>宿主端控制逻辑，规模小但有固定开销</td></tr>
+        <tr><td>把数组搬到 GPU</td><td>串行时间项（带宽受限）</td><td>H2D 传输有固定延迟 + 带宽限制；若数据已在显存可省</td></tr>
+        <tr><td>逐元素相乘并累加</td><td><b>可并行</b></td><td>每个元素独立，2M 次乘加可均分到所有线程</td></tr>
+        <tr><td>归约求和（reduction）</td><td><b>可并行</b>（但有 $\log$ 层）</td><td>树形归约：$N$ 个部分和两两相加，$\log_2 N$ 步；但每步之间需要同步</td></tr>
+        <tr><td>kernel 启动、最终同步</td><td>串行</td><td>固定的启动/同步开销，无法与其他 kernel 重叠时就是纯开销</td></tr>
+        <tr><td>把结果搬回 CPU</td><td>串行时间项</td><td>只需 4 字节，可忽略（除非要等同步）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>下面用一段可运行代码把“估算”做完（<b>注意：以下带宽/算力为教学假设值，不是实测</b>）：</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ============ (1) Amdahl 定律：加速比表 ============
+def amdahl(p, N):
+    """p = 可并行比例，N = 处理单元数。返回加速比。"""
+    return 1.0 / ((1.0 - p) + p / N)
+
+print('%-8s %8s %8s %8s %10s' % ('p', 'N=8', 'N=64', 'N=1024', 'N=inf'))
+for p in (0.5, 0.9, 0.95, 0.99):
+    row = [amdahl(p, n) for n in (8, 64, 1024)]
+    print('%-8.2f %8.2f %8.2f %8.2f %10.1f'
+          % (p, row[0], row[1], row[2], 1.0 / (1.0 - p)))
+
+# ============ (2) 讲义的点积例子：分阶段估算 ============
+n = 2_000_000                 # 两百万个 float32 元素
+bytes_per_vec = n * 4
+total_bytes = 3 * bytes_per_vec          # 读 a、读 b、写 c（这里按 elementwise 版本估算）
+
+GPU_BW = 1.0e12               # 假设显存带宽 1 TB/s
+GPU_FLOPS = 10.0e12           # 假设 FP32 算力 10 TFLOPS
+PCIE_BW = 32.0e9              # PCIe 4.0 x16 约 32 GB/s
+CPU_BW = 50.0e9               # 假设 CPU 内存带宽 50 GB/s
+CPU_FLOPS = 100.0e9           # 假设 CPU 100 GFLOPS
+LAUNCH = 5e-6                 # 假设 kernel 启动开销 5 us
+
+# 并行阶段：访存时间与计算时间取大者（memory-bound 时访存主导）
+t_mem_gpu = total_bytes / GPU_BW
+t_cmp_gpu = (2 * n) / GPU_FLOPS          # n 次乘加 = 2n FLOPs
+t_par_gpu = max(t_mem_gpu, t_cmp_gpu)
+
+# 串行阶段：启动开销；若数据不在显存，还要加上一次 H2D 传输
+t_serial_gpu = LAUNCH
+t_serial_with_transfer = LAUNCH + total_bytes / PCIE_BW
+
+# CPU 基线：访存 + 计算
+t_cpu = max(total_bytes / CPU_BW, (2 * n) / CPU_FLOPS)
+
+print('\n--- 点积（%d 元素）的分阶段估算（教学假设值，非实测）---' % n)
+print('GPU 并行阶段     : %.2f us（访存 %.2f us / 计算 %.2f us，取大者）'
+      % (t_par_gpu * 1e6, t_mem_gpu * 1e6, t_cmp_gpu * 1e6))
+print('GPU 串行阶段     : %.2f us（仅启动开销）' % (t_serial_gpu * 1e6))
+print('GPU 总计（数据已在显存）: %.2f us' % ((t_par_gpu + t_serial_gpu) * 1e6))
+print('GPU 总计（需经 PCIe 传入）: %.2f us' % ((t_par_gpu + t_serial_with_transfer) * 1e6))
+print('CPU 总计         : %.2f us' % (t_cpu * 1e6))
+print('加速比（数据已在显存）: %.2fx' % (t_cpu / (t_par_gpu + t_serial_gpu)))
+print('加速比（需传输）      : %.2fx  ← 传输可能把收益全部吃掉'
+      % (t_cpu / (t_par_gpu + t_serial_with_transfer)))
+
+# 该任务的串行比例（GPU 视角）与 Amdahl 上限
+p_par = t_par_gpu / (t_par_gpu + t_serial_gpu)
+print('\nGPU 视角可并行比例 p = %.3f，串行比例 = %.3f' % (p_par, 1 - p_par))
+print('即使并行单元无穷多，相对"单 SM 执行"的加速上限 = %.2fx' % (1.0 / (1.0 - p_par)))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 A.3 节</span></p>
+    <p><b>这段在做什么：</b>先把 Amdahl 公式做成函数，打印 p=0.5/0.9/0.95/0.99 在 N=8/64/1024/∞ 下的加速比；再把「两百万元素点积」拆成访存/计算/启动/传输几段时间，用取较大值（并行段）与相加（串行段）估算总时间，说明「数据在 CPU 时 GPU 可能更慢」。</p>
+    <p><b>输入/输出形状：</b><code>amdahl(p, N)</code> 标量进、标量出；<code>n = 2_000_000</code> 个 float32 → 每个向量 8 MB，三个数组共 24 MB；所有时间以秒计算、打印时换算成 us/ms。</p>
+    <ul>
+      <li><code>return 1.0 / ((1.0 - p) + p / N)</code> —— Amdahl 公式的逐字翻译。</li>
+      <li><code>t_par_gpu = max(t_mem_gpu, t_cmp_gpu)</code> —— 并行段取「访存时间」与「计算时间」的较大者（谁慢谁是瓶颈）。</li>
+      <li><code>t_serial_with_transfer = LAUNCH + total_bytes / PCIE_BW</code> —— 串行段要加上 PCIe 传输时间。</li>
+      <li><code>print('... %.2f us' % (x * 1e6))</code> —— <code>%</code> 是格式化符号，把秒换算成微秒输出。</li>
+    </ul>
+    <p><b>预期输出：</b>加速比表：<code>0.50 → 1.78/1.97/2.00/2.0</code>、<code>0.90 → 4.71/8.77/9.91/10.0</code>、<code>0.95 → 5.93/15.42/19.64/20.0</code>、<code>0.99 → 7.48/39.26/91.18/100.0</code>；点积：并行 <code>24.00 us</code>（访存 24.00 / 计算 0.40）、串行 <code>5.00 us</code>、总 <code>29.00 us</code>；需经 PCIe 传入时 <code>779.00 us</code>（比 CPU 的 480 us 还慢），加速比 <code>16.55×</code> vs <code>0.62×</code>。</p>
+    <p><b>看不懂的语法：</b><code>max()</code>、科学计数法 <code>1e-6</code> → <a href="python-basics.html#numpy">NumPy 基础</a>；<code>%</code> 格式化 → <a href="python-basics.html#idioms">惯用法</a>；<code>def</code> 与 <code>return</code> → <a href="python-basics.html#read-code">读代码方法</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>计算题</b>：给定 $p$ 与 $N$ 算加速比；给定总时间与串行比例算上限；给定阶段时间列表，先判断串行/并行再套公式。</li>
+      <li><b>必背</b>：$S(N)=1/[(1-p)+p/N]$；上限 $1/(1-p)$；$N\to\infty$ 时加速比不再增长。</li>
+      <li><b>简答</b>：为什么“多堆核”收益递减？答：串行部分不随核数缩小，且通信/同步开销随规模上升。</li>
+      <li><b>易错</b>：把 $p$ 当成“核数比例”；把 Amdahl 与 Gustafson 定律混淆（后者讨论“固定时间、扩大问题规模”的弱扩展）。</li>
+    </ul>
+  </div>
+
+  <!-- ============ A.4 ============ -->
+  <h2>A.4 GPU 编程模型：CUDA / MUSA 的同一套抽象</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>异构模型：<b>Host（CPU）</b>负责控制与串行逻辑，<b>Device（GPU）</b>负责大规模数据并行；程序里并行的部分写成 <b>kernel</b>。</li>
+      <li>线程层次：<b>Grid → Block → Thread</b>。一维全局索引 $i=\mathrm{blockIdx.x}\times\mathrm{blockDim.x}+\mathrm{threadIdx.x}$。</li>
+      <li>硬件把 block 里的线程编成 <b>warp</b>（NVIDIA / MUSA 均为 32 线程），以 SIMT 方式发射；同一 warp 内分支不同会发散。</li>
+      <li>延迟隐藏靠<b>驻留 warp（resident warps）</b>：状态留在片上寄存器，切换不保存/恢复上下文；寄存器用太多会降低可驻留 warp 数（occupancy）。</li>
+      <li>内存层次：寄存器（最快、线程私有）> shared memory（block 内共享）> L2 > global memory（大而慢）；<b>合并访存（coalescing）</b>决定带宽利用率。</li>
+      <li>同步：block 内用 <code>__syncthreads()</code>；跨 block 一般不能直接同步。多个 kernel 之间用 <b>stream</b> 定序、<b>event</b> 表达依赖。</li>
+    </ul>
+  </div>
+
+  <h3>A.4.1 从 CPU 的循环到 GPU 的 kernel</h3>
+  <p>最直观的对照：CPU 版是“一个循环遍历所有元素”；GPU 版是“每个元素一个逻辑线程”。</p>
+  <div class="code-block"><pre><code class="language-c">// CPU：串行循环，一次处理一个元素
+for (int i = 0; i &lt; N; ++i)
+    C[i] = A[i] + B[i];
+
+// GPU：kernel 是"在 GPU 上并行执行的函数"，每个线程用不同索引处理不同元素
+__global__ void add(const float* A, const float* B, float* C, int N) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;   // 全局索引
+    if (i &lt; N) C[i] = A[i] + B[i];                   // 同样的代码，不同的数据
+}
+// 启动：grid 有 blocks 个 block，每个 block 有 256 个线程
+// add&lt;&lt;&lt; blocks, 256 &gt;&gt;&gt;(d_A, d_B, d_C, N);
+</code></pre></div>
+  <p><code>__global__</code> 声明的函数由 host 调用、在 device 上执行；启动语法 <code>&lt;&lt;&lt;grid, block&gt;&gt;&gt;</code> 描述“有多少个 block、每个 block 多少个线程”。<b>kernel = 同一段代码，被成千上万个线程各执行一遍，用索引区分数据。</b></p>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 A.4 节</span></p>
+    <p><b>这段在做什么：</b>把「CPU 版本一个 for 循环」和「GPU 版本每个元素一个线程」并排展示，说明 kernel = 同一段函数被成千上万个线程各执行一遍。<b>这是 CUDA C 参考代码，不能直接用 Python 运行</b>；看 kernel 的写法和启动语法即可。</p>
+    <p><b>线程/网格形状：</b>CPU 版本循环 N 次；GPU 版本启动 <code>grid</code> 个 block × 每 block 256 线程；每个线程用 <code>i</code> 取自己的元素；线程总数 = block 数 × 每 block 线程数。</p>
+    <ul>
+      <li><code>for (int i = 0; i &lt; N; ++i) C[i] = A[i] + B[i];</code> —— CPU 串行，一次一个元素。</li>
+      <li><code>__global__ void add(const float* A, const float* B, float* C, int N)</code> —— kernel 声明；参数是指针（数组首地址）。</li>
+      <li><code>int i = blockIdx.x * blockDim.x + threadIdx.x;</code> —— 线程→下标公式。</li>
+      <li><code>add&lt;&lt;&lt; blocks, 256 &gt;&gt;&gt;(d_A, d_B, d_C, N)</code> —— 启动配置：<code>&lt;&lt;&lt;block 数, 每 block 线程数&gt;&gt;&gt;</code>。</li>
+    </ul>
+    <p><b>预期输出：</b>无打印输出。心智模型：12 个线程 → 每个线程算 12 个元素中的 1 个；等价的 NumPy 写法是 <code>C = A + B</code>。</p>
+    <p><b>看不懂的语法：</b>C 的指针 <code>float*</code> 与取地址 <code>&amp;</code> → <a href="python-basics.html#read-code">读代码方法</a>；<code>if</code>/<code>for</code> 与 Python 缩进的区别 → <a href="python-basics.html#idioms">惯用法</a>；把 block/thread 类比二维下标 → <a href="python-basics.html#shape">shape</a>。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/appx/thread_hierarchy.png" alt="Grid Block Thread 线程层次与全局索引">
+    <figcaption><b>图 A-5</b>：Grid→Block→Thread 三层结构：3 个 block × 4 个线程 = 12 个逻辑线程；全局索引 $i=\mathrm{blockIdx.x}\times\mathrm{blockDim.x}+\mathrm{threadIdx.x}$（自制示意图，示例取自讲义第 10 页）。</figcaption>
+  </figure>
+
+  <h3>A.4.2 一道讲义里的“启动计算”小题</h3>
+  <p>讲义第 12 页给了一个必须会算的小题：<b>$N=1000$ 个元素，每个 block 256 个线程，问需要几个 block、会启动几个线程、多出来的线程会怎样？</b></p>
+  <ol class="steps">
+    <li>block 数：$\lceil 1000/256\rceil=\lceil 3.906\rceil=4$ 个；</li>
+    <li>启动线程数：$4\times256=1024$ 个；</li>
+    <li>多出来的 $1024-1000=24$ 个线程：靠 kernel 里的 <code>if (i &lt; N)</code> 检查越界后<b>直接跳过</b>，不访问数组。</li>
+    <li>关键澄清：<b>4 个 block 不等于 4 个 SM</b>。block 会被分配到有空闲资源的 SM 上，编号与 SM 编号没有固定对应关系，执行顺序也不保证。</li>
+  </ol>
+
+  <h3>A.4.3 Warp、SIMT 与延迟隐藏</h3>
+  <p>一个 block 的线程在硬件上被组织成 warp（32 个线程为一组）。同一个 warp 的 32 条 lane 共享一条指令，各自用自己的数据——这就是 SIMT。若 warp 内出现分支（比如一半线程走 if、一半走 else），硬件只能分两次执行、用掩码屏蔽不参与的 lane，效率下降（见图 A-1 右）。</p>
+  <p>更关键的是“warp 等内存时怎么办”。讲义用两页讲这件事：寄存器输入的 FP32 加法只需几个周期，而一次 cache miss 到 DRAM 要<b>几百个周期</b>。CPU 的做法是切换线程（保存/恢复上下文，操作系统调度，开销大）；GPU 的做法是 MP（MUSA Processor，NVIDIA 叫 SM）里<b>同时驻留几十个 warp</b>，它们的寄存器值就一直留在片上寄存器文件里，调度器只需“换一条要发射的指令”，<b>不需要把状态存回显存</b>。这在讲义里的原话是：“<i>We don't need to store their states, we leave them there.</i>”</p>
+
+  <figure class="fig">
+    <img src="assets/img/appx/latency_hiding.png" alt="驻留 warp 用计算掩盖访存延迟">
+    <figcaption><b>图 A-6</b>：Warp A 等 DRAM 数据期间，调度器发射 Warp B、C 的就绪指令；切换 warp 几乎零开销（自制示意图，按讲义第 15–18 页绘制）。</figcaption>
+  </figure>
+
+  <p>由此引出 <b>occupancy（占用率）</b>的概念：一个 MP 上能同时驻留的 warp 数，受<b>寄存器用量、shared memory 用量、硬件上限</b>共同约束。寄存器用得越多，每个 warp 占的资源越大，能驻留的 warp 就越少，延迟隐藏能力就越弱。所以 kernel 优化里常出现“用更多寄存器换更少指令”与“降低寄存器用量以提升 occupancy”之间的权衡。要注意：<b>occupancy 高不等于快</b>——如果 kernel 本身是访存瓶颈，再高的 occupancy 也救不了带宽。</p>
+
+  <h3>A.4.4 内存层次、合并访存与分块（tiling）</h3>
+  <figure class="fig">
+    <img src="assets/img/appx/memory.png" alt="GPU 内存层次与延迟量级">
+    <figcaption><b>图 A-7</b>：寄存器 / shared memory / L2 / 显存的容量与延迟量级（数量级示意，具体数值依架构而定）：越靠近计算单元越快越小（自制示意图）。</figcaption>
+  </figure>
+
+  <p>讲义把内存模型讲得很清楚：<b>寄存器</b>最快、每个线程私有；<b>shared memory</b> 在一个 block 内共享、快但需手动管理；<b>global memory</b> 容量大但延迟高、所有线程可见；另有 constant/texture memory（对特定访问模式有缓存优化）与 unified memory（简化 CPU/GPU 内存管理）。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · 合并访存与分块</div>
+    <p><b>合并访存（coalescing）</b>：一个 warp 的 32 个线程若访问<b>连续的</b> 32 个 float（128 字节），硬件可以合并成一次内存事务；若访问间隔很大（strided），就要拆成多次事务，有效带宽成倍下降。</p>
+    <p><b>GEMM 分块（tiling）</b>：把 $C=AB$ 切成 $b\times b$ 的子块。一个子块需要从 A、B 各读 $b^2$ 个元素、做 $b^3$ 次乘加，于是计算强度</p>
+    <p>$$ AI=\frac{2b^3}{4\cdot 2b^2}=\frac{b}{4}\ \text{FLOP/Byte}\quad(\text{FP32，假设无缓存复用})$$</p>
+    <p>块越大，计算强度越高、越不受带宽限制；但块必须能装进 shared memory / 寄存器——这就是分块大小的物理约束。</p>
+  </div>
+
+  <h3>A.4.5 同步、stream 与 event</h3>
+  <p>讲义后半部分（28 页讲座）专门讲“多个 kernel 怎么协调”：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>机制</th><th>作用</th><th>关键点</th></tr></thead>
+      <tbody>
+        <tr><td><code>__syncthreads()</code></td><td>block 内所有线程到齐后再继续</td><td>只能同步同一个 block 内；跨 block 无此机制</td></tr>
+        <tr><td>Stream（流）</td><td>一个有序队列：同一流内的任务按提交顺序执行</td><td>流只定义顺序，<b>不等于独占一个 SM</b>；不同流之间可重叠但需硬件资源与独立缓冲</td></tr>
+        <tr><td>Event（事件）</td><td>在流中标记“进度点”，可用于跨流依赖与计时</td><td>同流的先后已由顺序保证，无需 event；跨流消费才需要 record + wait</td></tr>
+        <tr><td><code>musaStreamWaitEvent</code></td><td>让某流中后续工作等待某事件完成</td><td>只让<b>设备端</b>等待，host 不必阻塞</td></tr>
+        <tr><td><code>musaDeviceSynchronize()</code></td><td>host 等待之前所有设备工作完成</td><td>最“重”的同步；能不用就不用</td></tr>
+        <tr><td>Event 计时</td><td>在两个 event 之间测设备耗时</td><td>host 端 launch 时间 $\neq$ GPU 执行时间；要预热、重复、注意其他任务干扰</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>讲义在“两层调度”一页做了漂亮的总结：<b>应用层用 stream + event 表达依赖与顺序；MP 内部由硬件从驻留 warp 中选就绪指令发射。</b> 这两层各管一段，不要混为一谈（stream 不对应某个 MP，warp 也不对应某个 stream）。</p>
+
+  <h3>A.4.6 完整程序：一个向量加法的 CUDA / MUSA 生命周期</h3>
+  <div class="code-block"><pre><code class="language-c">// 完整的 host 端生命周期：申请 → 传输 → 启动 → 同步 → 回传 → 释放
+size_t bytes = N * sizeof(float);
+float *d_A, *d_B, *d_C;
+musaMalloc((void**)&amp;d_A, bytes);          // 1) 在 device 上分配显存
+musaMalloc((void**)&amp;d_B, bytes);
+musaMalloc((void**)&amp;d_C, bytes);
+
+musaMemcpy(d_A, A, bytes, musaMemcpyHostToDevice);   // 2) 输入搬到 device
+musaMemcpy(d_B, B, bytes, musaMemcpyHostToDevice);
+
+int blocks = (N + 255) / 256;                          // 3) 向上取整的 block 数
+add&lt;&lt;&lt; blocks, 256 &gt;&gt;&gt;(d_A, d_B, d_C, N);              //    kernel 启动（异步！）
+
+musaDeviceSynchronize();                               // 4) 等 device 全部完成
+musaMemcpy(C, d_C, bytes, musaMemcpyDeviceToHost);     // 5) 结果回传
+
+musaFree(d_A); musaFree(d_B); musaFree(d_C);           // 6) 释放
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 A.4 节</span></p>
+    <p><b>这段在做什么：</b>一个完整 host 端流程：申请显存 → 传数据进去 → 启动 kernel（异步）→ 同步 → 回传结果 → 释放。<b>这是 MUSA C 参考代码，不能在本机用 Python 运行</b>；重点看「谁在 CPU、谁在 GPU、哪一步是异步的」。</p>
+    <p><b>线程/网格与缓冲区：</b><code>N</code> 个 float32 → <code>bytes = N*4</code>；GPU 上三个缓冲区 <code>d_A / d_B / d_C</code> 各 <code>N*4</code> B；<code>blocks = (N + 255) / 256</code>（整数除法下的向上取整），共 <code>blocks × 256</code> 个线程。</p>
+    <ul>
+      <li><code>musaMalloc((void**)&amp;d_A, bytes)</code> —— 在 GPU 上分配显存；<code>&amp;d_A</code> 是 C 的「输出参数」写法。</li>
+      <li><code>musaMemcpy(d_A, A, bytes, musaMemcpyHostToDevice)</code> —— CPU→GPU 拷贝（回传是 DeviceToHost）。</li>
+      <li><code>add&lt;&lt;&lt; blocks, 256 &gt;&gt;&gt;(d_A, d_B, d_C, N)</code> —— 启动 kernel；<b>这一行返回只代表「已排队」，不代表算完</b>。</li>
+      <li><code>musaDeviceSynchronize()</code> —— 让 CPU 等 GPU 全部完成，之后才能安全读 <code>d_C</code>。</li>
+    </ul>
+    <p><b>预期输出：</b>无打印输出。若 <code>N=1000</code>：<code>blocks = (1000+255)//256 = 4</code>，共 <code>4×256 = 1024</code> 个线程，多出的 24 个由 kernel 里的越界检查跳过。</p>
+    <p><b>看不懂的语法：</b><code>void**</code> 与 <code>&amp;</code> 指针 → <a href="python-basics.html#read-code">读代码方法</a>；<code>size_t</code> 与类型 → <a href="python-basics.html#numpy">NumPy 基础</a>；<code>//</code> 与整数除法 → <a href="python-basics.html#idioms">惯用法</a>。</p>
+  </div>
+
+  <p>下面用 numpy 展示同一件事的“数据并行”视角，并实测“Python 循环 vs 向量化”的差距（这是理解 GPU 为何快的入门实验）：</p>
+
+  <div class="code-block"><pre><code class="language-python">import time
+import numpy as np
+
+# ================= (1) 循环 vs 向量化：同一件事的两种写法 =================
+N = 5_000_000
+a = np.random.rand(N).astype(np.float32)
+b = np.random.rand(N).astype(np.float32)
+
+def add_python_loop(a, b):
+    """纯 Python 逐个元素相加（慢，但语义最清楚）。"""
+    out = [0.0] * len(a)
+    for i in range(len(a)):
+        out[i] = a[i] + b[i]
+    return out
+
+def add_vectorized(a, b):
+    """NumPy 向量化：一次调用处理整个数组。"""
+    return a + b
+
+def timeit(fn, *args, repeat=3):
+    ts = []
+    for _ in range(repeat):
+        t0 = time.perf_counter()
+        r = fn(*args)
+        ts.append(time.perf_counter() - t0)
+    return min(ts), r
+
+# 循环版本只跑前 20 万个元素，否则太慢（按比例外推）
+sub = 200_000
+t_loop, _ = timeit(add_python_loop, a[:sub], b[:sub])
+t_loop = t_loop * (N / sub)
+t_vec, out = timeit(add_vectorized, a, b)
+
+print('Python 循环（外推 %d 元素）: %8.1f ms' % (N, t_loop * 1e3))
+print('NumPy 向量化           : %8.2f ms' % (t_vec * 1e3))
+print('加速比                 : %8.1fx' % (t_loop / t_vec))
+print('结果一致（最大误差）    : %.2e' % np.abs(out[:sub] - np.array(add_python_loop(a[:sub], b[:sub]))).max())
+
+# ================= (2) 为什么"访存"是关键：加法几乎不做计算 =================
+bytes_moved = 3 * N * 4                    # 读 a、读 b、写 out（float32 共 4 字节）
+t = max(t_vec, 1e-9)
+print('\n该操作的计算强度 AI = %.3f FLOP/Byte（每个元素只做 1 次加法）'
+      % (N / bytes_moved))
+print('实测有效带宽 ≈ %.2f GB/s' % (bytes_moved / t / 1e9))
+
+# ================= (3) 分块 GEMM：数据复用与调用开销的影响 =================
+def gemm_dotij(A, B):
+    """按结果元素逐个做向量点积：把 k 交给 BLAS，但每次点积只有 K 长度，调用开销大。"""
+    n, K = A.shape
+    m = B.shape[1]
+    C = np.zeros((n, m))
+    for i in range(n):
+        for j in range(m):
+            C[i, j] = A[i, :] @ B[:, j]
+    return C
+
+def gemm_blocked(A, B, bs=32):
+    """分块 GEMM：把小矩形块搬进"想象出来的 shared memory"再算，提高数据复用。"""
+    n, K = A.shape
+    m = B.shape[1]
+    C = np.zeros((n, m))
+    for i0 in range(0, n, bs):
+        for j0 in range(0, m, bs):
+            for k0 in range(0, K, bs):
+                C[i0:i0+bs, j0:j0+bs] += A[i0:i0+bs, k0:k0+bs] @ B[k0:k0+bs, j0:j0+bs]
+    return C
+
+n = 96
+rng = np.random.default_rng(0)
+A = rng.random((n, n))
+B = rng.random((n, n))
+
+t1, C1 = timeit(gemm_dotij, A, B, repeat=1)
+t3, C3 = timeit(gemm_blocked, A, B, repeat=1)
+t4, C4 = timeit(np.dot, A, B, repeat=3)
+
+print('\nGEMM n=%d 的耗时（同一台机器实测）:' % n)
+print('  逐元素向量点积      : %9.2f ms' % (t1 * 1e3))
+print('  分块 (bs=32) + BLAS : %9.2f ms' % (t3 * 1e3))
+print('  np.dot (整体 BLAS)  : %9.3f ms' % (t4 * 1e3))
+print('  结果一致性          : %.2e' % max(np.abs(C1 - C4).max(),
+                                            np.abs(C3 - C4).max()))
+print('\n分块的理论收益：块大小 b 时，每个块做 b^3 次乘加、只读 2b^2 个元素')
+for b in (16, 32, 64):
+    print('  b=%2d -> AI ≈ %.1f FLOP/Byte（FP32）' % (b, b / 4.0))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 A.4 节</span></p>
+    <p><b>这段在做什么：</b>用 NumPy 量化两件事：① 同一个「数组相加」，Python 循环 vs 向量化差多少倍；② 同一个矩阵乘，逐元素算 vs 分块 + BLAS vs <code>np.dot</code> 差多少倍。用来理解「为什么要把循环交给硬件」。</p>
+    <p><b>输入/输出形状：</b><code>a, b: (5_000_000,)</code> float32 → 结果 <code>(5_000_000,)</code>；GEMM 的 <code>A, B: (96, 96)</code> → <code>C: (96, 96)</code>。（这段运行较久，约 10–20 秒。）</p>
+    <ul>
+      <li><code>out = [0.0] * len(a)</code> 再 <code>for i in range(len(a)): out[i] = a[i] + b[i]</code> —— 纯 Python 循环，慢但最直观。</li>
+      <li><code>return a + b</code> —— 向量化：一次调用处理整个数组。</li>
+      <li><code>bytes_moved = 3 * N * 4</code> —— 读 a、读 b、写 out 的字节数，用来算「计算强度」。</li>
+      <li><code>C[i0:i0+bs, j0:j0+bs] += A[i0:i0+bs, k0:k0+bs] @ B[...]</code> —— 分块矩阵乘：外层遍历块，块内仍是矩阵乘。</li>
+    </ul>
+    <p><b>预期输出：</b>Python 循环外推约 <code>700–780 ms</code>、NumPy 约 <code>4.5–5.6 ms</code>、加速比约 <code>130–190×</code>（每次运行有浮动）；计算强度 <code>0.083 FLOP/Byte</code>、实测带宽约 <code>12–13 GB/s</code>；GEMM：逐元素 <code>≈9–11 ms</code>、分块 <code>≈0.2–0.3 ms</code>、<code>np.dot ≈0.07–0.1 ms</code>，结果一致性约 <code>3e-14</code>。</p>
+    <p><b>看不懂的语法：</b>切片 <code>a[i0:i0+bs]</code> 与列表推导 → <a href="python-basics.html#idioms">惯用法</a>；<code>time.perf_counter</code> → <a href="python-basics.html#read-code">读代码方法</a>；<code>@</code> 与 <code>*</code> → <a href="python-basics.html#add-mul">逐元素 vs 矩阵乘</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>计算题</b>：$N$ 个元素、每 block $B$ 个线程 → block 数 $\lceil N/B\rceil$、线程数 $\lceil N/B\rceil B$、多余线程数；给 block 索引与线程索引求全局索引。</li>
+      <li><b>概念</b>：kernel、warp、SIMT、occupancy、合并访存、shared memory、<code>__syncthreads</code>、stream/event。</li>
+      <li><b>简答</b>：为什么 GPU 切换 warp 几乎无开销？（状态留在片上寄存器，硬件调度，不经过 OS。）</li>
+      <li><b>易错</b>：认为 block 数 = SM 数；认为 kernel 启动返回就等于算完；认为“occupancy 越高一定越快”。</li>
+    </ul>
+  </div>
+
+  <!-- ============ A.5 ============ -->
+  <h2>A.5 MUSA 与摩尔线程：国产全功能 GPU</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>摩尔线程的 GPU 定位是<b>全功能 GPU</b>：同一颗芯片上同时有科学计算、AI、图形、视频四类引擎，而不只是 AI 加速器。</li>
+      <li><b>MUSA</b>（Meta-computing Unified System Architecture）是它的统一系统架构 / 编程模型，与 CUDA 高度对应（<code>musaMalloc</code> 对 <code>cudaMalloc</code> 等）。</li>
+      <li>硬件层次：<b>MPC → MPX → MP</b>（MP = MUSA Processor，类似 NVIDIA 的 SM），架构代际按“平湖 → 苏堤 → 春晓 → 曲院 → 花港”演进。</li>
+      <li>MTT S5000 的关键卖点：FP8（E4M3/E5M2、UE8M0 scale）、32bit FP8 累加器、FA 效率 90%+、ACE 通信引擎不占计算资源。</li>
+      <li><b>MT Lambda</b> 是面向具身智能的平台：把物理仿真、渲染、世界模型、VLA 训练整合在一起。</li>
+    </ul>
+  </div>
+
+  <h3>A.5.1 全功能 GPU：四类引擎</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>引擎</th><th>精度/能力</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr><td>科学计算与仿真引擎</td><td>FP64 / FP32</td><td>HPC、物理仿真、数值计算</td></tr>
+        <tr><td>AI 引擎</td><td>TF32 / FP16 / BF16 / INT8 / FP8</td><td>训练与推理加速</td></tr>
+        <tr><td>图形引擎</td><td>FP32 / 固定功能单元</td><td>全局光照、时空抗锯齿、物理渲染、软阴影、体积光</td></tr>
+        <tr><td>视频引擎</td><td>4:2:0 / 4:2:2 / 4:4:4，8–10 bit</td><td>视频编解码</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>“全功能”的意义在于：训练集群里的同一张卡既能跑 AI，也能做图形渲染与视频处理；对具身智能这类需要“仿真渲染 + 策略训练 + 真机部署”的场景尤其重要。</p>
+
+  <h3>A.5.2 架构层次：MPC → MPX → MP</h3>
+  <p>讲义第 15 页与第 20 页给出了摩尔线程 GPU 的硬件层次，建议按“由大到小”记：</p>
+  <ol class="steps">
+    <li><b>芯片级</b>：PCIe 接口、Smart Media Engine、MTLink（片间互联）、Memory Controller、Network on Chip、Last Level Cache。</li>
+    <li><b>MPC</b>（MUSA Processor Cluster）：包含一个 Global Scheduler 与多个 MPX，是调度的中间层。</li>
+    <li><b>MPX</b>：包含 Task Distributor、Graphics Engine、Async Communication Engine（异步通信引擎），下挂多个 MP。</li>
+    <li><b>MP</b>（MUSA Processor）：含 Scheduler、Register File、Vector Core、Tensor Core、Ray Engine、Local Memory、L1 Cache——可以粗略对应 NVIDIA 的 SM。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch09/p015.jpg" alt="摩尔线程花港架构：MPC-MPX-MP 层次">
+    <figcaption><b>图 A-8</b>：原讲义「花港」架构页：左侧为 MPC–MPX 的芯片级层次，右侧为 MPX/MP 的内部结构；同时列出新一代指令集、算力密度 +50%、能效 10 倍等目标（原讲义第 15 页）。</figcaption>
+  </figure>
+
+  <p>讲义给出的架构代际时间线是：平湖（2022）→ 苏堤（2023）→ 春晓（2024）→ 曲院（2025）→ <b>花港（2026）</b>；对应产品线中出现 <b>S5000</b> 与 <b>S4000</b>。花港这一代宣称的几个方向：新一代指令集、算力密度提升 50%、能效提升 10 倍、全精度端到端加速、新一代异步编程模型、支持十万卡以上规模智算集群、第一代 AI 生成式渲染架构（AGR）、第二代光线追踪硬件加速引擎、完整支持 DirectX 12 Ultimate。</p>
+
+  <h3>A.5.3 MTT S5000：关键规格与推理实测数据</h3>
+  <p>讲义第 20 页列出的 S5000 要点（原样保留“与 N 家对比”的表述，因为这是厂商材料）：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>特性</th><th>讲义表述</th><th>为什么重要</th></tr></thead>
+      <tbody>
+        <tr><td>MUSA 层次</td><td>MPC – MPX – MP</td><td>与 CUDA 的 SM 层次对应，便于移植</td></tr>
+        <tr><td>FlashAttention 效率</td><td>90%+，前向与反向</td><td>注意力 kernel 是 LLM 的主要瓶颈之一</td></tr>
+        <tr><td>FP8 支持</td><td>E4M3 / E5M2，UE8M0 scale</td><td>低精度训练/推理，省带宽与算力</td></tr>
+        <tr><td>FP8 累加器</td><td>32 bit，优于某友商的 14 bit 表述</td><td>累加精度影响低精度数值稳定性</td></tr>
+        <tr><td>SFU 吞吐</td><td>平均值高于友商</td><td>softmax/exp/rsqrt 等特殊函数更快</td></tr>
+        <tr><td>ACE 同步通信引擎</td><td>通信不占用计算资源</td><td>分布式训练/推理时通信与计算可重叠</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>推理性能方面，讲义给出三组数据（<b>均为讲座现场给出的对比测试，环境注明为单机 8 卡、相同 Prompt</b>）：</p>
+  <ul class="checklist">
+    <li><b>DeepSeek V3 / R1 671B 满血版</b>：通用服务器分布式部署 + 原生 FP8 推理，单卡 <b>Decode 吞吐 &gt; 1000 tokens/s</b>、单卡 <b>Prefill 吞吐 &gt; 4000 tokens/s</b>。</li>
+    <li><b>视频生成</b>：以 MTT S5000 单机为 100%，WAN 2.1-T2V-14B 的对照机型（讲义写作 HXXX）为 64%；Hunyuan Video 为 79%（同为 5 秒 720P 输出）。</li>
+    <li><b>xLLM + Qwen3-8B</b>：以 MTT S5000 单机为 100%，H800 单机为 77%。</li>
+  </ul>
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>这些是<b>厂商在特定条件下的对比数据</b>，不是绝对性能排名；答题时应写“按讲义给出的数据，S5000 单机在该项对比中记为 100%，对照机型为 77%/64%/79%”，不要把它夸张成“全面超越某型号”。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch09/p020.jpg" alt="MTT S5000 架构与特性">
+    <figcaption><b>图 A-9</b>：原讲义「MTT S5000 Architecture」页：MPC–MPX–MP 层次、FP8 支持、FA 效率 90%+、ACE 通信引擎等（原讲义第 20 页）。</figcaption>
+  </figure>
+
+  <h3>A.5.4 MT Lambda：面向具身智能的平台</h3>
+  <p>讲义第 19 页介绍 <b>MT Lambda</b>：它把“物理引擎 + 渲染引擎 + AI 引擎”整合在一个平台里，用于具身智能的训练。组件包括：MT Lambda-Sim（仿真）、MT AlphaCore、MuJoCo-Warp-musa（物理）、MT Lambda-Lab、MT Photon（光线追踪与混合渲染）、MTSS、3DGS（3D Gaussian Splatting）、Torch-MUSA、Newton-musa、MTVERSE；能力覆盖数据合成（data synthesis）、模仿学习（IL）与强化学习（RL），并支持 VLA 训练。</p>
+  <p>这与课程第 5/7/9 讲直接呼应：具身智能缺的不是算法而是<b>数据与环境</b>，而“高保真感知仿真 + 交互式物理 + 数字孪生 + 大规模并行 RL 训练”正是仿真平台要解决的问题（讲义第 18 页把它们列为三大支柱）。</p>
+
+  <h3>A.5.5 软件栈与 S4000 部署</h3>
+  <p>讲义第 36–37 页介绍面向课程与轻量部署的 <b>MTT S4000</b>：架构对标 A100 级别，<b>CUDA API 兼容</b>（用 <code>mcc_wrapper</code> 编译 <code>.cu</code> 文件），配合 <code>torch + torch_musa</code> 后 <code>torch.cuda.xxx</code> 接口基本可直接使用；支持 <code>vLLM-MT</code>，良好支持 200B 以下的模型。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>部署环节</th><th>工具 / 命令</th><th>检查什么</th></tr></thead>
+      <tbody>
+        <tr><td>基础环境</td><td><code>mthreads-gmi</code></td><td>显卡状态、驱动、显存占用</td></tr>
+        <tr><td>Docker 环境</td><td><code>musaInfo</code></td><td>容器内 MUSA 运行时是否可见</td></tr>
+        <tr><td>推理服务</td><td><code>vllm_L0_regression_test.sh</code></td><td>vLLM-MT 的基本功能是否正常</td></tr>
+        <tr><td>常见挑战</td><td>第三方库（如 flash-attn）支持不完整</td><td>需要迁移/替换；讲义建议用 AI Agent 辅助迁移与调试</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>把“CUDA 兼容”这件事讲清楚：它意味着<b>源码级/API 级的对应</b>，而不是“零成本”。真实的迁移成本主要在：① 第三方 kernel 库（flash-attn、自定义 CUTLASS 算子）没有对应实现；② 少量 API 行为差异；③ 性能调优参数（block size、共享内存、occupancy）要重新试。这也解释了为什么讲义把“用 AI Agent 解决迁移与调试”列为一种方案。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>名词解释</b>：MUSA、全功能 GPU（四引擎）、MPC/MPX/MP、ACE、MT Lambda、MTT S5000 / S4000。</li>
+      <li><b>数据题</b>：S5000 的 FP8 格式（E4M3/E5M2、UE8M0 scale）、FA 效率 90%+、单卡 decode &gt; 1000 tokens/s、prefill &gt; 4000 tokens/s。</li>
+      <li><b>对比题</b>：MUSA 与 CUDA 的对应关系（API 命名一一对应）；S5000（训练/推理高端）与 S4000（A100 级别、&lt;200B 模型、课程实验）的定位差别。</li>
+      <li><b>易错</b>：把“CUDA 兼容”理解为“无需改动”；把厂商对比数据当成绝对排名。</li>
+    </ul>
+  </div>
+
+  <!-- ============ A.6 ============ -->
+  <h2>A.6 AI 算力时代：Infra 栈与推理优化</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>讲义的判断：<b>模型在加速</b>（2026 年已发布 24 个顶级智能模型），而<b>智能与成本的曲线</b>成为核心竞争力，因此“算力 + Infra”是主战场。</li>
+      <li>AI 软件栈五层：应用/系统（vLLM/SGLang、Megatron/DeepSpeed）→ 框架（PyTorch/JAX）→ 编译器与 Kernel（Triton/CUTLASS）→ 并行编程与通信（CUDA/MUSA、NCCL、FlashAttention）→ 硬件。</li>
+      <li>性能优化的<b>主战场是 Kernel（Triton / CUTLASS）</b>，部署的主战场是 <b>vLLM / SGLang</b>。</li>
+      <li>分布式推理的切分维度：<b>DP</b>（请求/batch）、<b>PP</b>（层/深度）、<b>TP</b>（张量/隐层）、<b>SP/CP</b>（序列/上下文）。</li>
+      <li>调优流程：先用 <code>vllm bench serve --profile</code> 拿到 <b>trace（定性）</b>，再看 <b>summary（定量）</b>——先定位瓶颈类型，再抠数字。</li>
+      <li>量化是把 FP16/BF16 压到 INT8/FP8：省带宽、省显存、用上低精度算力，代价是数值误差。</li>
+    </ul>
+  </div>
+
+  <h3>A.6.1 趋势：模型加速与“智能-成本”曲线</h3>
+  <p>讲义第 25–27 页给出三张判断：① 2026 年一年内发布了 24 个顶级智能模型，模型能力迭代速度在加快；② “智能 vs 成本”的关系（引用 artificialanalysis.ai 的公开数据）成为选型的核心——同样的智能水平，谁能用更低成本提供，谁就有优势；③ 当前与下一步的焦点是 <b>LLM、Agent、AI Compute</b>，最终落到“应用世界”。</p>
+  <p>这对复习的启示：凡是能把“算法”与“算力/成本”联系起来的说法都值得准备。例如“为什么 MoE 能降低推理成本”（稀疏激活，只算部分专家）、“为什么量化能提速”（降低显存带宽压力，带宽受限时收益明显）、“为什么 KV cache 会吃显存”（把历史 key/value 存下来避免重算，但显存随上下文线性增长）。</p>
+
+  <h3>A.6.2 AI 软件栈：五层结构</h3>
+  <figure class="fig">
+    <img src="assets/img/appx/infra_stack.png" alt="AI 软件栈五层结构">
+    <figcaption><b>图 A-10</b>：AI 软件栈五层：应用/系统、框架、编译器与 Kernel、并行编程与通信、硬件；星标为讲义指出的两大主战场（自制示意图，按讲义第 28 页重绘）。</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>层</th><th>代表组件</th><th>这一层在解决什么</th></tr></thead>
+      <tbody>
+        <tr><td>① 应用/系统（AI Infra）</td><td>vLLM、SGLang、TensorRT-LLM；Megatron-LM、DeepSpeed、NeMo、Colossal-AI</td><td>推理服务的吞吐/延迟/显存管理；训练的并行策略与显存优化</td></tr>
+        <tr><td>② AI 框架</td><td>PyTorch（FSDP）、JAX、TensorFlow、PaddlePaddle</td><td>自动微分、张量计算、分布式封装</td></tr>
+        <tr><td>③ 编译器与 Kernel</td><td>Triton、TileLang、CUTLASS/CuTe DSL、Torch.compile、TVM</td><td>把算子写得更贴近硬件（分块、向量化、流水）</td></tr>
+        <tr><td>④ 并行编程与通信</td><td>CUDA / MUSA、cuBLAS、cuDNN、NCCL、FlashAttention、FlashInfer、MegaMoE</td><td>硬件编程接口 + 高效通信/注意力实现</td></tr>
+        <tr><td>⑤ 硬件</td><td>GPU / NPU / TPU 等</td><td>算力、带宽、互联</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>A.6.3 分布式推理：DP / PP / TP / SP</h3>
+  <p>讲义把“大模型分布式推理到底在切什么”讲成一句话：<b>所有并行策略，本质上是在不同维度上“动刀”。</b></p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>并行</th><th>切分维度</th><th>做法</th><th>典型瓶颈</th></tr></thead>
+      <tbody>
+        <tr><td>DP（数据并行）</td><td>请求 / batch</td><td>复制多份模型，不同用户请求分给不同副本</td><td>显存要放得下整份模型；副本间负载不均</td></tr>
+        <tr><td>PP（流水线并行）</td><td>层 / 深度</td><td>把连续的层分给不同 GPU，像流水线一样传递激活</td><td>bubble（空泡）导致利用率下降</td></tr>
+        <tr><td>TP（张量并行）</td><td>张量 / hidden</td><td>把矩阵、注意力头、MLP 宽度切开，每卡算一部分再 all-reduce</td><td>通信量大，需要高带宽互联（如 NVLink/MTLink）</td></tr>
+        <tr><td>SP / CP（序列/上下文并行）</td><td>序列 / context</td><td>沿 token 维度切分，配合 ring attention 等处理长上下文</td><td>注意力跨段通信；长上下文显存</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch09/p029.jpg" alt="大模型分布式推理到底在切什么">
+    <figcaption><b>图 A-11</b>：原讲义「Distributed Inference」页：请求/batch 维度（DP）、层/深度维度（PP）、层内张量/hidden 维度（TP）、序列/context 维度（SP/CP）（原讲义第 29 页）。</figcaption>
+  </figure>
+
+  <h3>A.6.4 调优：vLLM bench 与 profiling</h3>
+  <p>讲义给出的流程是：先跑 <code>vllm bench serve …</code> 得到性能基线，再加 <code>--profile</code> 拿 trace。核心方法论一句话：<b>先定性（trace：时间花在哪些 kernel、有没有空隙）再定量（summary：吞吐、TTFT、TPOT 等指标）</b>。这个顺序很重要——直接盯数字容易“优化错地方”。</p>
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><b>TTFT</b>（time to first token，首 token 延迟）主要受 <b>prefill</b> 影响；<b>TPOT</b>（time per output token，每输出 token 时间）主要受 <b>decode</b> 影响。prefill 是“一次算很多 token”的大矩阵乘（compute-bound），decode 是“一次算 1 个 token”的访存密集操作（memory-bound）——这个区分在 A.7 会用 Roofline 讲透。</p>
+  </div>
+
+  <h3>A.6.5 Kernel 层优化：Triton、autotune 与 RMSNorm</h3>
+  <p>讲义第 31–33 页给了三个非常“工程”的例子，考试若考“怎么优化一个 kernel”可以直接引用：</p>
+  <ol class="steps">
+    <li><b>GemmaRMSNorm 的访存问题</b>：profile 显示该 kernel 里约 <b>20%</b> 的时间花在 load/store（LD/ST）上，属于“访存太多、计算太少”的典型；优化方向是融合（fusion，减少中间结果落显存）、向量化访存、或在一次读入后算完 mean/variance 与归一化。</li>
+    <li><b>Triton</b>：基于 Python，编程逻辑与 PyTorch 基本一致，但引入了 <b>block/tile</b> 作为并行编程的独立单位；它没有 slice/数组索引操作、也没有显式的 shared memory 概念（编译器负责）。讲义的评价是：<b>TileLang 更合适</b>（在表达分块与流水时更自然）。</li>
+    <li><b>Autotune</b>：Triton 相对 Torch 约 <b>5 倍</b>提升，autotune（自动搜索 block size / num_stages 等配置）还能再提升约 <b>10%</b>。</li>
+  </ol>
+
+  <h3>A.6.6 量化：把 16 bit 压到 8 bit</h3>
+  <p>量化的核心公式是对称线性量化（以 INT8 为例）：</p>
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · 对称线性量化</div>
+    <p>给定张量 $x$ 与位宽 $b$（INT8 时 $q_{max}=2^{b-1}-1=127$）：</p>
+    <p>$$ \text{scale}=\frac{\max_i|x_i|}{q_{max}},\qquad q=\mathrm{clip}\big(\mathrm{round}(x/\text{scale}),\,-q_{max},\,q_{max}\big) $$</p>
+    <p>反量化：$$ \hat x = q\cdot\text{scale} $$</p>
+    <p>量化误差上界约 $\text{scale}/2$。若改为<b>逐通道（per-channel）</b>量化，每个通道用自己的 scale，可以显著降低误差——尤其是各通道动态范围差异大时。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>权重张量 $W=(-0.8,\;0.5,\;1.6,\;0.0126)$，量化到 INT8（有符号，$q_{max}=127$）。<br>（a）对称量化：求 scale、各元素的量化整数 $q$ 与反量化误差；<br>（b）非对称量化：$q=\text{round}(w/s)+z_p$、$z_p=\text{round}(-\min w/s)$，求 $s$、$z_p$、$q$ 与误差；<br>（c）比较两者的最大误差。</p>
+    <ol class="steps">
+      <li><b>对称 scale：</b>$s=\max|w|/127=1.6/127\approx0.012598$。</li>
+      <li><b>对称量化：</b>$w=-0.8\to-0.8/0.012598\approx-63.49\to q=-63$，反量化 $-63s\approx-0.7937$，误差 $+0.0063$；$w=0.5\to39.69\to q=40$，反量化 $0.5039$，误差 $+0.0039$；$w=1.6\to q=127$（误差 $0$）；$w=0.0126\to q=1$，反量化 $0.0126$（误差 $\approx0$）。</li>
+      <li><b>非对称 scale：</b>$s=(\max-\min)/255=(1.6-(-0.8))/255\approx0.009412$；零点 $z_p=\text{round}\big(-(-0.8)/0.009412\big)=\text{round}(85)=85$。</li>
+      <li><b>非对称量化：</b>$w=-0.8\to\text{round}(-85.0)+85=0$，反量化 $(0-85)s=-0.8$（误差 $0$）；$w=0.5\to\text{round}(53.1)+85=138$，反量化 $(138-85)s\approx0.4988$，误差 $-0.0012$；$w=1.6\to255$（误差 $0$）；$w=0.0126\to86$，反量化 $0.0094$，误差 $-0.0032$。</li>
+      <li><b>比较：</b>对称最大误差 $\approx0.0063$（正好是 $s/2$）；非对称最大误差 $\approx0.0032$，约为对称的 $1/2$——因为非对称把 $[-0.8,1.6]$ 这 2.4 的范围均匀铺满 256 个格点，而对称只用 127 个格点覆盖 1.6 的半边。</li>
+    </ol>
+    <p class="answer">答案：（a）$s\approx0.012598$，$q=(-63,\,40,\,127,\,1)$，最大误差 $\approx\mathbf{0.0063}$；（b）$s\approx0.009412$、$z_p=85$，$q=(0,\,138,\,255,\,86)$，最大误差 $\approx\mathbf{0.0032}$。</p>
+    <p>易错：① 对称量化的 $q_{max}$ 是 127（INT8 有符号）不是 255；② 非对称反量化必须先把零点减回去：$\hat w=(q-z_p)s$，直接 $q\cdot s$ 会整体偏移；③ 误差与权重同量纲，写成百分比要除以该权重（如 $0.0063/1.6\approx0.39\%$）。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+rng = np.random.default_rng(0)
+
+# ============ (1) INT8 对称量化：逐张量 vs 逐通道 ============
+def quantize_int8_tensor(x):
+    """逐张量对称量化：整个矩阵共用一个 scale。"""
+    qmax = 127
+    scale = np.abs(x).max() / qmax
+    q = np.clip(np.round(x / scale), -qmax, qmax).astype(np.int8)
+    return q, scale
+
+def dequantize_int8(q, scale):
+    return q.astype(np.float32) * scale
+
+def quantize_int8_per_channel(W):
+    """逐通道（按输出通道，即按行）量化：每行一个 scale。"""
+    qmax = 127
+    scales = np.abs(W).max(axis=1, keepdims=True) / qmax + 1e-12
+    q = np.clip(np.round(W / scales), -qmax, qmax).astype(np.int8)
+    return q, scales
+
+# 模拟一层线性层：X[8, 256] @ W[256, 128]
+X = rng.normal(size=(8, 256)).astype(np.float32)
+# 让不同输出通道的动态范围差异很大（真实模型里很常见）
+scale_factor = np.logspace(-1, 2, 128).astype(np.float32)
+W = (rng.normal(size=(256, 128)).astype(np.float32)
+     * scale_factor[None, :] * 0.1)
+
+Y = X @ W
+
+# (a) 逐张量
+qW_t, sW_t = quantize_int8_tensor(W)
+Y_t = X @ dequantize_int8(qW_t, sW_t)
+
+# (b) 逐通道（注意这里按列=输出通道，为了演示改成 axis=0）
+def quantize_per_out_channel(W):
+    qmax, return_scale = 127, True
+    scales = np.abs(W).max(axis=0, keepdims=True) / qmax + 1e-12   # [1, 128]
+    q = np.clip(np.round(W / scales), -qmax, qmax).astype(np.int8)
+    return q, scales
+
+qW_c, sW_c = quantize_per_out_channel(W)
+Y_c = X @ dequantize_int8(qW_c, sW_c)
+
+def rel_err(Y_ref, Y_q):
+    return float(np.linalg.norm(Y_ref - Y_q) / np.linalg.norm(Y_ref))
+
+print('逐张量 INT8 相对误差 : %.4f%%' % (100 * rel_err(Y, Y_t)))
+print('逐通道 INT8 相对误差 : %.4f%%' % (100 * rel_err(Y, Y_c)))
+
+# ============ (2) 为什么量化能提速：看带宽压力 ============
+P = 7_000_000_000          # 7B 参数
+print('\n7B 模型权重占用的显存：')
+for name, bits in (('FP32', 32), ('FP16/BF16', 16), ('INT8/FP8', 8), ('INT4', 4)):
+    print('  %-10s %6.1f GB' % (name, P * bits / 8 / 1e9))
+
+BW = 3.35e12               # 假设显存带宽 3.35 TB/s
+for name, bits in (('FP16', 16), ('INT8', 8), ('INT4', 4)):
+    t = P * bits / 8 / BW
+    print('  以 %-4s 读一遍全部权重需 %.2f ms → 单请求解码上限约 %.0f tokens/s'
+          % (name, t * 1e3, 1 / t))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 A.6 节</span></p>
+    <p><b>这段在做什么：</b>先造一个「不同输出通道量级差异很大」的权重矩阵，分别用<b>逐张量</b>与<b>逐通道</b> INT8 对称量化，比较同一个线性层输出的相对误差；再算出 7B 模型在不同精度下的显存与解码上限。</p>
+    <p><b>输入/输出形状：</b><code>X: (8, 256)</code>、<code>W: (256, 128)</code>、<code>Y: (8, 128)</code>；量化后 <code>qW: (256, 128) int8</code>、<code>scales: (1, 128)</code>（每个输出通道一个 scale）。</p>
+    <ul>
+      <li><code>scale = np.abs(x).max() / qmax</code> —— 对称量化：用最大绝对值定尺度（<code>qmax = 127</code>）。</li>
+      <li><code>q = np.clip(np.round(x / scale), -qmax, qmax).astype(np.int8)</code> —— 量化三步：除尺度、四舍五入、截断。</li>
+      <li><code>scales = np.abs(W).max(axis=0, keepdims=True) / qmax</code> —— 逐通道：沿输出通道取 max，<code>(1, 128)</code> 才能广播。</li>
+      <li><code>np.linalg.norm(Y_ref - Y_q) / np.linalg.norm(Y_ref)</code> —— 相对误差公式 ‖Y−Ŷ‖/‖Y‖。</li>
+    </ul>
+    <p><b>预期输出：</b>逐张量相对误差 <code>2.3420%</code>、逐通道 <code>0.7264%</code>（逐通道明显更好）；7B 权重：FP32 <code>28.0 GB</code>、FP16 <code>14.0 GB</code>、INT8 <code>7.0 GB</code>、INT4 <code>3.5 GB</code>；解码上限 FP16 <code>239</code> / INT8 <code>479</code> / INT4 <code>957</code> tokens/s。</p>
+    <p><b>看不懂的语法：</b><code>axis=0</code> 的方向、<code>keepdims</code> 广播 → <a href="python-basics.html#axis">axis 与 keepdims</a>；<code>np.round / astype</code> → <a href="python-basics.html#numpy">NumPy 基础</a>；<code>np.linalg.norm</code> 求长度 → <a href="python-basics.html#idioms">惯用法</a>。</p>
+  </div>
+
+  <h3>A.6.7 内存优化：softmax 与 FlashAttention 的动机</h3>
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ============ (1) 两遍 softmax vs 在线（online/streaming）softmax ============
+def softmax_two_pass(x):
+    """标准写法：先求 max，再算 exp 求和，最后归一化（需要读两遍数据）。"""
+    m = np.max(x)
+    e = np.exp(x - m)
+    return e / np.sum(e)
+
+def softmax_online(chunks):
+    """在线算法：边读边更新 max 与 sum，无需保留全部中间结果（数值稳定）。"""
+    m = -np.inf
+    l = 0.0
+    for x in chunks:
+        m_new = max(m, float(np.max(x)))
+        l = l * np.exp(m - m_new) + float(np.sum(np.exp(x - m_new)))
+        m = m_new
+    return m, l            # softmax(x) = exp(x - m) / l
+
+rng = np.random.default_rng(0)
+x = rng.normal(size=100_000) * 3
+ref = softmax_two_pass(x)
+m, l = softmax_online(np.array_split(x, 17))
+online = np.exp(x - m) / l
+print('两遍 vs 在线 softmax 的最大误差 = %.3e' % np.abs(ref - online).max())
+print('在线算法只需保留 (m, l) 两个标量，内存 O(1)')
+
+# ============ (2) 注意力显存：不去物化 n x n 矩阵能省多少？ ============
+for n, d, heads in ((2048, 64, 32), (4096, 64, 32), (8192, 64, 32)):
+    mat_bytes = n * n * 4                       # 单个 head 的 fp32 打分矩阵
+    fuse_bytes = n * d * 4                      # 分块计算只需 O(n*d) 的工作区
+    print('n=%5d 物化打分矩阵=%8.1f MB/head，%d 头=%7.2f GB；分块仅需工作区 %.2f MB'
+          % (n, mat_bytes / 1e6, heads, heads * mat_bytes / 1e9, fuse_bytes / 1e6))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应第 A.6 节</span></p>
+    <p><b>这段在做什么：</b>对比「两遍 softmax」与「在线（streaming）softmax」的结果是否一致，后者只保留 <code>(m, l)</code> 两个标量；再算标准注意力物化 n×n 矩阵要多少显存、分块只需多少——这就是 FlashAttention 的动机。</p>
+    <p><b>输入/输出形状：</b><code>x: (100_000,)</code>；在线版本按块处理，每块长度任意；注意力显存对比里 <code>n×n</code> 打分矩阵 vs <code>n×d</code> 工作区（<code>d=64</code>、头数 32）。</p>
+    <ul>
+      <li><code>m = np.max(x); e = np.exp(x - m); return e / np.sum(e)</code> —— 标准「两遍」写法：先求 max，再归一化。</li>
+      <li><code>m_new = max(m, float(np.max(x)))</code> —— 在线更新运行最大值。</li>
+      <li><code>l = l * np.exp(m - m_new) + float(np.sum(np.exp(x - m_new)))</code> —— 用 <code>e^(m_old − m_new)</code> 重缩放累计和（在线 softmax 的核心）。</li>
+      <li><code>mat_bytes = n*n*4</code> 对比 <code>fuse_bytes = n*d*4</code> —— 物化 vs 分块的显存对比。</li>
+    </ul>
+    <p><b>预期输出：</b>两种 softmax 最大误差 <code>2.78e-17</code>（机器精度，说明数学等价）；<code>n=4096</code> 时 32 头需 <code>2.15 GB</code>（每头 67.1 MB），分块工作区仅 <code>1.05 MB</code>；<code>n=8192</code> 时 <code>8.59 GB</code> vs <code>2.10 MB</code>。</p>
+    <p><b>看不懂的语法：</b><code>-np.inf</code>、<code>np.max</code> → <a href="python-basics.html#numpy">NumPy 基础</a>；循环里不断更新 <code>l = l * ...</code> → <a href="python-basics.html#read-code">读代码方法</a>；<code>np.array_split</code> 切块 → <a href="python-basics.html#idioms">惯用法</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>默写</b>：AI 软件栈五层；DP/PP/TP/SP 各切什么维度；量化公式与 scale 的含义。</li>
+      <li><b>简答</b>：“量化为什么能加速推理？”→ 减小权重/激活占用 → 降低显存带宽压力（解码阶段是带宽瓶颈）→ 同时可用低精度算力。</li>
+      <li><b>工程题</b>：给一个 kernel profile（LD/ST 占比高），问怎么优化 → 融合/减少中间结果/向量化访存/提高数据复用。</li>
+      <li><b>易错</b>：把 TTFT 与 TPOT 混为一谈；认为量化只有好处（精度损失、异常值敏感、需要校准）。</li>
+    </ul>
+  </div>
+
+  <!-- ============ A.7 ============ -->
+  <h2>A.7 与课程知识的连接：Roofline、FlashAttention、PagedAttention</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li><b>Roofline 模型</b>：可达到性能 $=\min(\text{峰值算力},\ \text{带宽}\times\text{计算强度})$；两条“屋顶”的交点叫<b>脊点（ridge point）</b>。</li>
+      <li><b>LLM 解码（decode）是带宽受限</b>：每生成 1 个 token 要把全部权重读一遍，计算强度约 1–2 FLOP/Byte，远低于脊点。</li>
+      <li><b>LLM 预填充（prefill）是算力受限</b>：一次处理整段 prompt 是大矩阵乘，计算强度随序列长度上升。</li>
+      <li><b>FlashAttention</b> 用分块 + 在线 softmax 减少 HBM 读写，把注意力从“显存受限”拉向“算力受限”。</li>
+      <li><b>PagedAttention</b> 把 KV cache 按页管理（类似操作系统的虚拟内存分页），消除显存碎片、支持前缀共享，提高 batch 数。</li>
+      <li><b>GEMM 分块</b>是提高计算强度的通用手段：块越大，数据复用越多，越容易越过脊点。</li>
+    </ul>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/appx/roofline.png" alt="Roofline 模型与 LLM 的 prefill/decode 位置">
+    <figcaption><b>图 A-12</b>：Roofline 模型：左侧斜线是“带宽屋顶”，右侧水平线是“算力屋顶”，交点为脊点；LLM decode 落在带宽受限区，prefill 落在算力受限区（自制示意图，瓶颈参数为教学假设值：带宽 3.35 TB/s、FP16 峰值约 989 TFLOPS）。</figcaption>
+  </figure>
+
+  <h3>A.7.1 Roofline 公式与“脊点”</h3>
+  <p>设计算强度 $AI$（arithmetic intensity）＝浮点运算数 $\div$ 访存字节数，峰值算力 $P_{peak}$，显存带宽 $BW$，则可达到性能为</p>
+  <p>$$ \text{Perf}=\min\big(P_{peak},\; BW\times AI\big) $$</p>
+  <p>两式相等时得到脊点：</p>
+  <p>$$ AI^{*}=\frac{P_{peak}}{BW} $$</p>
+  <p>当 $AI&lt;AI^{*}$ 时性能由带宽决定（memory-bound）：增加算力没用，必须减少搬运；当 $AI>AI^{*}$ 时由算力决定（compute-bound）：此时优化方向是提高 FLOPs 利用率（分块、向量化、减少指令开销）。<b>注意脊点位置取决于精度</b>：用 FP16/FP8 时峰值算力更高，脊点会右移，意味着更多算子会掉进“带宽受限”区。</p>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>某 GPU 的 $P_{peak}=989$ TFLOPS（FP16）、$BW=3.35$ TB/s。① 求脊点 $AI^{*}$；② 判断下列两个 kernel 是算力受限还是带宽受限，并给出理论执行时间：（a）$4096^3$ 的 FP32 矩阵乘（FLOPs $\approx2n^3$，访存 $\approx3n^2\times4$ B）；（b）对 1000 万个 float 做逐元素加法（FLOPs $=10^{7}$，访存 $=3\times10^{7}\times4$ B）。</p>
+    <ol class="steps">
+      <li><b>脊点：</b>$AI^{*}=P_{peak}/BW=989\times10^{12}/(3.35\times10^{12})\approx295.2$ FLOP/Byte。</li>
+      <li><b>（a）矩阵乘的 AI：</b>FLOPs $=2\times4096^3\approx1.374\times10^{11}$；字节 $=3\times4096^2\times4\approx2.013\times10^{8}$；$AI\approx1.374\times10^{11}/2.013\times10^{8}\approx682.7$。</li>
+      <li><b>（a）判断与时间：</b>$682.7>295.2$ → <b>算力受限</b>；$t=\max\big(1.374\times10^{11}/989\times10^{12},\;2.013\times10^{8}/3.35\times10^{12}\big)=\max(0.139\ \text{ms},\;0.060\ \text{ms})=\mathbf{0.139\ ms}$。</li>
+      <li><b>（b）逐元素加法的 AI：</b>FLOPs $=10^{7}$；字节 $=1.2\times10^{8}$；$AI\approx0.083$。</li>
+      <li><b>（b）判断与时间：</b>$0.083\ll295.2$ → <b>带宽受限</b>；$t=\max\big(10^{7}/989\times10^{12},\;1.2\times10^{8}/3.35\times10^{12}\big)=\max(0.01\ \mu s,\;35.8\ \mu s)=\mathbf{35.8\ \mu s}$。</li>
+      <li><b>结论：</b>同一张卡上，GEMM 已越过脊点，再优化要提升 FLOPs 利用率（分块、流水、减少指令）；逐元素算子离脊点约 $3.5\times10^{3}$ 倍，唯一出路是减少搬运字节（算子融合、量化、减少中间张量）。</li>
+    </ol>
+    <p class="answer">答案：$AI^{*}\approx\mathbf{295.2}$ FLOP/Byte；（a）算力受限，理论时间 $\approx\mathbf{0.139\ ms}$；（b）带宽受限，理论时间 $\approx\mathbf{35.8\ \mu s}$。</p>
+    <p>易错：① 单位要统一（TFLOPS、TB/s 都是 $10^{12}$，直接相除即可）；② 判断依据是“计算强度 vs 脊点”，不是“FLOPs 大小”或“数据量大小”；③ 理论时间是两项的 $\max$ 而不是相加（若要把启动/同步开销算进去才是相加，如 A.3.2 的点积例子）。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python"># ============ Roofline 估算：LLM 的 decode 与 prefill ============
+BW = 3.35e12         # 显存带宽 3.35 TB/s（教学假设值）
+PEAK_FP16 = 989e12   # FP16 峰值算力（教学假设值）
+
+def roofline_time(flops, nbytes):
+    """返回 (耗时, 是否带宽受限, 计算强度)。"""
+    t_mem = nbytes / BW
+    t_cmp = flops / PEAK_FP16
+    return max(t_mem, t_cmp), t_mem, t_cmp, flops / nbytes
+
+# ---------- Decode：每步生成 1 个 token，读一遍全部权重 ----------
+P = 7_000_000_000                     # 7B 参数
+w_bytes_fp16 = P * 2                  # 权重字节数 = 14 GB
+flops_per_token = 2 * P               # 每个 token 约 2P 次浮点运算（前向）
+t, t_mem, t_cmp, ai = roofline_time(flops_per_token, w_bytes_fp16)
+print('=== Decode（batch=1）===')
+print('计算强度 AI = %.2f FLOP/Byte | 脊点 = %.1f' % (ai, PEAK_FP16 / BW))
+print('访存时间 %.2f ms vs 计算时间 %.3f ms  → %s'
+      % (t_mem * 1e3, t_cmp * 1e3, '带宽受限' if t_mem > t_cmp else '算力受限'))
+print('单请求解码吞吐上限 ≈ %.0f tokens/s' % (1 / t))
+
+# ---------- Decode：batch 增大，权重读取被摊薄 ----------
+print('\n=== Decode（batch 增大）===')
+for B in (1, 8, 32, 128, 512, 2048):
+    flops = flops_per_token * B
+    # 权重只读一遍，激活随 batch 增长（远小于权重，此处忽略）
+    t, t_mem, t_cmp, ai = roofline_time(flops, w_bytes_fp16)
+    print('B=%4d  AI=%7.2f  时间=%7.2f ms  吞吐=%8.0f tokens/s  %s'
+          % (B, ai, t * 1e3, B / t, '带宽受限' if t_mem > t_cmp else '算力受限'))
+
+# ---------- Prefill：一次处理 n 个 token ----------
+print('\n=== Prefill（batch=1, prompt 长度 n）===')
+for n in (128, 512, 2048):
+    flops = 2 * P * n                 # 主要来自权重与 n 个 token 的矩阵乘
+    t, t_mem, t_cmp, ai = roofline_time(flops, w_bytes_fp16)
+    print('n=%4d  AI=%8.1f  时间=%7.2f ms  → %s'
+          % (n, ai, t * 1e3, '带宽受限' if t_mem > t_cmp else '算力受限'))
+
+# ---------- 结论：decode 必须靠增大 batch（或减小权重）才能打满算力 ----------
+print('\n结论：decode 阶段单请求是带宽受限；增大 batch 让 AI 升高，')
+print('      直到 AI 越过脊点(%.1f) 才变成算力受限——这就是"批处理提吞吐"的物理原因。'
+      % (PEAK_FP16 / BW))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 A.7 节</span></p>
+    <p><b>这段在做什么：</b>用 <code>min(峰值算力, 带宽×AI)</code> 算 Roofline 的「屋顶」，再对 7B 模型的 decode / prefill 估算：单请求解码受带宽限制（约 239 tokens/s 上限），batch 增大后才变成算力受限。</p>
+    <p><b>输入/输出形状：</b>全是标量公式；decode 每生成 1 个 token 要读一遍权重 = 14 GB；prefill 一次处理 n 个 token。单位统一成 SI（<code>1e12</code>）。</p>
+    <ul>
+      <li><code>t_mem = nbytes / BW; t_cmp = flops / PEAK_FP16</code> —— 两条天花板各自需要的时间。</li>
+      <li><code>return max(t_mem, t_cmp), t_mem, t_cmp, flops / nbytes</code> —— 理论时间取两者较大者，最后一并返回计算强度 AI。</li>
+      <li><code>w_bytes_fp16 = P * 2</code> —— 7B 参数 × 2 字节 = 14 GB。</li>
+      <li><code>flops_per_token = 2 * P</code> —— 每 token 约 2P 次浮点运算（前向）。</li>
+    </ul>
+    <p><b>预期输出：</b>脊点 <code>295.2</code>；decode batch=1：<code>AI=1.00</code>、访存 4.18 ms vs 计算 0.014 ms → <b>带宽受限</b>、上限约 <code>239 tokens/s</code>；batch 表 B=1…2048（B≥512 转为算力受限，吞吐上限 70643 tokens/s）；prefill：n=128 带宽受限，n=512/2048 算力受限（28.99 ms）。</p>
+    <p><b>看不懂的语法：</b><code>return a, b, c</code> 返回多个值（元组）→ <a href="python-basics.html#read-code">读代码方法</a>；<code>'...' if cond else '...'</code> 条件表达式 → <a href="python-basics.html#idioms">惯用法</a>；<code>%</code> 格式化 → 同上。</p>
+  </div>
+
+  <h3>A.7.2 FlashAttention：把注意力从“显存受限”拉回“算力受限”</h3>
+  <p>课程第 3 章讲过注意力的公式 $\mathrm{softmax}(QK^\top/\sqrt{d_k})V$；标准实现要先把 $n\times n$ 的分数矩阵写进显存（HBM），再做 softmax、再乘 $V$——三次 HBM 往返。FlashAttention 的关键洞察是：<b>把 $Q,K,V$ 分块搬进片上 SRAM（类似 shared memory），在片内完成 softmax 与加权求和，永远不把完整的 $n\times n$ 矩阵写回 HBM。</b> 它依赖两个技术：① 分块（tiling），② 在线 softmax（A.6.7 的 $m,\ell$ 递推）。结果是显存从 $O(n^2)$ 降到 $O(n)$，HBM 访问量显著减少，因此实际速度提升（尤其在长序列上）。</p>
+  <p>与 Roofline 的对应关系很漂亮：标准注意力因为要反复读写 $n\times n$ 矩阵，$AI$ 很低，落在斜线区；FlashAttention 减少了字节数（分母变小），$AI$ 提高，从而向水平线区移动。</p>
+
+  <h3>A.7.3 PagedAttention：KV cache 的“虚拟内存”</h3>
+  <p>LLM 推理要把历史 token 的 key/value 缓存下来（KV cache），否则每步都要重算。问题是：不同请求的上下文长度不一，预先按最大长度分配会造成大量<b>显存碎片与浪费</b>；实测中朴素实现的 KV cache 显存利用率可能只有百分之几十。PagedAttention（vLLM 的核心）借用操作系统虚拟内存分页的思想：把 KV cache 切成固定大小的 block（页），用一张“页表”把逻辑位置映射到物理块，块可以不连续、按需分配、多个请求可共享同一前缀的物理块（前缀共享/parallel sampling）。于是：<b>显存浪费降低 → 能塞下更大的 batch → decode 的带宽压力被摊薄 → 吞吐提高</b>。这三个环节正好回到 A.7.1 的 Roofline 分析。</p>
+
+  <h3>A.7.4 把整门课串起来</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>课程内容</th><th>硬件视角的解释</th></tr></thead>
+      <tbody>
+        <tr><td>卷积层为什么参数少、算得快</td><td>参数共享 + 局部连接 → 访存少；分块后计算强度高，容易 compute-bound</td></tr>
+        <tr><td>矩阵乘（GEMM）是深度学习的核心算子</td><td>分块后 $AI\propto b$，是少数能打满 GPU 算力的算子；cuBLAS/CUTLASS 已高度优化</td></tr>
+        <tr><td>ReLU 为什么比 sigmoid 快</td><td>只需一次比较（无 exp/除法），指令数少；SFU 单元不被占用</td></tr>
+        <tr><td>BatchNorm / LayerNorm 的开销</td><td>归约需要跨线程同步与多次访存，容易成为 memory-bound kernel（同 A.6.5 的 RMSNorm 案例）</td></tr>
+        <tr><td>Transformer 的 $O(n^2)$ 注意力</td><td>长上下文时显存与带宽爆炸 → FlashAttention / 稀疏注意力 / 线性注意力的动机</td></tr>
+        <tr><td>量化的“精度-速度”权衡</td><td>位宽减半 → 权重字节减半 → 带宽受限阶段近似提速 2×（但需校准与混合精度兜底）</td></tr>
+        <tr><td>分布式训练为什么要通信</td><td>梯度 all-reduce 的通信量 ∝ 参数量；通信与计算重叠（ACE/NCCL 的作用）决定扩展效率</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>计算题</b>：给峰值算力与带宽算脊点；给模型大小算 decode 的单请求吞吐上限；判断某个算子 memory-bound 还是 compute-bound。</li>
+      <li><b>简答</b>：“为什么 LLM 推理是显存带宽受限？”→ 每 token 需读全部权重，计算强度≈1，远低于脊点；增大 batch 或量化可缓解。</li>
+      <li><b>对比</b>：FlashAttention（省 HBM 读写，解决注意力 IO）vs PagedAttention（省 KV cache 显存碎片，提高 batch）。</li>
+      <li><b>易错</b>：Roofline 的横轴是“计算强度”不是“参数量”；脊点不是固定常数，随精度/硬件变化。</li>
+    </ul>
+  </div>
+
+  <!-- ============ A.8 ============ -->
+  <h2>A.8 本章小结与速记卡</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>知识点</th><th>核心结论</th><th>考试要求</th></tr></thead>
+      <tbody>
+        <tr><td>并行计算</td><td>缩短时间或扩大规模；分解/调度/同步/通信是一等公民</td><td>理解</td></tr>
+        <tr><td>Flynn 分类与 SIMT</td><td>SISD/SIMD/MISD/MIMD；GPU 是 SIMT（32 lane 一个 warp）</td><td>掌握</td></tr>
+        <tr><td>CPU vs GPU</td><td>低延迟 vs 高吞吐；异构 Host-Device 协作</td><td>掌握（简答）</td></tr>
+        <tr><td>Amdahl 定律</td><td>$S=1/[(1-p)+p/N]$，上限 $1/(1-p)$</td><td>掌握（计算）</td></tr>
+        <tr><td>点积例子</td><td>串行=启动/传输，并行=逐元素乘加与树形归约</td><td>理解</td></tr>
+        <tr><td>CUDA/MUSA 编程模型</td><td>kernel、grid/block/thread、索引公式、host/device</td><td>掌握</td></tr>
+        <tr><td>warp 与延迟隐藏</td><td>驻留 warp 状态在片上，切换零保存开销；occupancy 受寄存器/共享内存约束</td><td>掌握</td></tr>
+        <tr><td>内存层次与合并访存</td><td>寄存器 > shared > L2 > global；连续访问可合并为一次事务</td><td>掌握</td></tr>
+        <tr><td>stream / event</td><td>stream 定序、event 表达跨流依赖与计时；host launch ≠ device 执行</td><td>理解</td></tr>
+        <tr><td>GEMM 分块</td><td>块 $b$ 的计算强度 $AI=b/4$（FP32）；受 shared memory 容量限制</td><td>理解（会算）</td></tr>
+        <tr><td>MUSA / 摩尔线程</td><td>全功能 GPU 四引擎；MPC-MPX-MP；S5000 的 FP8/ACE 特性；MT Lambda</td><td>了解（名词）</td></tr>
+        <tr><td>分布式推理</td><td>DP/PP/TP/SP 分别切请求/层/张量/序列</td><td>掌握</td></tr>
+        <tr><td>推理优化</td><td>Triton/autotune、RMSNorm 访存优化、vLLM profiling</td><td>理解</td></tr>
+        <tr><td>量化</td><td>$q=\text{clip}(\text{round}(x/\text{scale}))$；逐通道优于逐张量；省带宽</td><td>掌握（会算）</td></tr>
+        <tr><td>Roofline</td><td>$\min(P_{peak}, BW\times AI)$；脊点 $=P_{peak}/BW$；decode 带宽受限、prefill 算力受限</td><td>掌握（计算）</td></tr>
+        <tr><td>FlashAttention / PagedAttention</td><td>前者省 HBM 读写（tiling + 在线 softmax），后者省 KV cache 碎片</td><td>理解（简答）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">考前速记卡</div>
+    <p><b>① 两个公式：</b>Amdahl $S=1/[(1-p)+p/N]$；Roofline $\text{Perf}=\min(P_{peak},BW\times AI)$，脊点 $AI^*=P_{peak}/BW$。</p>
+    <p><b>② 三个层次：</b>线程 Grid→Block→Thread；硬件 MPC→MPX→MP（NVIDIA 是 SM）；内存 寄存器→shared→L2→global。</p>
+    <p><b>③ 四个数字：</b>warp = 32 lane；$N=1000$、256 线程/block → 4 block / 1024 线程 / 24 多余；FA 效率 90%+；S5000 单卡 decode &gt; 1000 tok/s、prefill &gt; 4000 tok/s。</p>
+    <p><b>④ 五个瓶颈词：</b>启动开销、PCIe 传输、访存延迟、带宽、occupancy。</p>
+    <p><b>⑤ 一句话主线：</b>GPU 用“大量线程 + 高带宽”换吞吐；能否跑满取决于<b>计算强度是否越过脊点</b>，优化的一切（分块、融合、量化、批处理）都在提高计算强度或降低搬运量。</p>
+  </div>
+
+  <ul class="checklist">
+    <li>能默写 Amdahl 与 Roofline 公式，并各做一道数值题。</li>
+    <li>能说清 kernel / grid / block / thread / warp / occupancy / 合并访存 六个概念。</li>
+    <li>能解释“为什么 decode 是带宽受限、prefill 是算力受限”，以及量化/增大 batch 为什么有用。</li>
+    <li>能说出 FlashAttention 与 PagedAttention 各解决什么问题。</li>
+    <li>能报出 MUSA 与 CUDA 的对应关系，以及 S5000 / S4000 的定位差别。</li>
+  </ul>
+
+  <!-- ============ A.9 ============ -->
+  <h2>A.9 材料来源与延伸阅读</h2>
+
+  <div class="callout note">
+    <div class="callout-label">本附录的材料来源</div>
+    <ul>
+      <li>虞新阳（摩尔线程 DevTech）《Parallel Computing, MUSA And The Era of AI Compute》，38 页（本附录 A.1–A.3、A.5、A.6 的框架）。</li>
+      <li>朱晟越《How GPUs Execute Your Code: GPU Architecture, MUSA Programming》，28 页（本附录 A.4 的框架；讲义注明改编自 Moore Threads 培训材料）。</li>
+      <li>课程讲义中的性能数字均为讲座给出的对比测试数据，本附录已在引用处标注条件（如“单机 8 卡、相同 Prompt”）；文中未标注来源的性能参数都是用于讲解的<b>教学假设值</b>，不可当作实测。</li>
+    </ul>
+  </div>
+
+  <div class="callout paper">
+    <div class="callout-label">延伸阅读</div>
+    <p class="paper-meta">Roofline 模型 · 2009 · Williams, Waterman, Patterson</p>
+    <p><i>Roofline: An Insightful Visual Performance Model for Multicore Architectures</i>（CACM）：Roofline 的原始论文，讲清“带宽屋顶 / 算力屋顶 / 脊点”的推导与用法。</p>
+    <p class="paper-meta">FlashAttention · arXiv:2205.14135 · 2022</p>
+    <p><i>FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</i>（Dao et al.）：把注意力从“显存受限”改为“IO 感知”的分块算法，是理解 A.7.2 的核心文献；后续 FlashAttention-2（arXiv:2307.08691）进一步优化并行度。</p>
+    <p class="paper-meta">PagedAttention / vLLM · arXiv:2309.06180 · 2023</p>
+    <p><i>Efficient Memory Management for Large Language Model Serving with PagedAttention</i>（Kwon et al.）：把 KV cache 分页管理，是 vLLM 的核心机制（A.7.3）。</p>
+    <p class="paper-meta">Triton · 2019 · Tillet, Kung, Cox</p>
+    <p><i>Triton: An Intermediate Language and Compiler for Tiled Neural Network Computations</i>（MAPL 2019）：讲清“用 tile/block 作为并行单位”的 DSL 思想（A.6.5）。</p>
+    <p class="paper-meta">CUDA / MUSA 文档</p>
+    <p>NVIDIA CUDA C++ Programming Guide（编程模型、内存层次、stream/event 的权威说明）；摩尔线程 MUSA SDK 文档（<code>docs.mthreads.com</code>，讲义第 36 页引用）。</p>
+  </div>
+
+  <p><b>与本复习站其它章节的交叉索引</b>：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>本附录小节</th><th>相关章节</th><th>连接点</th></tr></thead>
+      <tbody>
+        <tr><td>A.2 / A.4 算子与内存</td><td><a href="ch02.html">第 2 章</a>、<a href="ch03.html">第 3 章</a></td><td>反向传播的实现、卷积算术与感受野</td></tr>
+        <tr><td>A.6 / A.7 注意力与 LLM 推理</td><td><a href="ch03.html">第 3 章</a>、<a href="ch04.html">第 4 章</a></td><td>Transformer 结构与 LLM 训练/推理流程</td></tr>
+        <tr><td>A.6.3 分布式推理</td><td><a href="ch04.html">第 4 章</a></td><td>大模型并行训练（DP/TP/PP）与显存优化</td></tr>
+        <tr><td>A.3 加速比与并行</td><td><a href="ch08.html">第 8 章</a></td><td>CNN 容量/FLOPs 计算、模型规模与成本</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示（附录整体）</div>
+    <ul>
+      <li>附录更可能出现在<b>选择/填空</b>与“结合课程内容的简答”中，重点是概念与数量级，而不是厂商细节。</li>
+      <li>必须能区分<b>讲义给出的数据</b>与<b>教学假设值</b>；答题时写清楚前提条件，是本附录最容易被扣分也最容易展示严谨性的地方。</li>
+      <li>把硬件视角当作“解释性工具”：凡是问“为什么这个模型慢/快/吃显存”，都可以用计算强度 + 带宽/算力两条屋顶来回答。</li>
+    </ul>
+  </div>
+
+  <p>更多逐步计算示例见 <a href="calc-examples.html">计算题算例专项</a>。</p>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · 内容基于课程讲义整理并扩充 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/vendor/highlight/python.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

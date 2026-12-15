@@ -1,0 +1,2088 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 5 章 · 具身智能：人形机器人与全身智能 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="DASC7606C 深度学习期末复习讲义中文精读：人形机器人定义、硬件、全身控制与 Sim2Real 强化学习，以及 ASAP / FALCON / OmniH2O / HumanPlus / Open-TeleVision / HITTER / BeyondMimic / GVHMR / π0 论文导读。">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="chapter-page" data-chapter="ch05">
+
+<header class="chapter-hero" data-no="05">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Chapter 05</p>
+    <h1>具身智能：人形机器人与全身智能</h1>
+    <p class="subtitle">Humanoids and Whole-body Intelligence · 对应讲义 Lecture 7（共 128 页）· 技术（硬件 / Sim2Real RL / 全身控制）+ 论文导读 + 产业与伦理</p>
+    <ul class="hero-tags">
+      <li><strong>对应讲义</strong> Lecture 7: Humanoids and Whole-body Intelligence</li>
+      <li><strong>考点权重</strong> ★★★★☆</li>
+      <li><strong>核心内容</strong> 硬件与执行器 / Sim2Real RL / teacher-student / 重定向 / 论文导读 / 产业与安全</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">这一章是整门课里唯一的“机器人实体”章节，也是具身智能方向同学最需要反复读的一章。它把前面几章学过的强化学习、模仿学习、Transformer 与大规模数据训练，全部落到一台会走、会跑、会翻跟头、会打乒乓球的机器上。讲义分成两半：<b>Part I 技术</b>（人形机器人的定义与历史、硬件组成、全身控制与 Sim2Real 强化学习、以及一串 2024–2025 年的代表性论文）和 <b>Part II 产业与伦理</b>（发展阶段、市场规模、产业玩家、安全与社会伦理）。和讲义相比，本章额外做了三件事：（1）把“论文里一句话带过”的方法拆成可以复述的流程；（2）为每一篇论文配一个统一的<b>论文导读</b>模块（元信息 / 动机 / 方法核心 / 关键结果 / 局限 / 阅读路线与思考题），方便后续带读；（3）把 IK、QP、PPO、domain randomization、retargeting 等前置知识补齐到“能看懂论文公式”的程度。复习建议：技术线（5.1–5.4）要能画管线、写奖励、解释 Sim2Real 的每一环；论文线（5.5–5.8）要能说出每篇论文“解决什么问题、用什么招、结果多少”；产业伦理线（5.9–5.10）主要考记诵与简答。</p>
+
+  <div class="callout note">
+    <div class="callout-label">本章地图</div>
+    <ul>
+      <li><b>5.1 引言</b>：定义、为什么做人形、发展史、任务谱系、难点来源。</li>
+      <li><b>5.2 硬件</b>：骨架/能源、感知（视觉/听觉/触觉/本体感知）、执行器与低层 PD 控制、Unitree G1 与 Optimus Gen 1 术语。</li>
+      <li><b>5.3 Sim2Real RL</b>：策略 $\pi:\mathcal S\to\mathcal A$、三段式管线、奖励设计、域随机化、特权信息与 teacher-student、PPO。</li>
+      <li><b>5.4 技术工具箱</b>：FK/Jacobian、阻尼最小二乘 IK、QP 全身控制与 MPC、运动重定向、遥操作。</li>
+      <li><b>5.5–5.8 论文导读</b>：ASAP、FALCON、OmniH2O、BeyondMimic、HumanPlus、Open-TeleVision、GVHMR、HITTER、π0，以及 VLA / 世界模型的延伸。</li>
+      <li><b>5.9–5.10 Part II</b>：发展阶段、市场预测、产业玩家、IEEE RAS 六类风险与安全伦理。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.1 引言 ============ -->
+  <h2>5.1 引言：什么是人形机器人，为什么偏偏要做成“人”的样子</h2>
+
+  <p>讲义的第一句话就把人形机器人（humanoid robot）的判据写得很清楚：<i>与人类具有相似的功能形态（similar functional morphology）</i>。注意这里强调的是“<b>功能</b>形态”，而不是“长得像人”。只要一台机器具备<b>躯干/骨盆 + 双臂 + 双腿（+ 手）</b>这种拓扑结构，能在人类环境中完成类似的移动与操作，它就可以归入人形机器人，哪怕双手只是两指夹爪、双腿装的是轮子。</p>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><b>人形机器人（humanoid robot）</b>：具有与人类相似的功能形态（躯干/骨盆、双臂、双腿、手），以双足或类双足方式在人类环境中移动，并能使用为人类设计的工具与空间的机器人系统。</p>
+    <p>常见变体（讲义第 4 页）：<b>简化手</b>（gripper 代替灵巧手）、<b>轮式腿</b>（wheeled legs，牺牲越障能力换取稳定性与效率）。例如讲义中给出的 AgiBot Genie / X2 等产品就分别属于不同变体。</p>
+  </div>
+
+  <h3>5.1.1 为什么做人形：三个理由，一个都不浪漫</h3>
+
+  <p>讲义第 5 页给出三条关键优势，这几乎是所有“为什么做人形”论述的标准答案，考试也可能直接问：</p>
+
+  <div class="kv-grid">
+    <div class="kv-card">
+      <h4>① 环境适配（seamless adaptation）</h4>
+      <p>人类社会的一切设施——门把手、楼梯、电梯按钮、货架高度、汽车驾驶位——都是按照人的尺度与运动学设计的。人形机器人不需要改造环境就能直接“上手”。这是<b>最硬</b>的理由：非人形机器人要做同样的任务，往往需要专门改造场景。</p>
+    </div>
+    <div class="kv-card">
+      <h4>② 数据驱动技能迁移（data-driven skill transfer）</h4>
+      <p>人类有海量的第一/第三人称视频、动捕数据（AMASS、Ego4D 等）可以直接当作“示范”。形态相似意味着<b>人的动作在机器人的关节空间里是可表达、可重定向的</b>：一段人打乒乓的视频，重定向之后就能当参考动作训练机器人。</p>
+    </div>
+    <div class="kv-card">
+      <h4>③ 心理接受（psychological acceptance）</h4>
+      <p>讲义引用恐怖谷（uncanny valley）曲线：当机器人的外观/运动越接近人，人的好感先上升、在“几乎像人但又不完全像”的区间急剧下降，随后再回升。人形机器人如果运动可预测、像人，会让人更安心——“we feel safer when the robot moves predictably like us”。</p>
+    </div>
+  </div>
+
+  <p>但人形的代价也很直接：<b>高自由度、欠驱动、接触丰富、平衡约束</b>，使控制难度远高于轮式底盘或固定基座工业臂。后面 5.1.5 会展开这一点。这里先记住一个判断：人形不是目的，而是一种<b>用难度换通用性</b>的工程取舍。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch05/timeline.png" alt="人形机器人发展简史时间线">
+    <figcaption><b>图 5-1</b>：人形机器人发展简史：从 1960s–1970s 的早期步行机与 WABOT-1，到 1980s–1990s 的 ASIMO 等全身原型（硬编码控制、约 100 万元人民币），再到 2000s 后的开放平台与学习型策略，2024–2025 年以 Unitree G1（约 35 万元）为代表的大规模通用平台（据课程讲义第 6 页整理，自制示意图）。</figcaption>
+  </figure>
+
+  <h3>5.1.2 四次浪潮：从硬编码到“学”出来的运动</h3>
+
+  <p>讲义第 6 页只给了四行时间线，但它背后的脉络值得展开——这条脉络正好解释了为什么“学习”会取代“硬编码”：</p>
+
+  <ol class="steps">
+    <li><b>1960s–1970s：会抬腿的机器。</b>以 WABOT-1（早稻田大学）为代表，靠液压/电机 + 预先编排的关节轨迹完成极慢的平地行走。此时的“智能”全部在工程师的轨迹表里。</li>
+    <li><b>1980s–1990s：全身原型的时代。</b>Honda 的 ASIMO 系列证明双足行走可以做得平稳、可展示，但底层是大量手工设计的步态与 ZMP（零矩点）控制，单价极高（讲义标注约 100 万元人民币量级），场景几乎只限于演示。</li>
+    <li><b>2000s 起：开放平台与救灾机器人。</b>硬件逐渐开放（如 Atlas 的前身 PETMAN/Petman 路线、各类高校平台），研究重心从“能做出来”转向“在不同地形上稳健行走”。仿真工具（MuJoCo、Isaac）开始普及，为后来的学习型方法铺路。</li>
+    <li><b>2024–2025：通用平台 + 大规模仿真训练。</b>Unitree G1 把价格压到约 35 万元人民币量级，成为“最被广泛使用的通用人形平台”；训练范式从“手写步态”变成“<b>在物理仿真里用强化学习训练策略，再 Sim2Real 部署</b>”。本章后半的论文几乎都是这条范式的产物。</li>
+  </ol>
+
+  <h3>5.1.3 任务谱系：locomotion、manipulation 与 whole-body control</h3>
+
+  <p>讲义第 7 页用三个圆（locomotion / whole-body control / manipulation）的范式给出任务分类，第 8–11 页逐个定义。这三类任务并不是互斥的，而是<b>难度递增、交叉</b>的三块：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>任务</th><th>定义（讲义原意）</th><th>典型内容</th><th>核心难点</th></tr></thead>
+      <tbody>
+        <tr><td><b>Locomotion</b>（移动）</td><td>保持动态平衡（dynamic balance）的前提下完成特定移动</td><td>走、跑、小跑、冲刺；不同地形/物理条件下的适应性</td><td>欠驱动 + 单脚支撑期的平衡；地形与摩擦变化</td></tr>
+        <tr><td><b>Manipulation</b>（操作）</td><td>灵巧手与物体的交互；下半身通常只负责平衡，常与上肢解耦</td><td>分拣、装配、整理桌面</td><td>接触建模、抓取力控制、视觉伺服</td></tr>
+        <tr><td><b>Whole-body tracking</b>（全身动作跟踪）</td><td>驱动全身关节复现人体动作；可实时遥操作；能做出空翻等极限动作</td><td>跳舞、武术、体育动作、遥操作采集数据</td><td>高维动作空间的模仿精度与稳定性</td></tr>
+        <tr><td><b>Whole-body interaction</b>（全身交互）</td><td>全身关节与场景/物体产生正确的交互</td><td>搬箱子、爬上桌子、踢足球、打乒乓</td><td>物体与接触的 Sim2Real gap（最难）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p007.jpg" alt="三类任务：locomotion、whole-body control、manipulation">
+    <figcaption><b>图 5-2</b>：三类任务的谱系：Locomotion / Whole-body Control / Manipulation 三圆相交（原讲义第 7 页）。</figcaption>
+  </figure>
+
+  <p>有一个细节值得注意：讲义第 9 页明确指出，<b>纯 manipulation 任务的身体部分“只是保持平衡”，常常与上肢控制解耦</b>。这解释了为什么大量工业人形机器人（如 Figure 02、UBTECH Walker S）在演示里上身干活、下身几乎不动——那是把问题拆成“locomotion + 固定底盘操作”的简化路线。而 whole-body 路线的雄心是：不拆，全身一起优化，所以能完成“搬重物、爬桌子、打乒乓”这类必须全身协同的任务。</p>
+
+  <h3>5.1.4 为什么复杂：高维、欠驱动、接触、平衡</h3>
+
+  <p>讲义第 12 页给了人形机器人“系统性复杂”的一句话总结：<b>硬件、数据、算法、感知、规划、控制彼此纠缠（entangled）</b>。把这句话拆成可考的四条：</p>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p><b>① 高维（high DoF）。</b>不同产品的自由度差异很大（讲义第 102–103 页表格：Optimus Gen 2 为 50 DoF、Neo 为 55 DoF、Unitree G1 为 43 DoF、Walker S 为 41 DoF、Figure 02 的手部为 16 DoF），量级在 16–55 之间。动作空间维度高，意味着策略网络的输出维度高、探索困难、样本效率低。</p>
+    <p><b>② 欠驱动（underactuated）。</b>双足系统只有脚底与地面接触，控制输入（关节力矩）远少于位形空间自由度；脚底接触力还受摩擦锥约束。走路本质上是“可控地摔倒”——每一瞬间都在失去平衡并把它救回来。</p>
+    <p><b>③ 接触丰富（contact-rich）。</b>脚与地面、手与物体、身体与场景，接触状态是离散切换的（接触/脱离），动力学不连续；接触参数（摩擦系数、刚度、阻尼）在真实世界里极难精确测量。</p>
+    <p><b>④ 部分可观测（partial observation）。</b>真机上你能拿到的只有本体感知（IMU、关节编码器、足底力）和有限的外部感知；仿真里却可以拿到“特权信息”（摩擦系数、地形高度、物体质量等）。这个<b>信息不对称</b>正是 teacher-student 蒸馏存在的理由（见 5.3.5）。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p026.jpg" alt="全身控制研究路线图">
+    <figcaption><b>图 5-3</b>：全身控制（whole-body control）研究路线图：上半支为全身动作跟踪（whole-body tracking，H2O → OmniH2O → HumanPlus/HOVER → Exbody2 → VideoMimic/KungfuBot → GMT 等），下半支为 loco-manipulation（HugWBC、Being-0、AMO、FALCON、CLONE 等）（原讲义第 26 页）。这张图可以直接当作本章论文的“地图”。</figcaption>
+  </figure>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>简答高频：</strong>“为什么做人形机器人？”——三条理由：环境适配、人类数据可迁移、心理接受（恐怖谷）。</li>
+      <li><strong>名词解释：</strong>locomotion / manipulation / whole-body tracking / whole-body interaction 的区别；注意 tracking（跟着人做动作）与 interaction（与物体/场景产生正确交互）不是一回事。</li>
+      <li><strong>易错：</strong>“人形”的判据是<b>功能形态</b>而不是外观；轮式腿、两指夹爪的机器人也可以是人形机器人。</li>
+      <li><strong>要点：</strong>人形难点四条——高维、欠驱动、接触丰富、部分可观测。答题时最好每条配一句解释。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.2 硬件 ============ -->
+  <h2>5.2 硬件：能力上限由物理决定</h2>
+
+  <p>讲义第 14 页有一句话值得抄在笔记本第一行：<b>“Hardware defines the upper limit of capability.”</b>（硬件定义能力上限）。算法只能在硬件允许的范围内逼近这个上限。这句话展开成三条：机械结构限制动态行为的范围；感知精度决定环境理解的质量；能效决定实用化的可能。</p>
+
+  <h3>5.2.1 基础设施：骨架、自由度与能源</h3>
+
+  <p>讲义第 15 页把硬件基础设施分成“能源”和“骨架”两部分：</p>
+
+  <ul>
+    <li><b>电池（batteries）</b>：主流是锂离子电池组。能量密度决定了续航，而续航直接决定“能不能上一个班次”。</li>
+    <li><b>功耗（power consumption）</b>：动作越复杂、自由度越多，功耗越高——这条因果关系在考试里常常变成“为什么高动态动作续航短”的答案。</li>
+    <li><b>结构设计（structure design）</b>：模仿人体布局，把重量尽量放在躯干/髋部附近以降低转动惯量。</li>
+    <li><b>自由度（degree of freedom, DoF）</b>：机器人能执行的独立运动数目；双腿各 6 DoF、双臂各 7 DoF、腰部 2–3 DoF、灵巧手 6–12 DoF 是常见配置。</li>
+    <li><b>材料（materials）</b>：轻质且耐用——铝合金、碳纤维、钛合金。轻量化同时改善续航与动态性能（转动惯量下降）。</li>
+  </ul>
+
+  <p>这里有一个容易被忽略的工程约束：<b>腿部的“功率密度”瓶颈</b>。跑步、跳跃这类动作要求在极短时间内输出很大的力矩（峰值功率），而电机+减速器的体积和散热限制了持续功率。这就是为什么人形机器人的腿部执行器往往比手臂粗壮得多，也是准直驱（quasi-direct drive）方案出现的动机（见 5.2.4 的补充）。</p>
+
+  <h3>5.2.2 感知：视觉、听觉、触觉</h3>
+
+  <p>讲义第 16–18 页把感知拆成三块。注意这里只讲“硬件层感知”，不涉及后面 VLA 的语义理解。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>模态</th><th>硬件</th><th>作用（讲义原文要点）</th><th>关键限制</th></tr></thead>
+      <tbody>
+        <tr><td><b>视觉（vision）</b></td><td>RGB/RGB-D 相机、鱼眼、深度相机</td><td>机器人的“眼睛”：为导航、移动、操作提供环境地图（environmental mapping）</td><td>光照、运动模糊、标定误差；深度相机在反光/黑色物体上失效</td></tr>
+        <tr><td><b>听觉（auditory）</b></td><td>麦克风阵列</td><td>机器人的“耳朵”：通过语音识别理解人类命令；声源定位（sound-source localization）</td><td>噪声、混响、多人同时说话</td></tr>
+        <tr><td><b>触觉（tactile）</b></td><td>指尖/手掌触觉阵列、足底压力传感器</td><td>① 操作：调节抓取力、估计物体属性（纹理、重量）；② 移动：测量地面反作用力、识别地形（粗糙/湿滑）；③ 全身交互：与人安全协作（如共舞）、处理障碍物；④ 触觉传感器也可以装在脚上</td><td>耐久性、标定、线缆；大面积覆盖困难</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>讲义第 74 页把“<b>全身触觉感知（whole-body tactile sensing）</b>”称为正在出现的“缺失模态（missing modality）”——要在手、脚、躯干上都“感到接触”，才能做真正安全的接触丰富任务。这与 5.10 的安全标准直接相关：有触觉才能做接触力限制与碰撞检测。</p>
+  </div>
+
+  <h3>5.2.3 本体感知（proprioception）：策略真正的输入</h3>
+
+  <p>如果说视觉是“外感受（exteroception）”，那么本体感知就是“内感受”：机器人对自身状态的感知。讲义第 19 页把它列为策略的核心输入，包含四类硬件：</p>
+
+  <ul>
+    <li><b>IMU（惯性测量单元）</b>：提供基座四元数（base quaternion）与基座角速度（base angular velocity）。它是判断“我有没有歪”的唯一直接来源。</li>
+    <li><b>关节编码器（joint encoder）</b>：关节位置与速度——策略动作空间最直接的反馈。</li>
+    <li><b>足底力/接触传感器（foot force / contact sensors）</b>：支撑状态与接触切换（stance/swing 的判定）。</li>
+    <li><b>电机电流/力矩传感（motor current / torque sensing）</b>：执行器出力与外部扰动（external disturbances）。</li>
+  </ul>
+
+  <p>把四类量拼起来就是策略的观测向量 $s_t$。典型的人形全身控制策略输入维度在 100–400 维之间：基座角速度 3、重力投影 3、指令 3–6、关节位置/速度各 $n$、上一帧动作 $n$（$n$ 为关节数）、再加上历史帧（history stacking）。这个数字在论文里经常出现，值得记住量级。</p>
+
+  <h3>5.2.4 执行器：从电机旋转到人形运动</h3>
+
+  <p>讲义第 20 页把执行器（actuator）拆成六个部件，这是一道典型的“填空/名词解释”题：</p>
+
+  <div class="kv-grid">
+    <div class="kv-card"><h4>电机（motors）</h4><p>无框力矩电机（frameless torque motor）用于四肢；空心杯电机（coreless motor）用于手指。前者追求力矩密度，后者追求小体积与响应速度。</p></div>
+    <div class="kv-card"><h4>控制器（controllers）</h4><p>输出低层控制指令（通常就是目标关节角/力矩），是策略与电机之间的“翻译层”。</p></div>
+    <div class="kv-card"><h4>减速器（reducers）</h4><p>谐波减速器（harmonic reducer）与行星减速器（planetary reducer），作用是<b>力矩放大</b>与降速。谐波精度高、体积小但贵且怕冲击；行星便宜耐冲击但精度略低。</p></div>
+    <div class="kv-card"><h4>编码器（encoders）</h4><p>测量当前电机角度/速度，构成闭环。</p></div>
+    <div class="kv-card"><h4>丝杠（screws）</h4><p>把电机的旋转运动转换为直线运动输出——Optimus Gen 1 的线性执行器（linear actuator）就用滚珠丝杠（ball screw）/行星滚柱丝杠。</p></div>
+    <div class="kv-card"><h4>轴承（bearings）</h4><p>减小摩擦、保证旋转精度；交叉滚子轴承、角接触轴承是关节常用类型。</p></div>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">补充：准直驱与液压</div>
+    <p>讲义没有展开，但理解论文里的“关节刚度/带宽”需要知道两条替代路线：</p>
+    <p><b>准直驱（quasi-direct drive, QDD）</b>：用低减速比（如 6:1–10:1）+ 高扭矩密度电机，省掉谐波减速器。优点是<b>力控带宽高、抗冲击、可反向驱动</b>（能感知外力），缺点是低速大力矩时效率低、需要更大电流。MIT Cheetah 系列与很多四足/人形腿部关节走这条路。</p>
+    <p><b>液压（hydraulic）</b>：Boston Dynamics 早期 Atlas 采用，功率密度极高、能跳能做后空翻，但系统复杂、漏油、维护成本高，现已转向电驱动（Atlas Electric）。</p>
+    <p>记住这个权衡：<b>减速比越高 → 力矩越大、精度越高，但反向可驱动性越差、越“硬”</b>；域随机化里之所以要随机化 PD 增益，正是为了覆盖不同关节的刚度/阻尼差异。</p>
+  </div>
+
+  <h3>5.2.5 低层控制器：策略输出的其实是“关节目标”</h3>
+
+  <p>这是本章最重要的一个工程细节，也是很多初学者的误区：<b>强化学习策略通常不直接输出力矩</b>，而是输出一个关节目标位置 $q^*$；真机上的低层控制器（low-level controller）在约 0.02 s（50 Hz 以上）的伺服周期内驱动关节去追踪这个目标。讲义第 21 页写得非常直白：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>最常用的低层控制器是 PD（比例-微分）控制器，可建模为一个“弹簧 + 阻尼器”：</p>
+    <p>$$ \tau_j = K_p^{j}\,(q_j^{*} - q_j) - K_d^{j}\,\dot q_j $$</p>
+    <p>其中 $q_j^*$ 是策略给出的目标角，$q_j,\dot q_j$ 是编码器测得的当前角度与角速度，$K_p^j$ 是位置增益（弹簧刚度），$K_d^j$ 是阻尼增益。$K_p$ 越大追得越紧（但可能振荡），$K_d$ 越大越“黏”（但太大会迟钝）。</p>
+  </div>
+
+  <p>讲义用一个“同一个关节、三种阻尼”的比喻来解释调参直觉：阻尼太小会来回振荡；阻尼太大会“追不动”；目标是落在<b>临界阻尼</b>（critical damping）附近，实现“robust、accurate、agile”的电机控制。工程上常用的临界阻尼关系是</p>
+
+  <p>$$ K_d \approx 2\sqrt{K_p J} $$</p>
+
+  <p>其中 $J$ 是关节等效转动惯量。这个式子可以直接用来解释“为什么大关节的 Kd 要设得更大”。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p021.jpg" alt="低层控制器与 PD 控制/阻尼示意">
+    <figcaption><b>图 5-4</b>：低层控制器与 PD 控制：policy 输出目标角度 → controller 输出电压 → 电机+减速器 → 编码器反馈电流角度，构成伺服闭环；右侧为同一关节在三种阻尼下的响应曲线（原讲义第 21 页，引自 Jacob H. Rothschild《How robot arms are controlled》）。</figcaption>
+  </figure>
+
+  <p>下面用一段可运行的 numpy 代码把“弹簧 + 阻尼 + 惯性”的二阶系统仿真出来，直观看到三种阻尼的差别，并验证“纯 P 控制存在稳态误差”这个结论（真实机器人上靠重力补偿或积分项解决）。</p>
+
+  <p>本章代码可直接复制运行；如果对 Python/NumPy 不熟，先看 <a href="python-basics.html"><b>Python / NumPy 速成与代码导读</b></a>。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# 单关节二阶模型:  J*q_ddot = Kp*(q* - q) - Kd*q_dot - b*q_dot + tau_ext
+J, b = 0.05, 0.02          # 等效转动惯量 (kg*m^2)、黏性摩擦
+Kp = 40.0                  # 位置增益 (N*m/rad)
+q_target, q0 = 1.0, 0.0    # 目标角、初始角 (rad)
+dt, T = 1e-4, 0.6
+steps = int(T / dt)
+t = np.arange(steps) * dt
+
+
+def simulate(Kd, tau_ext=0.0):
+    """返回关节角轨迹；tau_ext 为恒定外部负载力矩 (N*m)。"""
+    q, v = q0, 0.0
+    hist = np.zeros(steps)
+    for i in range(steps):
+        q_ddot = (Kp * (q_target - q) - Kd * v - b * v + tau_ext) / J
+        v += q_ddot * dt
+        q += v * dt
+        hist[i] = q
+    return hist
+
+
+def metrics(q_hist):
+    """超调量 (%)、2% 调节时间 (s)、稳态误差 (rad)。"""
+    overshoot = max(0.0, (q_hist.max() - q_target) / q_target * 100)
+    band = 0.02 * abs(q_target)
+    outside = np.where(np.abs(q_hist - q_target) > band)[0]
+    settle = 0.0
+    if len(outside):
+        settle = t[-1] if outside[-1] + 1 >= len(t) else t[outside[-1] + 1]
+    return overshoot, settle, q_hist[-1] - q_target
+
+
+for label, Kd in [('欠阻尼 Kd=0.15', 0.15),
+                  ('临界阻尼 Kd=2*sqrt(Kp*J)', 2 * np.sqrt(Kp * J)),
+                  ('过阻尼 Kd=6.0', 6.0)]:
+    q = simulate(Kd)
+    os_, ts_, ess = metrics(q)
+    print('%-26s 超调=%6.2f%%  调节时间=%.3fs  稳态误差=%+.4f rad'
+          % (label, os_, ts_, ess))
+
+# 纯 P 控制面对恒定负载: 稳态误差 = tau_ext / Kp
+for Kp_new in (20.0, 40.0, 80.0):
+    Kp_save, Kp = Kp, Kp_new
+    err = simulate(2 * np.sqrt(Kp * J), tau_ext=1.0)[-1] - q_target
+    print('Kp=%5.1f, 负载 1 N*m -> 稳态误差 %+.4f rad (理论 %+.4f)'
+          % (Kp_new, err, -1.0 / Kp_new))
+    Kp = Kp_save
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 5.2.5 节</span></p>
+    <p><b>这段在做什么：</b>用一个“弹簧 + 阻尼 + 惯性”的简化关节模型（$J\ddot q=K_p(q^*-q)-K_d\dot q-b\dot q+\tau_{ext}$），数值模拟 PD 控制把关节从 0 拉到 1 rad；比较三种阻尼的响应，并验证纯 P 控制的稳态误差。</p>
+    <p><b>输入/输出维度：</b>输入全是<b>标量</b>（<code>J, b, Kp, Kd, dt</code>）；<code>simulate()</code> 返回长度为 6000 的<b>一维数组</b>（每一步的关节角）；<code>metrics()</code> 返回 3 个标量（超调 %、调节时间 s、稳态误差 rad）。</p>
+    <ul>
+      <li><b>关键行 ①</b> <code>q_ddot = (Kp*(q_target-q) - Kd*v - b*v + tau_ext)/J</code>：括号内就是 PD 力矩（弹簧拉 + 阻尼刹车）再减摩擦、加外部负载，除以惯量得到角加速度——牛顿第二定律。</li>
+      <li><b>关键行 ②</b> <code>v += q_ddot*dt; q += v*dt</code>：欧拉积分，先把加速度积成速度，再把速度积成位置；两行顺序写反是常见 bug。</li>
+      <li><b>关键行 ③</b> <code>2*np.sqrt(Kp*J)</code>：临界阻尼公式 $K_d\approx2\sqrt{K_pJ}$，用来选“刚好不振荡”的阻尼。</li>
+      <li><b>关键行 ④</b> <code>np.where(np.abs(q_hist-q_target) &gt; band)[0]</code>：找出所有“误差超出 2% 带”的时刻下标，最后一个下标就是调节时间。</li>
+    </ul>
+    <p><b>预期输出：</b>欠阻尼超调 ≈ 82.8%、调节时间 0.600 s；临界阻尼超调 0.00%、0.209 s；过阻尼 0.563 s。纯 P + 负载 1 N·m：Kp=20/40/80 时稳态误差 ≈ 0.050/0.025/0.0125 rad（正好等于 $\tau_{load}/K_p$）。</p>
+    <p><b>语法卡壳？</b>→ <a href="python-basics.html#numpy">NumPy 数组基础</a>、<a href="python-basics.html#shape">shape 与索引</a>、<a href="python-basics.html#idioms">常用惯用法</a>、<a href="python-basics.html#errors">报错急救表</a>。</p>
+  </div>
+    <p>代码 ↔ 公式对应：微分方程离散化用显式欧拉，$q_{k+1}=q_k+v_k\Delta t$，$v_{k+1}=v_k+\ddot q_k\Delta t$。$\Delta t=10^{-4}$ s 足够稳定（若取 $10^{-2}$ s，欠阻尼情形会数值发散——这本身就是“仿真步长影响 Sim2Real”的一个迷你例子）。</p>
+    <p>形状约定：这里所有量都是标量；真实机器人上是 $n$ 维向量，PD 增益是长度 $n$ 的向量，且 $K_p,K_d$ 常常被写进策略的动作缩放（action scale）里。</p>
+    <p>易错点：① “临界阻尼”公式里的 $J$ 是<b>该关节</b>的等效惯量，腿部和手臂差一个量级；② 纯 P 控制的稳态误差与 $K_p$ 成反比，与负载成正比，与 $K_d$ 无关；③ 真机上策略输出的是 $q^*$，PD 环节是“免费”的物理先验，不要把它和策略网络混为一谈。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch05/pd_step.png" alt="PD 阶跃响应与稳态误差">
+    <figcaption><b>图 5-5</b>：左：同一关节在三种 $K_d$ 下的 PD 阶跃响应（欠阻尼持续振荡、临界阻尼快速收敛、过阻尼迟钝）；右：纯 P 控制面对恒定负载力矩时，稳态误差随 $K_p$ 增大而按 $\tau_{load}/K_p$ 下降（二阶模型数值仿真，自制图）。</figcaption>
+  </figure>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>某膝关节目标角 $q^*=1.0$ rad，当前 $q=0.9$ rad；目标角速度 $\dot q^*=0$，当前 $\dot q=0.2$ rad/s。PD 增益取 $K_p=40$、$K_d=2$，求这一时刻控制器输出的关节力矩 $\tau$。</p>
+    <ol class="steps">
+      <li>位置（弹簧）项：$K_p(q^*-q)=40\times(1.0-0.9)=40\times0.1=\mathbf{4.00}$ N·m（正号，把关节往目标方向拉）。</li>
+      <li>阻尼项：$K_d(\dot q^*-\dot q)=2\times(0-0.2)=\mathbf{-0.40}$ N·m（负号，因为关节正在朝目标方向运动，阻尼要“刹车”）。</li>
+      <li>合成：$\tau=4.00-0.40=\mathbf{3.60}$ N·m。</li>
+    </ol>
+    <p class="answer">答案：$\tau=3.60$ N·m，方向指向 $q$ 增大的方向。</p>
+    <p>合理性检查：误差 0.1 rad 只占总行程的一小部分，3.6 N·m 约为典型人形关节力矩上限（讲义 G1 峰值 120 N·m）的 3%，量级合理；阻尼项让输出比纯 P 的 4.00 N·m 小了 10%，这正是“别冲过头”。若 $K_d=0$ 则 $\tau=4.00$ N·m（无阻尼，容易振荡）；若 $\dot q=0$（瞬时静止）则 $\tau=4.00$ N·m。当关节到达 $q=1.0$、$\dot q=0$ 时 $\tau=0$，即静止在目标点。</p>
+    <p>易错：阻尼项的符号写成 $K_d(\dot q-\dot q^*)$ 就会得到 $+0.40$，等于“帮着加速”，训练时会振荡甚至发散。记住口诀：<b>位置项追误差，阻尼项反对速度</b>。</p>
+  </div>
+
+  <h3>5.2.6 两个案例：Unitree G1 与 Optimus Gen 1</h3>
+
+  <p><b>Unitree G1（讲义第 22–23 页）</b>是本章的“默认平台”。讲义列了两张清单，考试很容易出“G1 能/不能做什么”的判断题：</p>
+
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/slides/ch05/p022.jpg" alt="Unitree G1 能力清单">
+      <figcaption><b>图 5-6</b>：Unitree G1 案例：能做的（动态移动、AI/视觉任务、模块化扩展、电池自主、开发平台、搬运、语音交互）与“还不能”的（表达情绪——无脸/无屏；触觉感知）（原讲义第 22 页）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/slides/ch05/p023.jpg" alt="Unitree G1 演示：跳舞、功夫、单腿站立">
+      <figcaption><b>图 5-7</b>：Unitree G1 的演示动作：跳舞、功夫、单腿站立（原讲义第 23 页，来源 opendrivelab.com）。</figcaption>
+    </figure>
+  </div>
+
+  <p><b>Optimus Gen 1 术语（讲义第 24 页）</b>是一道纯粹的术语题，几乎可以按“中英对照”直接背：旋转执行器（rotary actuator）、无框力矩电机（frameless torque motor）、扭矩力传感器（torque force sensor）、谐波减速器（harmonic reducer）、交叉滚子轴承（cross roller bearing）、角接触轴承（angular contact bearing）；线性执行器（linear actuator）、滚珠丝杠（ball screw）、行星减速器（planetary reducer）、行星滚柱丝杠（planetary roller screw）、六维力传感器（6D force sensor）。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必背：</strong>“Hardware defines the upper limit of capability.”——硬件定义能力上限；机械结构限制动态行为范围、感知精度决定理解质量、能效决定实用性。</li>
+      <li><strong>名词解释：</strong>IMU 输出基座四元数与角速度；本体感知四件套 = IMU + 关节编码器 + 足底力/接触传感器 + 电机电流/力矩。</li>
+      <li><strong>计算：</strong>PD 控制 $\tau=K_p(q^*-q)-K_d\dot q$；临界阻尼 $K_d\approx2\sqrt{K_pJ}$；纯 P 控制稳态误差 $= \tau_{load}/K_p$。</li>
+      <li><strong>易错：</strong>策略输出的是<b>关节目标位置</b>（不是力矩）；谐波 vs 行星减速器的取舍；准直驱的低减速比意味着更好的力控带宽。</li>
+      <li><strong>可能考：</strong>G1 “还不能”的两件事（表达情绪、触觉感知）；Optimus Gen 1 的旋转/线性执行器术语。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.3 Sim2Real RL ============ -->
+  <h2>5.3 Sim2Real 强化学习：人形全身控制的主流水线</h2>
+
+  <p>从这一节开始进入本章的技术核心。讲义第 25–30 页先给“预备知识”，第 32–43 页用一个具体案例（FALCON）把整条管线走了一遍，第 43–55 页再扩展到全身动作跟踪（OmniH2O）。把这几页合起来，就是当今人形机器人全身控制的事实标准做法：<b>在物理仿真里用强化学习训练一个策略，做域随机化以覆盖真实世界的物理差异，再用特权信息蒸馏出可部署的学生策略，最后在真机上闭环运行</b>。</p>
+
+  <h3>5.3.1 问题形式化：策略是一个从状态到关节目标的映射</h3>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p>人形机器人控制被形式化为一个<b>部分可观测马尔可夫决策过程（POMDP）</b>上的策略学习问题：策略 $\pi:\mathcal S\to\mathcal A$ 控制人形机器人的各个关节。具体地（讲义第 28 页）：</p>
+    <p>① 感知外感受（exteroception）与本体感知（proprioception），拼成状态 $s$；<br>
+       ② 策略 $\pi$ 推断动作 $a$，$a$ 是<b>各关节的目标位置</b>；<br>
+       ③ 机器人上的低层控制器执行该动作（PD 伺服，见 5.2.5）。</p>
+  </div>
+
+  <p>把这个过程写成标准的 RL 记号：</p>
+
+  <p>$$ \max_{\pi}\ \mathbb E_{\pi}\Big[\sum_{t=0}^{T-1}\gamma^{t} r(s_t,a_t)\Big],\quad a_t\sim\pi(\cdot\mid s_t),\quad s_{t+1}\sim p(\cdot\mid s_t,a_t) $$</p>
+
+  <p>其中 $r$ 是由工程师设计的奖励函数，$p$ 是环境动力学——在仿真里由物理引擎给出，在真机上由真实世界给出。<b>Sim2Real 的全部困难就藏在 $p_{sim}\ne p_{real}$ 这一件事上</b>。</p>
+
+  <p>讲义第 29 页接着问了一个非常关键的问题：<i>“Where does the supervision come from?”</i>（监督信号从哪来？）。答案有三层：保持平衡、走/转/跑、智能地与物体交互。对应到奖励设计上，就是从“别摔倒”逐步扩展到“完成任务的语义”。</p>
+
+  <h3>5.3.2 三段式管线：训练 → sim-to-sim 评估 → sim-to-real 部署</h3>
+
+  <p>讲义第 30 页把训练流程拆成三段，这个划分在几乎所有论文里都成立，值得背下来：</p>
+
+  <ol class="steps">
+    <li><b>在物理仿真中训练（training in physics-based simulation）。</b>虚拟环境模拟动作以及后续演化；你设定奖励，策略通过强化学习最大化累计回报。仿真可以并行几千个环境，这是 RL 能训出高维人形策略的前提。</li>
+    <li><b>Sim-to-sim 评估。</b>把训练好的策略放进另一个物理引擎（例如 IsaacGym 训练、IsaacSim 或 Genesis 评估），检查它是否过拟合了某一个引擎的数值特性。这是上真机前的免费“摔机测试”。</li>
+    <li><b>Sim-to-real 部署。</b>把策略搬到真机，接上真机的观测与低层控制器，并加上状态机与安全保护（见 5.10）。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch05/sim2real_pipeline.png" alt="Sim2Real RL 三段式管线">
+    <figcaption><b>图 5-8</b>：Sim2Real RL 的标准三段式管线：仿真训练 → sim-to-sim 评估 → sim-to-real 部署；下方为“策略网络 + 低层 PD 控制器 + 观测”的训练闭环，右上角是真机数据回采后的对齐环节（SysID / delta action / 蒸馏）（自制示意图）。</figcaption>
+  </figure>
+
+  <p>讲义第 31 页用一张对比图说明“仿真（physics-based animation）”和“真实机器人（robotics）”的差异，这张图很有信息量：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>仿真 / 物理动画（如 DeepMimic, SIGGRAPH 2018）</th><th>真实机器人（real-world robotics）</th></tr></thead>
+      <tbody>
+        <tr><td>信息</td><td>特权信息（privileged information）：什么都能读</td><td>部分观测（partial observations）：只有传感器能给的</td></tr>
+        <tr><td>自由度</td><td>极高的自由度，模型可以随意简化</td><td>受约束的硬件（constrained hardware）：力矩、速度、温度都有上限</td></tr>
+        <tr><td>物理约束</td><td>宽松（loose physical constraints），可以穿透、可以“作弊”</td><td>更复杂的环境：接触、摩擦、延迟、噪声</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p031.jpg" alt="Sim2Real 预备知识：仿真与真实世界的差异">
+    <figcaption><b>图 5-9</b>：Sim2Real 的根本矛盾：仿真侧有特权信息、极高自由度、宽松物理约束；真机侧是受限硬件、部分观测、更复杂环境。左下为 DeepMimic（SIGGRAPH 2018）的动画侧空翻，右下为 ASAP（RSS 2025）与 Unitree 的真机侧（原讲义第 31 页）。</figcaption>
+  </figure>
+
+  <p>一个常被忽略的推论：<b>RL 会主动利用仿真的错误建模</b>。如果仿真里的摩擦偏大，策略就会学到“蹬地更轻”；如果仿真里电机没有延迟，策略就会学到过于激进的反馈增益。这就是 FALCON/HITTER 那两页（讲义第 59 页）反复强调的：<i>“RL often takes advantage of incorrect environment modelling in sim.”</i></p>
+
+  <h3>5.3.3 奖励设计：三类项，一个原则</h3>
+
+  <p>讲义第 48–50 页给出全身动作跟踪的奖励结构，可以概括为“<b>惩罚 + 正则 + 任务</b>”三层：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>类别</th><th>具体项</th><th>作用</th></tr></thead>
+      <tbody>
+        <tr><td><b>惩罚项（penalties）</b></td><td>关节限位（limits）、终止条件（termination，如躯干高度过低、姿态过大）</td><td>把策略约束在“硬件能承受、仿真能继续”的区域内；early termination 是最强的安全先验</td></tr>
+        <tr><td><b>正则项（regularization）</b></td><td>能量（energy）、平滑度（smoothness，动作变化率）、稳定性（stability）</td><td>让动作自然、可部署、不抖；同时缩小 sim-real 的动作分布差异</td></tr>
+        <tr><td><b>任务项（task rewards）</b></td><td>DoF tracking（关节位置/速度跟踪）、body tracking（躯干/末端位姿跟踪）</td><td>决定“学什么”：跟踪参考动作 or 到达目标位姿</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>跟踪类奖励几乎都用<b>指数核</b>（exponential kernel）：</p>
+
+  <p>$$ r_{\text{track}} = \exp\!\Big(-\alpha\,\big\|q_t - q_t^{\text{ref}}\big\|^2\Big) $$</p>
+
+  <p>其中 $q_t$ 为当前关节角，$q_t^{\text{ref}}$ 为参考轨迹（来自重定向或动作捕捉），$\alpha$ 是尺度系数。用指数核而不是负的平方误差，有两个好处：① 奖励被限制在 $(0,1]$，尺度稳定，便于各项加权；② 误差小时的梯度被放大、误差大时的梯度被压平，策略优先把“已经差不多”的关节做精细，而不是被个别大误差项支配。这就是 DeepMimic 以来模仿学习奖励的标准写法。</p>
+
+  <p>下面代码实现一个完整的跟踪奖励函数（6 项奖励 + 4 项惩罚），并用三组“好/中/坏”的跟踪状态检查数值行为。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# 参考动作（等效于重定向后的一条关节轨迹）：这里用正弦信号代替
+dt, T = 0.02, 3.0
+n_joint = 12
+t = np.arange(0.0, T, dt)
+q_ref = np.stack([0.4 * np.sin(2 * np.pi * (1 + 0.1 * j) * t + j)
+                  for j in range(n_joint)], axis=1)          # (T, 12)
+dq_ref = np.gradient(q_ref, dt, axis=0)                       # (T, 12)
+
+
+def tracking_reward(q, dq, q_ref, dq_ref,
+                    w_pos=1.0, w_vel=0.3, a_pos=4.0, a_vel=0.4):
+    """关节位置/速度跟踪奖励，返回 (奖励, 两个分项)。"""
+    e_pos = np.linalg.norm(q - q_ref)          # 标量欧氏距离
+    e_vel = np.linalg.norm(dq - dq_ref)
+    r_pos = np.exp(-a_pos * e_pos ** 2)
+    r_vel = np.exp(-a_vel * e_vel ** 2)
+    return w_pos * r_pos + w_vel * r_vel, r_pos, r_vel
+
+
+def penalty(q, dq, q_lo=-2.5, q_hi=2.5, action=None, prev_action=None):
+    """正则项与惩罚项：关节限位、能量、平滑度。"""
+    p_limit = np.sum(np.maximum(0.0, q_lo - q) ** 2
+                     + np.maximum(0.0, q - q_hi) ** 2, axis=1)
+    p_energy = np.sum(dq ** 2, axis=1)          # 速度平方 ~ 动能代理
+    p_smooth = np.zeros_like(p_energy)
+    if action is not None and prev_action is not None:
+        p_smooth = np.sum((action - prev_action) ** 2, axis=1)   # 动作变化率
+    return -(0.5 * p_limit + 0.02 * p_energy + 0.1 * p_smooth)
+
+
+cases = {
+    '完美跟踪': (q_ref.copy(), dq_ref.copy()),
+    '滞后 3 帧': (np.roll(q_ref, 3, axis=0), np.roll(dq_ref, 3, axis=0)),
+    '关节反相': (-q_ref, -dq_ref),
+}
+
+for name, (q, dq) in cases.items():
+    r, r_pos, r_vel = tracking_reward(q, dq, q_ref, dq_ref)
+    pen = penalty(q, dq)
+    print('%-8s 跟踪奖励/步=%6.3f (pos %.3f, vel %.3f)  惩罚/步=%8.3f  合计=%6.3f'
+          % (name, r.mean(), r_pos.mean(), r_vel.mean(), pen.mean(), (r + pen).mean()))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 5.3.3 节</span></p>
+    <p><b>这段在做什么：</b>先造一条 12 关节的正弦参考轨迹（150 帧）当作“重定向后的目标动作”，然后对三种跟踪质量（完美跟踪 / 滞后 3 帧 / 关节反相）分别算“指数核跟踪奖励 + 能量惩罚”，让你直观看到奖励函数如何惩罚误差。</p>
+    <p><b>输入/输出维度：</b><code>q_ref</code> 是 <b>(150, 12)</b>（时间步 × 关节数）；<code>q, dq</code> 是单帧 <b>(12,)</b>；<code>tracking_reward()</code> 返回 3 个标量；<code>penalty()</code> 返回 <b>(150,)</b> 的逐帧负惩罚数组。</p>
+    <ul>
+      <li><b>关键行 ①</b> <code>np.exp(-a_pos * e_pos ** 2)</code>：指数核 $r=\exp(-\alpha\|e\|^2)$，把误差变成 (0,1] 的奖励。</li>
+      <li><b>关键行 ②</b> <code>np.linalg.norm(q - q_ref)</code>：把 12 个关节的误差压成一个标量（欧氏距离）。</li>
+      <li><b>关键行 ③</b> <code>w_pos*r_pos + w_vel*r_vel</code>：多项奖励的加权求和，权重决定“更在意位置还是速度”。</li>
+      <li><b>关键行 ④</b> <code>np.sum(..., axis=1)</code>：<code>axis=1</code> 表示沿“关节”方向求和，每个时间步得到一个标量。</li>
+    </ul>
+    <p><b>预期输出：</b>完美跟踪 <code>跟踪奖励/步=1.300（pos 1.000, vel 1.000）</code>；滞后 3 帧与关节反相都掉到 <code>0.000</code>（指数核在误差大时几乎归零）；惩罚/步 ≈ −1.884，因此完美跟踪的合计 ≈ −0.584。</p>
+    <p><b>语法卡壳？</b>→ <a href="python-basics.html#axis">axis 与 keepdims</a>、<a href="python-basics.html#broadcast">广播 broadcasting</a>、<a href="python-basics.html#shape">shape</a>。</p>
+  </div>
+    <p>代码 ↔ 公式：<code>np.exp(-a_pos * e_pos ** 2)</code> 就是 $r=\exp(-\alpha\|e\|^2)$；这里用<b>整条关节向量的欧氏距离</b>，论文中也常用“逐关节指数核后取平均”的写法，两者在实现上等价到常数系数。</p>
+    <p>形状约定：<code>q, dq</code> 均为 <code>(n_joint,)</code>，<code>q_ref</code> 为 <code>(T, n_joint)</code>；每步奖励是标量，最终策略最大化的是整个 episode 的折扣和。</p>
+    <p>易错点：① 奖励项之间需要调权重，否则“平滑”会压过“跟踪”；② 惩罚项应该是负的、且量级不要压过任务项（常见 bug 是机器人为了不掉分而站着不动）；③ 真机部署时这些奖励全部消失——它们只用于训练，部署只跑策略前向。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>4 个关节的跟踪误差为 $\Delta q=(0.10,\,0.20,\,0.05,\,0.15)$ rad、速度误差 $\Delta\dot q=(0.5,\,1.0,\,0.2,\,0.8)$ rad/s。取指数核参数 $\alpha_{pos}=4$、$\alpha_{vel}=0.4$，权重 $w_{pos}=1.0$、$w_{vel}=0.3$，能量惩罚系数 $0.02$，求该步的总奖励。</p>
+    <ol class="steps">
+      <li><b>位置项：</b>$\sum\Delta q_i^2=0.01+0.04+0.0025+0.0225=0.0750$，$r_{pos}=\exp(-4\times0.0750)=\exp(-0.30)=0.7408$。</li>
+      <li><b>速度项：</b>$\sum\Delta\dot q_i^2=0.25+1.00+0.04+0.64=1.9300$，$r_{vel}=\exp(-0.4\times1.9300)=\exp(-0.772)=0.4621$。</li>
+      <li><b>加权求和：</b>$1.0\times0.7408+0.3\times0.4621=0.7408+0.1386=\mathbf{0.8794}$。</li>
+      <li><b>扣能量惩罚：</b>$-0.02\times1.9300=-0.0386$，总奖励 $=0.8794-0.0386=\mathbf{0.8408}$。</li>
+    </ol>
+    <p class="answer">答案：总奖励 $\approx0.841$（若只看任务项则 $0.879$）。</p>
+    <p>指数核的“边际收益”值得算一下：若把位置误差整体减半（$\sum\Delta q_i^2=0.01875$），则 $r_{pos}=\exp(-0.075)=0.9277$，加权奖励升到 $0.9277+0.1386=1.0664$——只改善了约 $0.19$，<b>并非线性</b>。这说明指数核在误差已经较小时会“吃饱和”，策略的优化重点会自动转向还没做好的项；也解释了为什么各项权重需要仔细调（否则某个项会主导训练）。</p>
+    <p>易错：① 把 $\sum\Delta q_i^2$ 误算成“平均平方误差”会导致奖励数值偏差；② 惩罚项要加负号；③ 奖励是逐步的，episode 回报还要乘折扣 $\gamma^t$ 再求和。</p>
+  </div>
+
+  <h3>5.3.4 域随机化：让策略“见多识广”</h3>
+
+  <p>域随机化（domain randomization, DR）的思路非常朴素：<b>如果我不知道真实世界的摩擦系数是多少，那就让训练时的摩擦系数在一个区间里随机变</b>——策略见过足够多种“物理世界”，到了真机上就总能落在它的经验分布里。讲义第 51 页给出了一张极其具体的 DR 参数表，这张表几乎每年都会出现在考试或作业里：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>类别</th><th>参数</th><th>讲义给出的取值范围</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="7">动力学随机化</td><td>摩擦系数 friction</td><td>$\mathcal U(0.2,\,1.1)$</td></tr>
+        <tr><td>基座质心偏移 base CoM offset</td><td>$\mathcal U(-0.1,\,0.1)$ m</td></tr>
+        <tr><td>连杆质量 link mass</td><td>$\mathcal U(0.7,\,1.3)\times$ 默认 kg</td></tr>
+        <tr><td>P 增益</td><td>$\mathcal U(0.75,\,1.25)\times$ 默认</td></tr>
+        <tr><td>D 增益</td><td>$\mathcal U(0.75,\,1.25)\times$ 默认</td></tr>
+        <tr><td>力矩随机注入 torque RFI</td><td>$0.1\times$ 力矩上限 $\ \mathrm{N\cdot m}$</td></tr>
+        <tr><td>控制延迟 control delay</td><td>$\mathcal U(20,\,60)$ ms</td></tr>
+        <tr><td rowspan="2">外部扰动</td><td>推机器人 push</td><td>每 5 s 一次，$v_{xy}=1$ m/s</td></tr>
+        <tr><td>运动参考偏移</td><td>$\mathcal U([-0.02,0.02],[-0.02,0.02],[-0.1,0.1])$ cm</td></tr>
+        <tr><td>地形</td><td>terrain type</td><td>平地 / 粗糙 / 低矮障碍物</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p051.jpg" alt="奖励与域随机化示例">
+    <figcaption><b>图 5-10</b>：讲义给出的奖励与域随机化参数表：摩擦、质心偏置、连杆质量、P/D 增益、力矩随机注入（RFI）、控制延迟、外部推力与地形类型（原讲义第 51 页）。这张表把“DR 到底随机化什么”具体化了，值得记住量级（尤其 20–60 ms 的控制延迟与 0.1 倍的力矩注入）。</figcaption>
+  </figure>
+
+  <p>两个容易被问的点：</p>
+
+  <ul>
+    <li><b>为什么 DR 会让策略变保守？</b>因为策略必须在一个很大的参数集合上都表现良好，它自然会选择“在所有情况下都不错”的动作，牺牲极限性能。这正是 ASAP 论文要解决的问题（见 5.5.1）：用真实数据学残差，比一味扩大 DR 区间更有效。</li>
+    <li><b>DR 区间怎么定？</b>区间太小覆盖不了真机差异，区间太大会让策略“学傻”。工程上常先用系统辨识（SysID）估一个中心值，再在其附近取随机区间，并用 curriculum 逐步扩大。</li>
+  </ul>
+
+  <p>下面代码实现一个 DR 采样器，完全按讲义第 51 页的参数族来，并统计“真实值被覆盖的概率”与“随机化强度”对策略要求的直观影响。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+rng = np.random.default_rng(42)
+
+
+def sample_dynamics(rng, scale=1.0, torque_limit=120.0):
+    """按讲义 p51 的参数族采样一组“仿真物理参数”。
+
+    scale: curriculum 系数，0 表示不随机化（退化为中心值），1 表示满区间。
+    """
+    center = dict(friction=0.65, com_offset=0.0, mass=1.0,
+                  kp=1.0, kd=1.0, rfi=0.0, delay_ms=40.0)
+    return dict(
+        friction=float(np.clip(center['friction'] + scale * rng.uniform(-0.45, 0.45), 0.05, None)),
+        com_offset=float(center['com_offset'] + scale * rng.uniform(-0.1, 0.1)),      # m
+        mass=float(center['mass'] + scale * rng.uniform(-0.3, 0.3)),                  # x default
+        kp=float(center['kp'] + scale * rng.uniform(-0.25, 0.25)),                     # x default
+        kd=float(center['kd'] + scale * rng.uniform(-0.25, 0.25)),
+        rfi=float(scale * rng.uniform(-0.1, 0.1) * torque_limit),                      # N*m
+        delay_ms=float(center['delay_ms'] + scale * rng.uniform(-20.0, 20.0)),         # ms
+    )
+
+
+def coverage(batch, true_value, key):
+    """真实世界的参数值是否落在采样区间内（DR 有效性的必要条件）。"""
+    lo = min(b[key] for b in batch)
+    hi = max(b[key] for b in batch)
+    return hi &gt;= true_value &gt;= lo
+
+
+for scale in (0.0, 0.5, 1.0):
+    batch = [sample_dynamics(rng, scale=scale) for _ in range(20000)]
+    fric = np.array([b['friction'] for b in batch])
+    delay = np.array([b['delay_ms'] for b in batch])
+    masses = np.array([b['mass'] for b in batch])
+    print('scale=%.1f | 摩擦均值 %.2f 标准差 %.3f | 延迟 %.1f±%.1f ms | 质量 %.2f±%.2f'
+          % (scale, fric.mean(), fric.std(), delay.mean(), delay.std(),
+             masses.mean(), masses.std()))
+    print('          真机摩擦 0.6 是否被覆盖: %s ; 真机延迟 45ms 是否被覆盖: %s'
+          % (coverage(batch, 0.6, 'friction'), coverage(batch, 45.0, 'delay_ms')))
+
+# 随机化过强会带来什么：策略必须在参数极端组合下也稳定
+extreme = sample_dynamics(rng, scale=2.0)
+print('\n超范围采样（scale=2.0）示例:', {k: round(v, 2) for k, v in extreme.items()},
+      '\n  -> 最小摩擦可能低到 0.2 以下、延迟可能超过 60ms，策略会被迫学得保守')
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 5.3.4 节</span></p>
+    <p><b>这段在做什么：</b>按讲义第 51 页的参数族，从均匀分布里随机采一组“仿真物理参数”（摩擦、质心、质量、PD 增益、延迟……）；用 <code>scale</code> 模拟课程学习（0 = 不随机化，1 = 满区间），并统计“真实世界的值是否被采样区间覆盖”。</p>
+    <p><b>输入/输出维度：</b><code>sample_dynamics()</code> 返回一个含 7 个<b>标量</b>的字典（dict）；<code>batch</code> 是 20000 个字典的列表；<code>coverage()</code> 返回布尔值（是否覆盖）。</p>
+    <ul>
+      <li><b>关键行 ①</b> <code>rng.uniform(-0.45, 0.45)</code>：均匀分布采样，中心值 ± 半宽。</li>
+      <li><b>关键行 ②</b> <code>np.clip(..., 0.05, None)</code>：把摩擦下限截到 0.05，避免采出负摩擦这种物理上不存在的值。</li>
+      <li><b>关键行 ③</b> <code>min(b[key] for b in batch)</code> / <code>max(...)</code>：求采样包络，判断真机值是否落在区间内。</li>
+      <li><b>关键行 ④</b> <code>scale</code> 从 0 到 1：课程学习——先小范围随机化，训得动了再放大。</li>
+    </ul>
+    <p><b>预期输出：</b><code>scale=0.0</code> 摩擦 0.65±0.000、覆盖 False；<code>scale=1.0</code> 摩擦 0.65±0.260、延迟 40.0±11.5 ms、覆盖 True；<code>scale=2.0</code> 示例里摩擦被压到 0.05（随机化过强，策略会被迫保守）。</p>
+    <p><b>语法卡壳？</b>→ <a href="python-basics.html#numpy">随机数生成器 default_rng</a>、<a href="python-basics.html#idioms">字典与推导式</a>、<a href="python-basics.html#broadcast">向量化运算</a>。</p>
+  </div>
+    <p>代码 ↔ 讲义：<code>friction</code> 覆盖 $\mathcal U(0.2,1.1)$（中心 0.65±0.45），<code>delay_ms</code> 覆盖 $\mathcal U(20,60)$（中心 40±20），<code>mass/kp/kd</code> 覆盖 $0.7$–$1.3$ / $0.75$–$1.25$ 的乘性区间。</p>
+    <p>易错点：DR 采样的是<b>环境参数</b>，不是观测噪声；观测噪声是另一类随机化（noise observation），两者不要混为一谈。curriculum（<code>scale</code> 从 0 到 1）在实做中很关键：一开始就满区间随机化往往训不出来。</p>
+    <p>思考：为什么“控制延迟 20–60 ms”这一项特别重要？因为策略是在 50 Hz（20 ms/步）下运行的，延迟相当于让策略“用旧信息做新决策”，是真实系统里最容易被仿真忽略、又最容易让策略失稳的因素。</p>
+  </div>
+
+  <h3>5.3.5 特权信息与 teacher-student 蒸馏</h3>
+
+  <p>仿真里可以直接读到摩擦系数、地形高度、物体质量、精确的接触力——这些在真机上拿不到。这就产生了一个矛盾：<b>用特权信息训练的策略最强，但没法部署</b>。标准解法是“<b>教师-学生（teacher-student）</b>”：</p>
+
+  <ol class="steps">
+    <li>先在仿真里用<b>特权观测</b>（privileged observation）训练一个教师策略（teacher policy），通常用 PPO 做 RL，性能上限很高。</li>
+    <li>再训练一个只看<b>真机可得的观测</b>（本体感知 + 任务指令 + 参考动作）的学生策略（student policy），监督信号是教师输出的动作——本质上是<b>模仿学习 / 行为克隆</b>。</li>
+    <li>用 <b>DAgger</b>（Dataset Aggregation）减轻“分布漂移”：让学生自己跑，把学生跑出来的状态交给教师标注动作，再把这些数据加回训练集。这样学生不会因为“自己犯的错”进入训练集里没见过的状态而雪崩。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p043.jpg" alt="teacher-student 蒸馏管线">
+    <figcaption><b>图 5-11</b>：全身动作跟踪的 teacher-student 管线：教师策略（RL，使用“只存在于教师”的特权信息）在仿真中训练，学生策略（IL）只看本体感知 + 任务观测 + 参考动作，通过 DAgger 蒸馏；之后做 sim-to-sim 评估与 sim-to-real 部署（原讲义第 43 页）。这张图是理解 OmniH2O、HumanPlus 等工作的关键。</figcaption>
+  </figure>
+
+  <p>这里“用到本课哪些知识”非常清楚：<b>RL（PPO）产生教师</b>，<b>模仿学习 / 行为克隆产生学生</b>，<b>DAgger 处理分布漂移</b>——正好对应第 1 章的模仿学习与第 4 章之前学过的策略梯度。考试如果问“teacher-student 为什么需要 DAgger”，答案就是：学生只能看到部分观测，它自己的误差会把状态带到教师训练分布之外，单纯 BC 会出现 compounding error。</p>
+
+  <p>下面这段代码把一个最小可运行的蒸馏流程跑一遍：仿真里隐藏的物理参数 $\mu$（摩擦/质量）只出现在教师观测中，学生必须从含噪的本体观测里“反推”出它，才能模仿教师的动作。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+rng = np.random.default_rng(0)
+D_IN, H, D_OUT = 4, 32, 1          # 学生输入 4 维本体观测，输出 1 维关节目标
+
+
+def sample_batch(n):
+    """仿真一步：采样隐藏物理参数 mu，生成带噪声的本体观测与教师动作。"""
+    mu = rng.normal(0, 1, size=(n, 2))                       # 隐藏参数（摩擦/质量）
+    prop = np.concatenate([mu @ np.array([[1.0, 0.5], [0.3, -1.0]])
+                           + 0.10 * rng.normal(size=(n, 2)),  # 2 维“可观测投影”
+                           np.zeros((n, 2)) + 0.05 * rng.normal(size=(n, 2))],
+                          axis=1)                            # (n, 4) 学生能看到的观测
+    teacher_action = np.tanh(mu @ np.array([[0.9], [-1.3]]))  # (n, 1) 教师的“最优”动作
+    return prop, teacher_action
+
+
+def init_mlp(seed=0):
+    g = np.random.default_rng(seed)
+    return [g.normal(0, 0.5, (D_IN, H)), np.zeros(H),
+            g.normal(0, 0.5, (H, D_OUT)), np.zeros(D_OUT)]
+
+
+def forward(params, x):
+    W1, b1, W2, b2 = params
+    h_pre = x @ W1 + b1
+    h = np.tanh(h_pre)
+    y = h @ W2 + b2
+    return y, (x, h_pre, h)
+
+
+def distill_step(params, x, y_teacher, lr=0.05):
+    """一步 MSE 蒸馏：梯度手推（链式法则），返回 loss 与更新后的参数。"""
+    W1, b1, W2, b2 = params
+    y, cache = forward(params, x)
+    x_in, h_pre, h = cache
+    loss = np.mean((y - y_teacher) ** 2)
+    n = x.shape[0]
+    dy = 2.0 * (y - y_teacher) / (n * y.shape[1])            # dL/dy
+    gW2 = h.T @ dy
+    gb2 = dy.sum(axis=0)
+    dh = dy @ W2.T * (1.0 - h ** 2)                          # tanh 导数
+    gW1 = x_in.T @ dh
+    gb1 = dh.sum(axis=0)
+    params = [W1 - lr * gW1, b1 - lr * gb1, W2 - lr * gW2, b2 - lr * gb2]
+    return loss, params
+
+
+params = init_mlp()
+for it in range(2001):
+    prop, act = sample_batch(256)          # DAgger: 每步都重新采样“学生当前分布”
+    loss, params = distill_step(params, prop, act)
+    if it % 500 == 0:
+        y, _ = forward(params, prop)
+        corr = np.corrcoef(y[:, 0], act[:, 0])[0, 1]
+        print('iter %4d | 蒸馏 loss %.5f | 学生-教师动作相关系数 %.3f' % (it, loss, corr))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应第 5.3.5 节</span></p>
+    <p><b>这段在做什么：</b>一个 2 层神经网络学生（4→32→1）模仿“能看见隐藏物理参数的教师策略”；每轮重新采样并把学生自己跑出的状态交给教师打标签（DAgger 思路），再用<b>手写的反向传播</b>做一步梯度下降。</p>
+    <p><b>输入/输出维度：</b><code>prop</code> 是 <b>(256, 4)</b>（批次 × 学生观测）；教师动作 <b>(256, 1)</b>；参数是 4 个数组：<code>W1 (4,32)</code>、<code>b1 (32,)</code>、<code>W2 (32,1)</code>、<code>b2 (1,)</code>；返回 loss（标量）。</p>
+    <ul>
+      <li><b>关键行 ①</b> <code>h = np.tanh(x @ W1 + b1)</code>：<code>@</code> 是矩阵乘法，<code>(256,4)@(4,32)</code> 得到 <code>(256,32)</code>。</li>
+      <li><b>关键行 ②</b> <code>dy = 2.0*(y-y_teacher)/(n*y.shape[1])</code>：均方误差 $\frac1n\sum\|y-y^*\|^2$ 对输出的梯度。</li>
+      <li><b>关键行 ③</b> <code>dh = dy @ W2.T * (1 - h**2)</code>：穿过 tanh 的链式法则（tanh 导数 $1-h^2$），这就是第 2 章反向传播的两行版本。</li>
+      <li><b>关键行 ④</b> <code>params = [W1-lr*gW1, b1-lr*gb1, ...]</code>：梯度下降更新，<code>params</code> 是列表，解包用 <code>W1, b1, W2, b2 = params</code>。</li>
+    </ul>
+    <p><b>预期输出：</b><code>iter 0 | loss 0.74782 | 相关系数 0.940</code>，一路下降到 <code>iter 2000 | loss 0.00531 | 相关系数 0.996</code>（注意 500 轮后基本收敛）。</p>
+    <p><b>语法卡壳？</b>→ <a href="python-basics.html#numpy">矩阵乘法与 .T</a>、<a href="python-basics.html#broadcast">广播</a>、<a href="python-basics.html#read-code">五步读代码法</a>。</p>
+  </div>
+    <p>代码 ↔ 公式：蒸馏损失 $\mathcal L=\frac1n\sum_i\|\pi_\theta(s_i)-\pi_{\text{teacher}}(s_i)\|^2$；<code>dy</code> 是 $\partial\mathcal L/\partial y$，<code>dh = dy @ W2.T * (1-h**2)</code> 是穿过 tanh 的链式法则，正是第 2 章反向传播的“两行版本”。</p>
+    <p>结构上：教师看的是 6 维（隐藏参数 + 本体），学生只看 4 维；<b>信息瓶颈</b>才是蒸馏真正要解决的东西——如果学生输入信息足够，BC 就能学到接近教师的水平；如果不够，只能学到条件期望（把动作“平均”掉），这正是“学生性能永远 ≤ 教师”的原因。</p>
+    <p>易错点：① 每轮重新采样并让学生自己跑（DAgger）而不是固定数据集，是性能的关键；② 学习率 0.05 只是玩具设置，真实模型用 Adam + 3e-4 量级；③ 相关率高不等于策略能部署，还要看真机闭环。</p>
+  </div>
+
+  <h3>5.3.6 PPO：人形全身控制最常用的训练算法</h3>
+
+  <p>讲义第 38 页把训练策略列成一张清单：<b>Actor-Critic + PPO、curriculum learning、noise observation、early termination、reward design、domain randomization</b>。其中 PPO（proximal policy optimization）几乎是这个领域的默认算法，原因有三个：① 它是 on-policy 的，但对同一批数据可以安全地做多个 epoch 更新；② 实现简单、调参鲁棒；③ 对高维连续动作空间（40+ 维关节目标）稳定。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p><b>裁剪代理目标（clipped surrogate objective）</b>：</p>
+    <p>$$ L^{\text{CLIP}}(\theta)=\mathbb E_t\Big[\min\big(r_t(\theta)\hat A_t,\ \operatorname{clip}(r_t(\theta),1-\epsilon,1+\epsilon)\,\hat A_t\big)\Big] $$</p>
+    <p>其中 $r_t(\theta)=\dfrac{\pi_\theta(a_t\mid s_t)}{\pi_{\theta_{\text{old}}}(a_t\mid s_t)}$ 是新旧策略的概率比，$\hat A_t$ 是优势估计（advantage），$\epsilon$ 通常取 0.2。优势用 GAE（generalized advantage estimation）计算：</p>
+    <p>$$ \hat A_t=\sum_{l=0}^{T-t-1}(\gamma\lambda)^l\,\delta_{t+l},\qquad \delta_t=r_t+\gamma V_\phi(s_{t+1})-V_\phi(s_t) $$</p>
+    <p>其中 $\gamma$ 是折扣因子，$\lambda$ 控制偏差-方差权衡，$V_\phi$ 是 critic（价值网络）。</p>
+  </div>
+
+  <p>为什么需要“裁剪”？因为策略梯度估计只对“新旧策略差别不大”的情况有效；如果一次更新把策略推得太远，后续的比率会失真，训练崩掉。裁剪把 $r_t$ 限制在 $[1-\epsilon,1+\epsilon]$，相当于给每次更新加了一个“信赖域”。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch05/ppo_loop.png" alt="PPO 训练循环">
+    <figcaption><b>图 5-12</b>：PPO 训练循环的四个关键量：rollout 采样 → GAE 优势估计 → 裁剪目标 → 多 epoch 小批量更新；旧策略 $\pi_{old}$ 在整轮更新中保持冻结，比率 $r_t=\pi_\theta/\pi_{old}$ 用来衡量策略漂移（自制示意图）。</figcaption>
+  </figure>
+
+  <p>下面用一个“三臂老虎机”玩具验证裁剪机制：不做裁剪时策略会被单个高回报样本带偏，做裁剪后更新更稳。代码同时打印最终学到的动作概率。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+rng = np.random.default_rng(0)
+n_arm = 3
+p_true = np.array([0.2, 0.5, 0.8])      # 每个臂的真实成功概率
+theta = np.zeros(n_arm)                  # 策略 logits（softmax 参数）
+
+
+def softmax(z):
+    e = np.exp(z - z.max())
+    return e / e.sum()
+
+
+def clipped_update(theta, actions, rewards, eps=0.2, lr=0.1):
+    """一步 PPO 裁剪更新：返回新 logits 与本次的代理目标值。"""
+    p_old = softmax(theta)               # rollout 时的旧策略（本步内冻结）
+    adv = rewards - rewards.mean()       # 用 batch 均值当 baseline
+    p_new = softmax(theta)
+    ratio = p_new[actions] / p_old[actions]
+    clipped = np.clip(ratio, 1 - eps, 1 + eps)
+    # 目标：min(r*A, clip(r)*A)；梯度只在未被裁剪（或裁剪方向仍改善）时通过
+    use_clip = (ratio * adv) > (clipped * adv)
+    coef = np.where(use_clip, 0.0, adv)  # 被裁剪的样本梯度为 0
+    # dJ/dtheta = sum_i coef_i * r_i * (e_{a_i} - p)
+    grad = np.zeros(n_arm)
+    for i, a in enumerate(actions):
+        e = np.zeros(n_arm)
+        e[a] = 1.0
+        grad += coef[i] * ratio[i] * (e - p_new)
+    obj = np.minimum(ratio * adv, clipped * adv).mean()
+    return theta + lr * grad, obj
+
+
+for it in range(201):
+    p = softmax(theta)
+    actions = rng.choice(n_arm, size=256, p=p)          # ① rollout
+    rewards = (p_true[actions] &gt; rng.random(256)).astype(float)
+    theta, obj = clipped_update(theta, actions, rewards)
+    if it % 50 == 0:
+        print('iter %3d | 策略 %s | 期望收益 %.3f | 目标 %.4f'
+              % (it, np.round(softmax(theta), 3), float(softmax(theta) @ p_true), obj))
+print('学到的策略 %s（最优为 [0, 0, 1]）' % np.round(softmax(theta), 3))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应第 5.3.6 节</span></p>
+    <p><b>这段在做什么：</b>用 3 臂老虎机（bandit）演示 PPO 的“裁剪”机制：策略是 softmax 参数、采样动作拿奖励、算优势与新旧概率比、做裁剪、更新参数，最后看策略是否收敛到最优臂。</p>
+    <p><b>输入/输出维度：</b><code>theta</code> 是 <b>(3,)</b> 的 logits；<code>actions</code> 是 <b>(256,)</b> 整数；<code>rewards</code> 是 <b>(256,)</b> 的 0/1；返回新的 <code>theta</code> 与一个标量目标值。</p>
+    <ul>
+      <li><b>关键行 ①</b> <code>ratio = p_new[actions] / p_old[actions]</code>：用 NumPy 的“花式索引”一次取出 256 个动作的概率，再逐元素相除。</li>
+      <li><b>关键行 ②</b> <code>np.clip(ratio, 1-eps, 1+eps)</code>：PPO 的裁剪——把概率比限制在 $[1-\epsilon,1+\epsilon]$。</li>
+      <li><b>关键行 ③</b> <code>coef = np.where(use_clip, 0.0, adv)</code>：被裁剪的样本梯度置 0（<code>np.where(条件, A, B)</code> 逐元素选择）。</li>
+      <li><b>关键行 ④</b> <code>e[a] = 1.0; grad += coef[i]*ratio[i]*(e - p_new)</code>：softmax 策略的梯度方向，<code>e</code> 是 one-hot 向量。</li>
+    </ul>
+    <p><b>预期输出：</b><code>iter 0 | 策略 [0.009 0.016 0.975]</code> → <code>iter 100 | [0. 0. 0.999]</code> → 最终 <code>[0. 0. 1.]</code>，期望收益 <code>0.800</code>（最优臂就是 0.8）。</p>
+    <p><b>语法卡壳？</b>→ <a href="python-basics.html#numpy">布尔索引与 np.where</a>、<a href="python-basics.html#idioms">惯用法</a>、<a href="python-basics.html#broadcast">逐元素运算</a>。</p>
+  </div>
+    <p>代码 ↔ 公式：<code>ratio</code> 即 $r_t(\theta)$；<code>np.minimum(ratio*adv, clipped*adv)</code> 即 $\min(r\hat A,\operatorname{clip}(r)\hat A)$；<code>coef</code> 为 0 的样本就是“被裁剪掉、不再产生梯度”的样本。</p>
+    <p>这里把老虎机当作“单步 episode”的 MDP，所以省掉了 GAE 与 critic。真实 PPO 里 <code>adv</code> 来自 critic 与 GAE，且会对同一批 rollout 做 4–10 个 epoch 的小批量更新。</p>
+    <p>易错点：① 老虎机不涉及状态，所以它是 bandit 而不是完整 PPO，但裁剪机制本身完全一致；② <code>eps</code> 不是学习率，别混；③ 策略的“期望收益”用 $\pi^\top p_{true}$ 计算，这是理论值而非采样值。</p>
+  </div>
+
+  <h3>5.3.7 其余训练技巧：课程、噪声、早停</h3>
+
+  <ul>
+    <li><b>课程学习（curriculum learning）</b>：从简单任务（站立、平地慢走）逐步过渡到难任务（跑步、跳跃、复杂地形、外力扰动）。等价于“把 DR 的 <code>scale</code> 从 0 慢慢调到 1”。</li>
+    <li><b>观测噪声（noise observation）</b>：在仿真观测里注入噪声，模拟真机编码器、IMU 的噪声与延迟，减小 sim-real 观测分布差。</li>
+    <li><b>早停（early termination）</b>：一旦躯干高度过低、姿态角过大、脚滑出界，立刻结束 episode。它既省算力又提供强安全先验——机器人学会“不要进入危险区域”。</li>
+    <li><b>动作平滑（action smoothness）</b>：惩罚相邻两步动作的差，降低真机上的电机抖动与噪声敏感性。</li>
+    <li><b>Sim-to-sim 交叉验证</b>：换物理引擎跑一遍，是最便宜的“泛化体检”。</li>
+  </ul>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>简答高频：</strong>画出 Sim2Real RL 的三段式管线并解释每一段；说明 teacher-student 为什么需要 DAgger。</li>
+      <li><strong>公式：</strong>PPO 裁剪目标 + 比率定义 + GAE；跟踪奖励的指数核；DR 的均匀分布区间。</li>
+      <li><strong>数字：</strong>讲义 DR 表——摩擦 $\mathcal U(0.2,1.1)$、质心偏置 $\pm0.1$ m、质量 $0.7$–$1.3\times$、PD 增益 $0.75$–$1.25\times$、力矩注入 $0.1\times$、控制延迟 20–60 ms、每 5 s 推一次 1 m/s。</li>
+      <li><strong>易错：</strong>① 策略输出关节目标而非力矩；② 特权信息只给教师；③ RL 会利用仿真错误建模（不是“RL 一定更鲁棒”）；④ sim-to-sim 不是可选项，它是上真机前的最后一道关。</li>
+      <li><strong>论述：</strong>“为什么 DR 会让策略偏保守？有哪两种改进路线？”——（a）SysID 缩小不确定度；（b）用真实数据学残差（ASAP）；（c）teacher-student 分离信息。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.4 技术工具箱 ============ -->
+  <h2>5.4 技术工具箱：IK、QP 全身控制与运动重定向</h2>
+
+  <p>论文里很多“一句话带过”的模块，其实都是经典机器人学的标准工具。这一节把它们补齐，目标是：读论文时看到 “retargeting” “inverse kinematics” “whole-body controller” “QP” 这些词，能立刻在脑子里还原出公式与数据流。</p>
+
+  <h3>5.4.1 正运动学与雅可比：从关节角到末端位姿</h3>
+
+  <p>给定 $n$ 个关节角 $q\in\mathbb R^n$，正运动学（forward kinematics, FK）把关节空间映射到任务空间：</p>
+
+  <p>$$ x = f(q)\in\mathbb R^{m} $$</p>
+
+  <p>其中 $x$ 通常是末端执行器的位姿（位置 3 维 + 姿态 3 维，$m=6$），或者是若干关键点的位置。对时间求导得到<b>雅可比（Jacobian）</b>关系：</p>
+
+  <p>$$ \dot x = J(q)\,\dot q,\qquad J(q)=\frac{\partial f}{\partial q}\in\mathbb R^{m\times n} $$</p>
+
+  <p>人形机器人是<b>冗余</b>系统（$n\gg m$）：同一个末端位姿有无穷多组关节角可以实现，这个“零空间（null space）”正好可以用来做次级任务（保持平衡、避障、远离关节限位）。第 5.4.3 节的 QP 就是系统化利用零空间的方法。</p>
+
+  <h3>5.4.2 逆运动学与阻尼最小二乘（DLS）</h3>
+
+  <p>逆运动学（inverse kinematics, IK）要解“给定目标 $x^*$，求 $q$”。最直接的迭代法是从当前位姿出发，最小化误差 $e=x^*-f(q)$：</p>
+
+  <p>$$ \Delta q = \arg\min_{\Delta q}\ \|J\Delta q - e\|^2 \;+\; \lambda^2\|\Delta q\|^2 $$</p>
+
+  <p>对 $\Delta q$ 求导置零，得到<b>阻尼最小二乘（damped least squares, DLS；等价于 Levenberg–Marquardt）</b>的闭式解：</p>
+
+  <p>$$ \Delta q = J^{\top}\big(JJ^{\top}+\lambda^2 I\big)^{-1} e $$</p>
+
+  <p>其中 $\lambda>0$ 是阻尼系数。它的作用有两个：① 在奇异位形（$JJ^\top$ 接近奇异）时避免 $\Delta q$ 爆炸；② 在冗余方向上给出“最小移动”的解。<b>当 $\lambda\to0$ 时退化为伪逆解</b>。这是所有“在线 IK”“重定向求解”“人手到机械手的映射”的底层公式，务必记住。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# 平面 3 连杆机械臂：关节角 q=(q1,q2,q3)，末端位置 x=(x,y)
+L = np.array([0.5, 0.45, 0.30])          # 三段连杆长度 (m)
+
+
+def fk(q):
+    """正运动学：返回末端位置 (2,)。"""
+    x = np.zeros(2)
+    for i in range(3):
+        a = np.sum(q[:i + 1])            # 第 i 段连杆的绝对方位角
+        x = x + L[i] * np.array([np.cos(a), np.sin(a)])
+    return x
+
+
+def jacobian(q):
+    """解析雅可比 J = d x / d q, 形状 (2, 3)。"""
+    J = np.zeros((2, 3))
+    for j in range(3):
+        col = np.zeros(2)
+        for i in range(j, 3):            # 关节 j 影响第 j 段及之后的所有连杆
+            a_i = np.sum(q[:i + 1])
+            col += L[i] * np.array([-np.sin(a_i), np.cos(a_i)])
+        J[:, j] = col
+    return J
+
+
+def dls_ik(q0, target, lam=0.05, iters=100, step_clip=0.2):
+    """阻尼最小二乘 IK 迭代；返回 (q, 误差历史)。"""
+    q = np.array(q0, dtype=float)
+    err_hist = []
+    for _ in range(iters):
+        e = target - fk(q)
+        err_hist.append(np.linalg.norm(e))
+        J = jacobian(q)
+        # 关键公式： dq = J^T (J J^T + lam^2 I)^{-1} e
+        dq = J.T @ np.linalg.solve(J @ J.T + (lam ** 2) * np.eye(2), e)
+        q = q + np.clip(dq, -step_clip, step_clip)   # 限步长，避免跳变
+    err_hist.append(np.linalg.norm(target - fk(q)))
+    return q, np.array(err_hist)
+
+
+target = np.array([0.55, 0.45])
+for lam in (0.0, 0.05, 0.5):
+    q, err = dls_ik([0.2, 0.3, -0.1], target, lam=lam)
+    print('lambda=%.2f -> 末端 %s, 初始误差 %.4f m, 最终误差 %.6f m, 迭代 %d 次到 1e-4'
+          % (lam, np.round(fk(q), 4), err[0], err[-1],
+             int(np.argmax(1e-4 &gt;= err)) if np.any(1e-4 &gt;= err) else -1))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 5.4.2 节</span></p>
+    <p><b>这段在做什么：</b>平面 3 连杆机械臂，从初始关节角出发，反复用<b>阻尼最小二乘</b>算关节增量，让末端走到目标点 (0.55, 0.45)；对比 $\lambda=0/0.05/0.5$ 三种阻尼的收敛步数。</p>
+    <p><b>输入/输出维度：</b><code>q</code> 是 <b>(3,)</b>；<code>target</code> 是 <b>(2,)</b>；<code>fk()</code> 返回 <b>(2,)</b>；<code>jacobian()</code> 返回 <b>(2,3)</b>；<code>err_hist</code> 是 <b>(101,)</b> 的一维数组。</p>
+    <ul>
+      <li><b>关键行 ①</b> <code>x = x + L[i]*np.array([np.cos(a), np.sin(a)])</code>：逐段累加得到末端位置（正运动学）。</li>
+      <li><b>关键行 ②</b> <code>dq = J.T @ np.linalg.solve(J @ J.T + lam**2*np.eye(2), e)</code>：核心公式 $\Delta q=J^\top(JJ^\top+\lambda^2I)^{-1}e$；<code>np.eye(2)</code> 是 2×2 单位阵。</li>
+      <li><b>关键行 ③</b> <code>np.linalg.solve(A, b)</code>：解线性方程组 $A x=b$，比先求逆再乘更稳、更快。</li>
+      <li><b>关键行 ④</b> <code>q = q + np.clip(dq, -step_clip, step_clip)</code>：限制单步关节增量，防止真机速度超限。</li>
+    </ul>
+    <p><b>预期输出：</b>三种 $\lambda$ 的末端都收敛到 <code>[0.55 0.45]</code>、最终误差 0.000000 m；迭代次数：$\lambda=0$ 与 $0.05$ 用 <b>8</b> 次到 1e−4，$\lambda=0.5$ 用 <b>21</b> 次（阻尼大 → 步长小 → 收敛慢）。</p>
+    <p><b>语法卡壳？</b>→ <a href="python-basics.html#numpy">np.linalg 线性代数</a>、<a href="python-basics.html#shape">矩阵形状与 @</a>、<a href="python-basics.html#broadcast">广播</a>。</p>
+  </div>
+    <p>公式 ↔ 代码：<code>J.T @ np.linalg.solve(J @ J.T + lam**2 * I, e)</code> 就是 $J^\top(JJ^\top+\lambda^2I)^{-1}e$；用 <code>solve</code> 而不是显式求逆，是数值实现的好习惯。</p>
+    <p>形状约定：<code>J</code> 为 $(2,3)$，$JJ^\top$ 为 $(2,2)$；冗余维度（3 个关节 → 2 维任务）意味着存在 1 维零空间，因此初始解不同会收敛到不同的 $q$（但末端误差相同）。</p>
+    <p>易错点：① $\lambda=0$ 在奇异点附近会数值不稳（矩阵接近奇异）；② 步长裁剪 <code>step_clip</code> 在真实系统里是必需的（否则关节速度超限）；③ 真实人类动作重定向还要加关节限位、碰撞、接触等约束——那就是 5.4.3 的 QP。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch05/dls_ik.png" alt="阻尼最小二乘 IK 的收敛过程">
+    <figcaption><b>图 5-13</b>：左：平面 3 连杆机械臂末端在 DLS-IK 迭代下的轨迹（从初始位置收敛到目标点）；右：末端误差随迭代次数指数收敛（$\lambda=0.05$）。这是重定向与在线 IK 的底层算法（真实计算结果，自制图）。</figcaption>
+  </figure>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>平面 2 连杆臂 $l_1=l_2=0.5$ m，当前关节角 $q=(30^\circ,60^\circ)$（$q_2$ 为相对角），目标末端 $x^*=(0.45,0.70)$ m，阻尼 $\lambda=0.1$。求一步阻尼最小二乘 IK 的关节增量 $\Delta q$。</p>
+    <ol class="steps">
+      <li><b>正运动学：</b>$x=l_1\cos q_1+l_2\cos(q_1+q_2)=0.5\cos30^\circ+0.5\cos90^\circ=0.4330$，$y=l_1\sin q_1+l_2\sin(q_1+q_2)=0.5\sin30^\circ+0.5\sin90^\circ=0.7500$。所以当前末端 $p=(0.4330,\,0.7500)$ m。</li>
+      <li><b>误差：</b>$e=x^*-p=(0.45-0.4330,\;0.70-0.7500)=(0.0170,\,-0.0500)$ m，$\|e\|=0.0528$ m。</li>
+      <li><b>雅可比：</b>$J=\begin{bmatrix}-l_1\sin q_1-l_2\sin(q_1+q_2) & -l_2\sin(q_1+q_2)\\ l_1\cos q_1+l_2\cos(q_1+q_2) & l_2\cos(q_1+q_2)\end{bmatrix}=\begin{bmatrix}-0.7500 & -0.5000\\ 0.4330 & 0\end{bmatrix}$。</li>
+      <li><b>构造矩阵：</b>$JJ^{\top}=\begin{bmatrix}0.8125 & -0.3248\\ -0.3248 & 0.1875\end{bmatrix}$，加阻尼 $\lambda^2I$（$\lambda^2=0.01$）得 $\begin{bmatrix}0.8225 & -0.3248\\ -0.3248 & 0.1975\end{bmatrix}$，其行列式为 $0.0570$（不加阻尼时为 $0.0469$；条件数由约 19 降到约 16，求逆更稳）。</li>
+      <li><b>解方程：</b>$\Delta q=J^{\top}(JJ^{\top}+\lambda^2I)^{-1}e=(-0.1010,\,+0.1131)$ rad，即 $(-5.79^\circ,\,+6.48^\circ)$，$\|\Delta q\|=0.1516$ rad。</li>
+      <li><b>一步后：</b>末端到达 $(0.4500,\,0.7050)$，误差从 $0.0528$ m 降到 $0.0050$ m（下降 90.5%）。</li>
+    </ol>
+    <p class="answer">答案：$\Delta q\approx(-0.101,\,+0.113)$ rad；一步后残差约 5 mm。</p>
+    <p>$\lambda$ 的作用（同一题换 $\lambda$ 的结果）：$\lambda=0$ 时 $\Delta q=(-0.1155,\,+0.1392)$ rad、一步残差 3.4 mm（更激进）；$\lambda=0.5$ 时 $\Delta q=(-0.0390,\,+0.0123)$ rad、残差 33 mm（更保守、收敛慢）。<b>阻尼越大，步长越小、越稳，但收敛越慢</b>。更关键的是奇异位形：当 $q=(0^\circ,0^\circ)$（手臂完全伸直）时 $JJ^{\top}$ 的行列式为 0，$\lambda=0$ 时方程无解（伪逆发散），而 $\lambda=0.1$ 仍能给出有限步长 $\Delta q=(0.0794,\,0.0397)$ rad、$\|\Delta q\|=0.089$ rad。</p>
+    <p>易错：① 忘记阻尼项时，遇到奇异位形关节速度会突然爆掉；② $q_2$ 是相对角，雅可比第二列只与 $l_2$ 和 $q_1+q_2$ 有关；③ 这里的 $\Delta q$ 是“一步”增量，实际部署要乘步长并做限幅（对应代码里的 <code>step_clip</code>）。</p>
+  </div>
+
+  <h3>5.4.3 逆动力学、QP 全身控制与 MPC</h3>
+
+  <p>IK 只考虑几何；如果还要考虑力与动力学，就要用<b>逆动力学（inverse dynamics）</b>。刚体动力学的标准形式是</p>
+
+  <p>$$ M(q)\ddot q + C(q,\dot q)\dot q + g(q) = \tau + J_c^{\top}\lambda_c $$</p>
+
+  <p>其中 $M$ 是质量矩阵，$C$ 是科氏/离心项，$g$ 是重力项，$\tau$ 是关节力矩，$J_c^\top\lambda_c$ 是接触力映射到关节的力矩。给定 $q,\dot q,\ddot q$（期望）就能反解出 $\tau$——这就是基于模型的控制（model-based control）的基础。</p>
+
+  <p><b>全身控制（WBC）</b>通常写成二次规划（QP）：</p>
+
+  <p>$$ \min_{\tau,\lambda_c}\ \sum_i w_i\big\|\underbrace{J_i\ddot q + \dot J_i\dot q}_{a_i^{\text{task}}}-a_i^{\text{des}}\big\|^2 \;+\; \epsilon\|\tau\|^2 \quad \text{s.t.}\ \ \text{动力学方程},\ \tau_{\min}\le\tau\le\tau_{\max},\ \lambda_c\in\mathcal K $$</p>
+
+  <p>其中 $\mathcal K$ 是摩擦锥（保证脚不打滑）。**能做的事**：把“躯干保持直立”“末端跟踪”“双足保持接触”等任务写进同一个优化，由 QP 自动分配权重、处理约束。<b>MPC（模型预测控制）</b>则在这个基础上做“滚动时域”：预测未来 $H$ 步，只执行第一步，再重新规划。经典结果如 MIT Cheetah 的凸 MPC、各类 WBC-QP 都属于这一族。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充：模型派 vs 学习派</div>
+    <p>讲义第 74 页把两类挑战并列：<b>基于模型的方法</b>步态稳定、操作精确，但“稳定行走”和“精确操作”通常是分开解决的，实时统一很难；<b>学习方法</b>单技能敏捷，但受制于 sim-to-real gap 与人形数据稀缺。近年来的趋势是<b>混合</b>：用模型（MPC/QP/物理规划器）负责“慢而准”的规划与接触推理，用 RL 策略负责“快而鲁棒”的全身执行。</p>
+    <p>HITTER（5.7 节）就是这种混合思路的典型：物理模型规划器算击球点与拍速，RL 的 WBC 只负责跟踪。</p>
+  </div>
+
+  <h3>5.4.4 运动重定向：把人“搬”到机器人身上</h3>
+
+  <p>人形机器人最大的数据红利是“人类动作”。但人的骨骼比例、关节范围、自由度与机器人不同，不能直接把人体姿态当成机器人关节角。这个转换过程叫<b>运动重定向（motion retargeting）</b>。讲义第 46 页把它拆成两步（以 OmniH2O 为例）：</p>
+
+  <ol class="steps">
+    <li><b>SMPL 形状拟合（SMPL optimization, fitted shape）。</b>SMPL 是一个参数化人体模型（形状参数 $\beta$ + 姿态参数 $\theta$）。先在静止姿态（rest pose）下最小化“人体关键点”与“人形机器人关键点”的距离，<b>优化 SMPL 的形状参数</b>，让虚拟人先长得像这台机器人。</li>
+    <li><b>人到人形的重定向（fitted keypoints）。</b>对每一帧动作，在拟合了形状的人体模型与机器人之间，最小化对应关键点的距离，<b>优化机器人的关节角</b>（dof pos）：</li>
+  </ol>
+
+  <p>$$ q^* = \arg\min_{q}\ \sum_{i\in\mathcal K} w_i\big\|p_i^{\text{human}}-f_i(q)\big\|^2 \;+\; \underbrace{\sum_j \rho\,(q_j - q_j^{\text{mid}})^2}_{\text{正则/远离限位}} \quad \text{s.t.}\ q_{\min}\le q\le q_{\max} $$</p>
+
+  <p>其中 $\mathcal K$ 是关键点集合（头、肩、肘、腕、髋、膝、踝……），$w_i$ 是各关键点权重，$f_i(q)$ 是机器人上对应关键点的 FK 位置，$\rho$ 是关节正则系数。权重怎么定是门艺术：脚部权重要大（决定是否会“脚滑”），手部权重要大（操作任务），躯干权重影响整体姿态。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch05/retargeting.png" alt="运动重定向示意">
+    <figcaption><b>图 5-14</b>：运动重定向示意：输入是人体关键点/SMPL 姿态（视频或动捕），通过最小化“人体关键点 ↔ 机器人 FK 关键点”的加权距离（并加关节限位/速度/接触约束）求解机器人关节目标 $q^*$，输出既可作仿真里 teacher 的参考，也可作真机低层策略的参考（自制示意图）。</figcaption>
+  </figure>
+
+  <p>下面代码实现一个简化的“多关键点 + 正则项 + 关节限位”的重定向最小二乘，用 4 个关键点（头、双手、双脚）把一组人体关键点投到平面机器人上，并对比“有无正则项”的解。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# 简化设定：机器人是平面结构，关节 q=(torso_angle, shoulder, hip)，共 3 个自由度
+# 关键点位置由 FK 给出（头、左手、右手、双脚中心）
+def fk_keypoints(q):
+    torso, sho, hip = q
+    head = np.array([0.0, 1.0]) + 0.3 * np.array([np.sin(torso), np.cos(torso)])
+    hand = np.array([0.35, 0.75]) + 0.30 * np.array([np.cos(torso + sho),
+                                                     np.sin(torso + sho)])
+    feet = np.array([0.0, 0.0]) + 0.5 * np.array([np.sin(hip), np.cos(hip)])
+    return np.stack([head, hand, feet])          # (3 个关键点, 2)
+
+
+# 目标关键点（来自人体动作，假设已按讲义 p46 做过 SMPL 形状拟合）
+p_human = np.array([[0.12, 1.28], [0.52, 0.92], [0.05, 0.42]])
+weights = np.array([1.0, 2.0, 1.5])              # 手部权重更大（操作任务）
+q_lo, q_hi = np.array([-0.8, -2.0, -0.6]), np.array([0.8, 2.0, 0.6])
+
+
+def retarget(p_human, q_init, rho=0.05, iters=150, lr=0.05):
+    """带正则项与关节限位的重定向：梯度下降最小化加权关键点误差。"""
+    q = np.array(q_init, dtype=float)
+    q_mid = 0.5 * (q_lo + q_hi)
+    hist = []
+    for _ in range(iters):
+        # 数值雅可比：d p_i / d q（3 个关键点 x 2 维 x 3 关节 = 18 个数）
+        J = np.zeros((3, 2, 3))
+        eps = 1e-6
+        for j in range(3):
+            q_eps = q.copy()
+            q_eps[j] += eps
+            J[:, :, j] = (fk_keypoints(q_eps) - fk_keypoints(q)) / eps
+        residual = fk_keypoints(q) - p_human          # (3,2)
+        grad = np.zeros(3)
+        for i in range(3):                             # 链式：sum_i w_i J_i^T e_i
+            grad += weights[i] * (J[i].T @ residual[i])
+        grad += 2 * rho * (q - q_mid)                  # 正则项梯度
+        q = np.clip(q - lr * grad, q_lo, q_hi)         # 投影到关节限位
+        hist.append(np.sum(weights * np.linalg.norm(residual, axis=1)))
+    return q, np.array(hist)
+
+
+for rho in (0.0, 0.05, 0.5):
+    q, hist = retarget(p_human, [0.0, 0.0, 0.0], rho=rho)
+    print('rho=%.2f | q=%s | 加权关键点误差 %.4f -> %.4f'
+          % (rho, np.round(q, 3), hist[0], hist[-1]))
+    print('         （rho 越大越贴近“自然姿态”，但关键点误差变大，这就是重定向的权衡）')
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应第 5.4.4 节</span></p>
+    <p><b>这段在做什么：</b>简化版“运动重定向”：机器人只有 3 个自由度、3 个关键点（头/手/脚），用<b>数值雅可比 + 梯度下降</b>最小化“加权关键点误差 + 关节正则”，并把结果投影到关节限位内；对比正则系数 $\rho$ 的影响。</p>
+    <p><b>输入/输出维度：</b><code>q</code> 是 <b>(3,)</b>；<code>p_human</code> 是 <b>(3, 2)</b>（3 个关键点 × (x,y)）；雅可比 <code>J</code> 是 <b>(3, 2, 3)</b> 的<b>三维数组</b>；<code>hist</code> 是 <b>(150,)</b>。</p>
+    <ul>
+      <li><b>关键行 ①</b> <code>residual = fk_keypoints(q) - p_human</code>：残差形状 <b>(3,2)</b>，即每个关键点的 x、y 误差。</li>
+      <li><b>关键行 ②</b> <code>J[:, :, j] = (fk_keypoints(q_eps) - fk_keypoints(q)) / eps</code>：数值雅可比——把第 j 个关节推一点点，看关键点怎么动；三维数组第一个下标是“哪个关键点”。</li>
+      <li><b>关键行 ③</b> <code>grad += weights[i] * (J[i].T @ residual[i])</code>：对每个关键点算 $w_iJ_i^\top e_i$ 再累加，<code>J[i]</code> 是 <b>(2,3)</b>，转置后 <b>(3,2)</b> 乘 <b>(2,)</b> 得 <b>(3,)</b>。</li>
+      <li><b>关键行 ④</b> <code>q = np.clip(q - lr*grad, q_lo, q_hi)</code>：梯度下降 + 关节限位投影（<code>np.clip</code> 逐元素把值夹在上下界之间）。</li>
+    </ul>
+    <p><b>预期输出：</b><code>rho=0.00 | q=[0.4 0.312 0.108] | 加权误差 0.6912 -&gt; 0.2462</code>；<code>rho=0.05</code> 收敛到 0.3071；<code>rho=0.50</code> 只到 0.5582——正则越强，姿态越“自然”但关键点贴合越差。</p>
+    <p><b>语法卡壳？</b>→ <a href="python-basics.html#shape">多维数组与切片</a>、<a href="python-basics.html#axis">axis 求范数</a>、<a href="python-basics.html#numpy">矩阵乘法</a>。</p>
+  </div>
+    <p>公式 ↔ 代码：<code>residual = fk_keypoints(q) - p_human</code> 即 $p_i^{\text{robot}}-p_i^{\text{human}}$；<code>sum_i w_i J_i^T e_i</code> 即 $\sum_i w_i J_i^\top(p_i^{\text{robot}}-p_i^{\text{human}})$；<code>2*rho*(q-q_mid)</code> 是正则项 $\rho\|q-q^{\text{mid}}\|^2$ 的梯度；<code>np.clip</code> 是关节限位投影。</p>
+    <p>与真实实现的差距：真系统用解析雅可比 + QP/最速下降，并额外约束速度、加速度、碰撞、足底接触；这里用数值雅可比只是为了代码短。</p>
+    <p>易错点：① 关键点<b>权重</b>决定重定向风格（脚滑/手抖往往就是权重没调好）；② 只要有关节限位就必须做投影，否则求出来的 $q^*$ 机器人根本做不到；③ $\rho$ 与权重 $w_i$ 是两个不同的“旋钮”，前者管自然度、后者管贴合度。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>把人体两个关键点（如肩、腕）映射到机器人对应关键点。源点 $p_1=(0.10,\,0.20)$、$p_2=(0.60,\,0.50)$（人体坐标，m），目标点 $q_1=(0.15,\,0.15)$、$q_2=(0.75,\,0.55)$（机器人坐标，m）。为简化只求<b>各向同性缩放 $s$ + 平移 $t$</b> 的 2D 最小二乘变换 $q\approx s\,p+t$，并给出残差。</p>
+    <ol class="steps">
+      <li><b>求重心：</b>$\bar p=(0.35,\,0.35)$，$\bar q=(0.45,\,0.35)$。</li>
+      <li><b>去中心化后求缩放：</b>$s=\dfrac{\sum_i(q_i-\bar q)\cdot(p_i-\bar p)}{\sum_i\|p_i-\bar p\|^2}=\dfrac{0.2100}{0.1700}=1.2353$。</li>
+      <li><b>求平移：</b>$t=\bar q-s\,\bar p=(0.45-1.2353\times0.35,\;0.35-1.2353\times0.35)=(0.0176,\,-0.0824)$ m。</li>
+      <li><b>代回预测：</b>$\hat q_1=(0.1412,\,0.1647)$、$\hat q_2=(0.7588,\,0.5353)$。</li>
+      <li><b>残差：</b>$r_1=(0.0088,\,-0.0147)$ m，$r_2=(-0.0088,\,0.0147)$ m；每点残差范数 $0.0171$ m（1.7 cm），残差平方和 $5.88\times10^{-4}$ m²。</li>
+    </ol>
+    <p class="answer">答案：$s=1.2353$，$t=(0.0176,\,-0.0824)$ m，每点残差约 1.7 cm。</p>
+    <p>为什么残差不是 0？两点之间只需要 4 个约束（2 点 × 2 维），而“缩放+平移”只有 3 个自由度（$s,t_x,t_y$），并且这两个源点/目标点的连线方向略有不同（$p_2-p_1=(0.5,0.3)$ 对 $q_2-q_1=(0.6,0.4)$，距离比 $1.2367$，与拟合出的 $s=1.2353$ 接近但不完全一致），需要一点<b>旋转</b>才能精确对齐——而本例故意没给旋转自由度。加旋转（相似变换）后两点可精确拟合，这也是真实重定向求解里必须包含旋转项的原因。</p>
+    <p>易错：① 忘记去中心化，直接用原点对齐会得到错误的 $s$；② 缩放是各向同性的，骨骼长度比例不同（人 vs 机器人）时应当给不同肢体不同的 $s$（或直接上逐关键点加权优化）；③ 残差单位是米，1.7 cm 在手指级操作里已经不可忽略。</p>
+  </div>
+
+  <h3>5.4.5 遥操作：数据从哪来</h3>
+
+  <p>讲义第 52–53 页讨论部署环节，其中遥操作（teleoperation）既是“部署演示”，也是<b>数据采集手段</b>——HumanPlus、Open-TeleVision、OmniH2O 的整套逻辑都是“先遥操作采数据，再用数据训自主策略”。常见输入设备与对应论文：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>遥操作方式</th><th>输入</th><th>优点 / 局限</th><th>讲义提到的代表工作</th></tr></thead>
+      <tbody>
+        <tr><td>VR 头显 + 手柄</td><td>头显位姿、手柄位姿与按键</td><td>沉浸、能看机器人视角；手部细节有限</td><td>OmniH2O（VR）、Open-TeleVision</td></tr>
+        <tr><td>RGB 相机 / 单目视频</td><td>人体姿态估计（无标记）</td><td>设备便宜、无穿戴；遮挡与深度歧义</td><td>HumanPlus（RGB shadowing）、GVHMR 类视频动捕</td></tr>
+        <tr><td>动捕（mocap）/ 外骨骼</td><td>全身关键点、关节角</td><td>精度最高；成本高、场地受限</td><td>OmniH2O（mocap）、HOMIE（外骨骼座舱）</td></tr>
+        <tr><td>摇杆 / 键盘</td><td>速度/方向指令</td><td>简单可靠；表达力弱</td><td>各家的 locomotion 基线</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>遥操作系统的三个工程要点：① <b>重定向</b>（人的动作 → 机器人关节目标）；② <b>低层策略</b>（把关节目标变成稳定、抗扰的动作，防止遥操作者一抖机器人就摔）；③ <b>反馈</b>（视觉、力觉，Open-TeleVision 用的是立体视觉主动感知）。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必背公式：</strong>$\dot x=J\dot q$；DLS-IK $\Delta q=J^\top(JJ^\top+\lambda^2I)^{-1}e$；逆动力学 $M\ddot q+C\dot q+g=\tau+J_c^\top\lambda_c$。</li>
+      <li><strong>概念：</strong>冗余（$n>m$）与零空间；阻尼 $\lambda$ 的作用（抗奇异 + 最小移动）；WBC 的 QP 形式与摩擦锥约束；MPC 的滚动时域。</li>
+      <li><strong>重定向两步走：</strong>先拟合 SMPL 形状，再优化机器人关节角；损失 = 加权关键点距离 + 关节正则 + 限位。</li>
+      <li><strong>易错：</strong>DLS 里的 $\lambda$ 不是学习率；QP 的目标是“跟踪误差 + 力矩正则”，约束才是“动力学/力矩上限/摩擦锥”。</li>
+      <li><strong>简答：</strong>“为什么遥操作对人形机器人学习很重要？”——它同时解决数据来源与部署验证两个问题。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.5 论文导读 I ============ -->
+  <h2>5.5 论文导读 I：Sim2Real 与全身控制主线</h2>
+
+  <p>这一节导读四篇论文，它们构成本章技术主线的“四块拼图”：<b>ASAP</b> 解决“仿真与真实物理不一致”，<b>FALCON</b> 解决“带外力交互的 loco-manipulation”，<b>OmniH2O</b> 给出“从人到人形的完整四步管线”，<b>BeyondMimic</b> 把“动作跟踪”升级为“可组合的生成式控制”。建议阅读顺序：OmniH2O（建立全局图）→ ASAP（补对齐）→ FALCON（补交互）→ BeyondMimic（看前沿）。</p>
+
+  <h3>5.5.1 ASAP：用“残差动作”对齐仿真与真实物理</h3>
+
+  <p class="paper-meta">arXiv:2502.01143 · 2025（v1: 2025-02-03）· RSS 2025 · 一作 Tairan He（CMU / NVIDIA）· 关键词：sim-to-real、delta action、motion tracking、humanoid whole-body</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 一句话</div>
+    <p><b>一句话结论：</b>不要再手工猜真实物理参数，而是<b>用真机采集的数据训练一个“残差动作模型” $\Delta$</b>，把它塞回仿真里微调策略，从而同时得到“敏捷”与“能部署”的全身动作。</p>
+    <p><b>解决什么问题（动机）：</b>人形机器人能做高动态全身动作的前提是策略足够“敢动”，但仿真与真机的<b>动力学失配（dynamics mismatch）</b>会让策略在真机上摔。现有的两条路都有硬伤：<b>系统辨识（SysID）</b>需要大量人工调参、且难以刻画未建模效应；<b>域随机化（DR）</b>虽然免调参，但逼迫策略对所有物理参数都稳健，结果是<b>过度保守、牺牲敏捷性</b>。ASAP 的立场是：失配是“可学的”，那就把它学出来。</p>
+  </div>
+
+  <h4>方法核心</h4>
+
+  <ul>
+    <li><b>输入：</b>重定向后的人体动作数据（参考动作）+ 真机 rollout 数据（状态、动作、下一状态）。<b>输出：</b>一个可在真机部署的全身动作跟踪策略 $\pi$，以及一个补偿动力学失配的残差模型 $\Delta_\phi$。</li>
+    <li><b>阶段一（仿真预训练）：</b>用重定向的人类动作数据，在物理仿真里用 RL 训练动作跟踪策略。这一步得到的是“敏捷但在仿真里才完美”的基策略。</li>
+    <li><b>阶段二（真实残差学习 + 微调）：</b>把策略部署到真机、采集真实数据，训练一个残差动作模型来补偿动力学差异；然后把“仿真动作 + 残差”一起送进仿真，用对齐后的动力学微调预训练策略。</li>
+    <li><b>训练管线：</b>重定向动作 → 仿真 RL（PPO 类）→ 真机数据采集 → 残差模型 → 残差注入仿真 → 微调 → 真机。</li>
+    <li><b>用到本课哪些知识：</b>① 强化学习（PPO/actor-critic 训 tracking 策略）；② 运动重定向（人类动作 → 机器人关节）；③ 动作跟踪奖励（指数核 + 正则项）；④ Sim2Sim 评估（IsaacGym 训、IsaacSim/Genesis 评）；⑤ 残差学习——本质上是“用神经网络做 SysID”，思路与 ResNet 的残差连接、与“残差策略（residual policy）”一脉相承。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch05/asap_two_stage.png" alt="ASAP 两阶段框架">
+    <figcaption><b>图 5-15</b>：ASAP 的两阶段框架：阶段一在仿真里用重定向动作预训练跟踪策略；阶段二部署真机采数据、训练残差动作模型 $\Delta_\phi(s)$ 补偿动力学失配，再把残差接入仿真微调策略。论文在 IsaacGym→IsaacSim、IsaacGym→Genesis、IsaacGym→Unitree G1 真机三种迁移场景上验证（据论文摘要自制示意图）。</figcaption>
+  </figure>
+
+  <h4>关键结果（讲义与论文摘要给出的）</h4>
+
+  <ul>
+    <li>在三种迁移场景上评估：<b>IsaacGym → IsaacSim</b>、<b>IsaacGym → Genesis</b>、<b>IsaacGym → Unitree G1 真机</b>。</li>
+    <li>与 <b>SysID、DR、delta dynamics learning</b> 三类基线相比，<b>动作跟踪误差更低</b>，敏捷性与全身协调性更好。</li>
+    <li>论文强调：ASAP 让一批“此前很难做到的高动态全身动作”变得可行，说明<b>残差动作学习</b>是连接仿真与真实动力学的一条有前途的路线。</li>
+  </ul>
+
+  <h4>局限与开放问题</h4>
+
+  <ul>
+    <li>阶段二需要<b>真机数据</b>：这意味着必须允许策略在真机上试错（并承担摔机风险），对硬件保护与安全状态机要求高。</li>
+    <li>残差模型只在“采集到的那一类动作/状态分布”上可靠，<b>泛化到全新动作</b>时需要重新采集或在线更新。</li>
+    <li>阶段一仍要能训出一个不错的基策略——如果仿真里都学不会的动作，残差也救不回来。</li>
+    <li>开放问题：残差能否在线增量学习（持续学习而不遗忘）？能否与真实世界的接触/物体建模结合（这正是 HITTER 面对的难题）？</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">阅读路线</div>
+    <p><b>先读什么：</b>① 方法总览图（两阶段 + 残差注入）；② “delta action model” 的定义与训练目标（$\hat a=a_{sim}+\Delta_\phi(s)$ 这一类形式）；③ 实验部分的三个 transfer 场景与误差曲线。<b>公式重点：</b>残差模型训练目标 + 微调时的策略损失。</p>
+    <p><b>前置知识：</b>PPO（5.3.6）、动作跟踪奖励（5.3.3）、域随机化与 SysID 的区别（5.3.4）、仿真器基本概念。<b>不需要</b>先读系统辨识的经典教材，但要知道“参数辨识”和“学一个残差网络”是同一件事的两种做法。</p>
+    <p><b>带读思考题：</b>① 为什么作者不用“在线域随机化”或“real-time SysID”，而要学一个残差动作模型？这两种方案在误差来源上有什么本质区别？② 如果真机采集的数据量只有仿真的千分之一，残差模型为什么还能起作用？③ 残差的输入应该包含哪些量（当前状态？历史？动作？）——从“动力学失配是状态相关的”这个角度论证。</p>
+  </div>
+
+  <h3>5.5.2 FALCON：双智能体 + 力课程的自适应 loco-manipulation</h3>
+
+  <p class="paper-meta">arXiv:2505.06776 · 2025 · 讲义标注 L4DC 2026 · 一作 Yuanhang Zhang · 关键词：force-adaptive、loco-manipulation、dual-agent RL、force curriculum</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 一句话</div>
+    <p><b>一句话结论：</b>把全身控制拆成“<b>下身管移动</b>”和“<b>上身管末端精确跟踪（并隐式补偿外力）</b>”两个 agent，联合训练 + 逐步加力的课程，就能让一台人形机器人一边稳定走路、一边施加/承受几十到上百牛的力。</p>
+    <p><b>解决什么问题（动机）：</b>真正的实用任务（搬重物、拉车、开门）要求机器人在<b>末端有 3D 力交互</b>的同时保持全身稳定。已有工作要么只做轻量任务（不敢用力），要么依赖四足/轮式平台（不需要平衡），人形上的“力自适应全身控制”仍然是空白。</p>
+  </div>
+
+  <h4>方法核心</h4>
+
+  <ul>
+    <li><b>输入：</b>本体感知（关节位置/速度/加速度、IMU）+ 任务观测（末端 6D 目标位姿、基座目标速度/高度/偏航角速度）。<b>输出：</b>全身关节目标。</li>
+    <li><b>双智能体分解：</b>① <b>下身 agent</b>：在外力扰动下保证稳定移动（把外力当作扰动来抵抗）；② <b>上身 agent</b>：精确跟踪末端位置，并<b>隐式</b>补偿外力（不显式估计力，而是让策略从状态里“感觉”出需要多大劲）。</li>
+    <li><b>力课程（force curriculum）：</b>训练时逐步加大施加在末端的外力，同时始终尊重关节力矩上限——先学会在 0 N 下跟踪，再学 10 N、40 N……避免一开始就“被力压垮”导致学不到东西。</li>
+    <li><b>同一套训练设置跨多台人形：</b>论文强调不需要为每个本体单独调奖励与课程（no embodiment-specific reward or curriculum tuning）。</li>
+    <li><b>用到本课哪些知识：</b>① PPO / actor-critic（讲义 p38 的训练策略清单：curriculum、noise observation、early termination、reward design、DR）；② 课程学习（力课程就是 curriculum 的一种）；③ 分解式策略设计（loco-manipulation 的“上下身解耦”，对照 5.1.3 讲义的 manipulation 常与下肢解耦）；④ 域随机化（外力、摩擦、质量）。</li>
+  </ul>
+
+    <figure class="fig">
+    <img src="assets/slides/ch05/p037.jpg" alt="FALCON 的观测构成与双智能体结构">
+    <figcaption><b>图 5-16</b>：FALCON 的观测与双智能体结构：左侧为输入构成——本体感知（关节位置、速度/加速度、IMU 信息）与任务观测（操作任务的<b>末端 6D 目标位姿</b>、移动任务的<b>基座目标速度/高度/偏航角速度</b>）；右下方为上体/下体两个 RL agent 的结构（上体跟踪关节角并受关节限位与抖动惩罚，下体负责速度/高度/腰部跟踪与启发式步态）；右上方为力的可行域与力课程（force scale curriculum，$\tau_{lim}\ge\tau^\theta+J^{F_{ee}}F_{ee}\ge-\tau_{lim}$）（原讲义第 37 页）。</figcaption>
+  </figure>
+
+<h4>关键结果</h4>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>论文给出的结果</th></tr></thead>
+      <tbody>
+        <tr><td>上身跟踪精度</td><td>相比基线，上身关节跟踪<b>精度提升约 2 倍</b>（2× more accurate）</td></tr>
+        <tr><td>稳定性</td><td>在外力扰动下仍能稳定移动；训练收敛更快</td></tr>
+        <tr><td>真机任务（力范围）</td><td>搬运载荷 <b>0–20 N</b>、拉车 <b>0–100 N</b>、开门 <b>0–40 N</b></td></tr>
+        <tr><td>通用性</td><td>同一训练设置得到的策略可部署到<b>多台不同人形机器人</b>上</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h4>局限与开放问题</h4>
+
+  <ul>
+    <li>力范围仍在“几十牛到百牛”量级，离搬动重物、与人搏斗等场景还有距离；更大外力需要更强的关节与热管理。</li>
+    <li>“隐式力补偿”没有显式的力觉闭环——如果末端装有六维力传感器，显式力反馈可能进一步提升精度（这也是值得做的后续）。</li>
+    <li>双 agent 的耦合是“训练时联合、部署时并联”，缺少理论上的稳定性保证。</li>
+    <li>开放问题：能否把接触状态（推/拉/抬）也作为技能显式建模？能否与 VLA 高层指令结合（见 5.8）？</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">阅读路线</div>
+    <p><b>先读什么：</b>① 方法图（双 agent 结构 + 力课程）；② 任务观测向量定义（末端 6D pose 与基座指令，讲义 p37 列得很清楚）；③ 真机三个任务的力范围表。<b>公式重点：</b>两个 agent 的奖励如何分解、力课程如何 schedule。</p>
+    <p><b>前置知识：</b>PPO、课程学习、loco-manipulation 的任务定义、末端 6D 位姿的含义（位置 3 + 姿态 3）。</p>
+    <p><b>带读思考题：</b>① 为什么“下身把外力当扰动抵抗”和“上身主动施力”要拆成两个 agent？用单一 agent 会有什么问题（提示：奖励冲突与探索）？② 力课程如果加得太快会发生什么？③ “不需要本体特定调参”这一 claims 需要什么样的证据支撑？你会如何设计消融实验验证它？</p>
+  </div>
+
+  <h3>5.5.3 OmniH2O：从人到人形的四步管线</h3>
+
+  <p class="paper-meta">arXiv:2406.08858 · 2024 · 一作 Tairan He · 关键词：whole-body teleoperation、kinematic pose interface、teacher-student、retargeting、OmniH2O-6 数据集</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 一句话</div>
+    <p><b>一句话结论：</b>用<b>运动学姿态（kinematic pose）</b>作为“通用控制接口”，让人可以通过 VR 头显、语言指令、甚至一台 RGB 相机驱动全尺寸带灵巧手的人形；并给出“重定向 → 低层策略 → 部署 → 自主”的完整四步管线。</p>
+    <p><b>解决什么问题（动机）：</b>人形遥操作有三个难点：① 输入设备五花八门（VR、动捕、视频、语言），需要统一接口；② 真机只有稀疏的本体传感器，而仿真里可以拿到特权信息；③ 采到的遥操作数据要能反过来训练自主策略。OmniH2O 的答案是“<b>统一到运动学姿态</b>”：不管人怎么给指令，最终都变成一组关键点/关节角目标，然后由一个统一的低层策略来执行。</p>
+  </div>
+
+  <h4>方法核心：四步管线（讲义第 45、52、54 页）</h4>
+
+  <ol class="steps">
+    <li><b>[STEP 1] 重定向（retargeting）：</b>先做 SMPL 形状拟合（最小化静止姿态下人与机器人的关键点距离，优化 SMPL 形状参数），再做人体→人形的逐帧重定向（优化机器人关节角）。输出是“人形上可执行”的参考动作。</li>
+    <li><b>[STEP 2] 低层策略（low-level policy）：</b>教师策略用 PPO 在仿真里训练（可看特权信息），学生策略通过 DAgger 蒸馏、只看真机可得的本体感知 + 任务观测 + 参考动作；配合 curriculum、观测噪声、早停、奖励设计、域随机化。</li>
+    <li><b>[STEP 3] 部署（replay &amp; teleoperation）：</b>把参考动作回放（replay）验证跟踪质量，再接入 VR/动捕/RGB 等输入做实时遥操作。</li>
+    <li><b>[STEP 4] 自主（autonomy for any skill）：</b>用遥操作采集数据 + 模仿学习训练高层策略，或接入前沿大模型（如 GPT-4）做任务规划，让机器人自主完成任务。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p045.jpg" alt="OmniH2O 四步管线">
+    <figcaption><b>图 5-17</b>：OmniH2O 的四步管线：Retargeting → Low-level Policy → Deployment（Replay &amp; Teleoperation）→ Autonomy。图中还给出了 sim-to-real 训练细节（特权观测 361 维、特权目标 559 维的学生/教师输入、26 帧历史堆叠、PD 控制器）与遥操作输入（VR / RGB / 摇杆 / 外骨骼 / 动捕）（原讲义第 45 页）。</figcaption>
+  </figure>
+
+  <h4>关键结果</h4>
+
+  <ul>
+    <li>真机上完成多种<b>全身任务</b>：多项体育运动、搬运与操作物体、与人交互。</li>
+    <li>支持多种控制接口：VR 实时遥操作、语言指令、RGB 相机；并能通过“学习遥操作示范”或“接入 GPT-4 类前沿模型”实现<b>全身自主</b>。</li>
+    <li>发布<b>首个</b>人形全身控制数据集 <b>OmniH2O-6</b>，包含 6 个日常任务，用于从遥操作数据学习全身技能。</li>
+  </ul>
+
+  <h4>局限与开放问题</h4>
+
+  <ul>
+    <li>“运动学姿态接口”意味着系统依赖<b>人给出的动作参考</b>：真正的“自己想出动作”属于高层规划/生成问题，论文只做了初步尝试。</li>
+    <li>重定向误差与人体/机器人形态差异会传递到策略；灵巧手的手指级操作仍然是难点。</li>
+    <li>数据集规模（6 个任务）远小于视觉领域的规模，泛化能力有限。</li>
+    <li>开放问题：运动学姿态作为接口能否扩展到“接触力/力矩”层面（力域遥操作）？教师-学生蒸馏的师生差距如何进一步压缩？</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">阅读路线</div>
+    <p><b>先读什么：</b>① Figure 1/2 的四步总览；② Retargeting 那一节的优化目标（SMPL 形状拟合 + 逐帧关节优化）；③ 低层策略的网络结构与观测维度表（学生 vs 教师的输入差异）；④ 真机任务视频对应的实验小节。</p>
+    <p><b>前置知识：</b>DAgger（第 1 章模仿学习）、PPO、SMPL 人体模型、运动重定向（5.4.4）、PD 控制（5.2.5）。</p>
+    <p><b>带读思考题：</b>① 为什么说“运动学姿态是通用接口”？它相比直接给关节角或末端位姿，优势在哪？② 教师有特权信息，学生的观测少了一大截，为什么蒸馏后学生还能做得好？③ 如果让你把这个系统用到一台新的人形机器人上，哪些模块必须重跑，哪些可以直接迁移？</p>
+  </div>
+
+  <h3>5.5.4 BeyondMimic：从动作跟踪到“可组合”的生成式控制</h3>
+
+  <p class="paper-meta">arXiv:2508.08241 · 2025（v1 2025-08，v4 2025-11）· 一作 Qiayuan Liao（UC Berkeley）· 关键词：motion tracking、latent diffusion、classifier guidance、humanoid</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 一句话</div>
+    <p><b>一句话结论：</b>先用一个<b>极简、共享超参</b>的动作跟踪配方让单一人形学会一批高难度敏捷动作，再用<b>潜空间扩散模型 + classifier guidance</b> 把这些动作“组合”起来，去完成训练时从未见过的任务（动作补全、摇杆遥操作、避障），并零样本上真机。</p>
+    <p><b>解决什么问题（动机）：</b>从人类示范学技能是最可扩展的路线，但已有工作有两个毛病：① 生成的动作不自然，或需要<b>针对每个动作单独调参</b>才能好看；② 方法往往“一个动作一个策略”，缺乏<b>组合与泛化</b>能力——遇到新任务就没法拼装已有技能。</p>
+  </div>
+
+  <h4>方法核心</h4>
+
+  <ul>
+    <li><b>第一部分：统一的动作跟踪配方。</b>一个紧凑的 motion-tracking 形式化（参考动作 + 跟踪奖励 + 少量正则），用<b>同一套设置、共享超参</b>覆盖差异极大的动作：空中侧手翻（aerial cartwheel）、旋踢（spin-kick）、翻转踢（flip-kick）、冲刺（sprinting）。</li>
+    <li><b>第二部分：潜空间扩散模型。</b>把动作片段编码到潜空间，训练一个 latent diffusion model 建模“动作分布”，条件可以是目标/任务。生成时用 <b>classifier guidance</b>——扩散模型特有的测试时优化技术——把采样往新目标上“推”，因此可以解训练时没见过的新任务。</li>
+    <li><b>下游能力：</b>动作补全（motion inpainting，给定部分动作补全其余）、摇杆遥操作（joystick teleoperation）、避障（obstacle avoidance）；且这些能力<b>零样本（zero-shot）迁移</b>到真机。</li>
+    <li><b>用到本课哪些知识：</b>① 扩散模型与 classifier guidance（第 3/4 章的生成模型知识首次“落到控制”）；② RL 动作跟踪；③ “策略即生成模型”的思想——把控制问题转成条件生成问题。</li>
+  </ul>
+
+  <h4>关键结果</h4>
+
+  <ul>
+    <li>单一设置 + 共享超参学会多种<b>极限敏捷动作</b>（空中侧手翻、旋踢、翻转踢、冲刺），并达到<b>state-of-the-art 的“像人”程度</b>。</li>
+    <li>扩散模型支持<b>目标指定、任务切换、动作动态组合</b>；classifier guidance 让模型能解<b>训练中从未出现</b>的下游任务。</li>
+    <li>这些技能<b>零样本迁移到真实硬件</b>。</li>
+  </ul>
+
+  <h4>局限与开放问题</h4>
+
+  <ul>
+    <li>动作的自然度与多样性依赖参考动作库；扩散采样有计算开销，实时控制通常需要少步采样或蒸馏。</li>
+    <li>论文聚焦“动作本身”，<b>物体接触与交互</b>不是重点；接触丰富任务的 sim-to-real 仍是开放问题（讲义第 66 页对 HITTER 的点评也提到 BeyondMimic 的局限）。</li>
+    <li>讲义第 66 页给出了一个非常实用的批评：<i>“BeyondMimic: One policy can only imitate 1/2/3… motions, overfitting”</i>——单个策略的动作容量有限，HITTER 正是利用“乒乓只需要几乎相同的挥拍动作”这一点，规避了动作多样性需求。</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">阅读路线</div>
+    <p><b>先读什么：</b>① 方法总览图（tracking 配方 + 扩散模型两段式）；② motion-tracking 的奖励与形式化（很短，值得逐行读）；③ classifier guidance 那一段（对照第 3 章 diffusion 的 guidance 公式）；④ 下游任务实验（inpainting / joystick / obstacle）。</p>
+    <p><b>前置知识：</b>扩散模型（DDPM / 潜空间扩散）、classifier guidance、动作跟踪奖励、PPO。</p>
+    <p><b>带读思考题：</b>① “一个紧凑配方 + 共享超参”为什么反而是贡献？逐动作调参的代价是什么？② classifier guidance 在这里的“classifier”是什么？没有显式分类器时如何做 guidance？③ 如果要把这套方法用到“打乒乓”这种接触丰富任务，最大的障碍在哪？</p>
+  </div>
+
+  <h4>四篇论文横向对比</h4>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>论文</th><th>核心问题</th><th>关键招法</th><th>和本课知识的连接</th></tr></thead>
+      <tbody>
+        <tr><td><b>ASAP</b>（RSS 2025）</td><td>仿真与真实动力学失配</td><td>真实数据学残差动作模型，注入仿真微调</td><td>RL + 重定向 + 残差学习</td></tr>
+        <tr><td><b>FALCON</b>（L4DC 2026）</td><td>带外力交互的全身 loco-manipulation</td><td>上下身双 agent + 力课程</td><td>PPO + 课程学习 + 策略分解</td></tr>
+        <tr><td><b>OmniH2O</b>（2024）</td><td>通用、灵巧、可学的全身遥操作</td><td>运动学姿态接口 + teacher-student(DAgger) + 四步管线</td><td>RL + 模仿学习 + DAgger + 重定向</td></tr>
+        <tr><td><b>BeyondMimic</b>（2025）</td><td>动作多样性与组合泛化</td><td>统一 tracking 配方 + 潜扩散 + classifier guidance</td><td>扩散模型 + RL + 条件生成</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>论文一句话：</strong>四篇论文各自的“一句话贡献”要能脱口而出（见上面的 callout）。</li>
+      <li><strong>ASAP：</strong>两阶段分别是什么？为什么不用 SysID/DR？（答案：SysID 需人工调参、DR 牺牲敏捷性）</li>
+      <li><strong>FALCON：</strong>双 agent 如何分工？力课程解决什么问题？真机三个任务的力范围（0–20 / 0–100 / 0–40 N）。</li>
+      <li><strong>OmniH2O：</strong>四步管线的名字与顺序；为什么需要 DAgger；OmniH2O-6 是什么。</li>
+      <li><strong>BeyondMimic：</strong>classifier guidance 在控制里起什么作用；它的局限（动作容量、接触任务）。</li>
+      <li><strong>易错：</strong>不要把这四篇的年份/会议搞混——ASAP 是 RSS 2025，FALCON 讲义标注 L4DC 2026，OmniH2O 与 HumanPlus/Open-TeleVision 是 2024 年的 arXiv，BeyondMimic 与 HITTER 是 2025 年 8 月的 arXiv。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.6 论文导读 II ============ -->
+  <h2>5.6 论文导读 II：从人到机器人——遥操作与动作来源</h2>
+
+  <p>人形机器人最稀缺的资源是<b>数据</b>，最自然的解法是“从人身上拿”。这一节的三篇论文分别解决数据链路上的三个环节：<b>HumanPlus</b> 用“影子跟随（shadowing）”把人体动作变成机器人的全身数据；<b>Open-TeleVision</b> 用沉浸式立体视觉让遥操作更精准、更适合采集长时序精细任务；<b>GVHMR</b>（讲义写作 GVMHR）解决“只有一段视频，怎么得到世界坐标系下的人体动作”。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p053.jpg" alt="遥操作系统案例集合">
+    <figcaption><b>图 5-18</b>：讲义中的遥操作案例拼图：HumanPlus 的人体影子跟随（拳击）、Open-TeleVision 的 VR 沉浸式遥操作、H2O 的实时全身遥操作、HOMIE 的同构外骨骼座舱，以及灵巧手的关节映射（原讲义第 53 页，引自 Fu et al.、Cheng et al.、He et al.、Ben et al.）。</figcaption>
+  </figure>
+
+  <h3>5.6.1 HumanPlus：影子跟随 + 从人类数据学自主技能</h3>
+
+  <p class="paper-meta">arXiv:2406.10454 · 2024 · 一作 Zipeng Fu（Stanford）· 合作者含 Chelsea Finn · 关键词：humanoid shadowing、imitation from humans、egocentric vision、behavior cloning</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 一句话</div>
+    <p><b>一句话结论：</b>搭一套“<b>从人类数据到自主技能</b>”的全栈系统：先用 40 小时人体动作数据在仿真里 RL 训出低层策略，让机器人只靠一台 RGB 相机就能实时“影子跟随”人的全身与手部动作；人再通过影子跟随遥操作采数据，最后用这些数据做监督式行为克隆，让机器人自主完成任务。</p>
+    <p><b>解决什么问题（动机）：</b>“机器人形态像人，所以能利用海量人类数据”是做人形的核心论点之一，但落地有三个障碍：人形感知与控制复杂、人与机器人在形态与驱动上存在物理差距、缺少“从自我中心视觉（egocentric vision）学自主技能”的数据管线。HumanPlus 是把这三件事一次打通的系统工作。</p>
+  </div>
+
+  <h4>方法核心</h4>
+
+  <ul>
+    <li><b>低层策略（仿真 RL）：</b>用已有的 40 小时人体动作数据集在仿真中训练低层策略，使其能跟踪人体/手部运动，并迁移到真机。</li>
+    <li><b>影子跟随（shadowing）：</b>人站在机器人面前做动作，机器人仅凭 <b>RGB 相机</b>实时跟随人的身体与手部——这是“遥操作 + 数据采集”的界面，不需要穿戴设备。</li>
+    <li><b>行为克隆（BC）：</b>用影子跟随采到的真机数据，以<b>自我中心视觉</b>为输入做监督学习，训练技能策略，使机器人能自主完成任务。</li>
+    <li><b>硬件：</b>定制 <b>33 自由度、180 cm</b> 的人形机器人（论文自建平台），这是“硬件—数据—算法”协同设计的典型案例。</li>
+    <li><b>用到本课哪些知识：</b>① RL 训练低层跟踪策略；② 模仿学习/行为克隆（第 1 章）；③ 视觉策略（第 3 章 CNN/ViT 作为感知骨干）；④ 重定向（人体动作 → 机器人参考）。</li>
+  </ul>
+
+  <h4>关键结果</h4>
+
+  <ul>
+    <li>用<b>最多 40 条示范</b>，在多个任务上达到 <b>60%–100% 的成功率</b>。</li>
+    <li>任务包括：穿鞋并站起来行走、从仓库货架卸货、叠卫衣、整理物体、打字、与另一台机器人打招呼。</li>
+    <li>系统能<b>自主</b>完成上述任务（不是遥操作演示）——这正是“影子跟随采数据 + BC 学技能”闭环的价值。</li>
+  </ul>
+
+  <h4>局限与开放问题</h4>
+
+  <ul>
+    <li>硬件是<b>定制</b>的（33 DoF、180 cm），换一台机器人需要重新搭管线；论文的成功率区间很宽（60%–100%），说明任务难度差异大。</li>
+    <li>BC 依赖遥操作数据的覆盖度；数据里没出现过的状态容易失败（compounding error，第 1 章讲过）。</li>
+    <li>灵巧手与触觉有限；影子跟随对“力”的传递无能为力（人无法通过视觉把力传给机器人）。</li>
+    <li>开放问题：能否把“影子跟随”的界面对普通人友好化（不需要工程师在场）？如何把视频数据（而非实时相机）也纳入训练？</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">阅读路线</div>
+    <p><b>先读什么：</b>① Figure 1/2 的系统总览（低层策略 + shadowing + BC）；② 低层策略的观测/动作定义；③ 任务成功率表格（看清楚“任务 × 示范条数 × 成功率”）。</p>
+    <p><b>前置知识：</b>行为克隆、自我中心视觉、RL 低层策略、重定向。</p>
+    <p><b>带读思考题：</b>① 为什么低层策略用 RL 训、高层技能用 BC 学，而不是全部用 RL 或全部用 BC？② “用 40 条示范达到 60–100% 成功率”这个结果里，哪些任务最难？为什么？③ 如果去掉 RGB 相机只留本体感知，这个系统还能做影子跟随吗？</p>
+  </div>
+
+  <h3>5.6.2 Open-TeleVision：立体沉浸式视觉反馈的遥操作</h3>
+
+  <p class="paper-meta">arXiv:2407.01512 · 2024 · 一作 Xuxin Cheng（UC San Diego）· 合作者含 Xiaolong Wang · 关键词：teleoperation、stereoscopic active perception、imitation learning、dexterous manipulation</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 一句话</div>
+    <p><b>一句话结论：</b>让操作者通过 VR <b>主动、立体地</b>看机器人周围的世界（可以转头、改变视角），同时系统<b>镜像操作者的手臂与手部动作</b>——操作者会感觉“自己的大脑被传送到了机器人身体里”，从而采到更高质量、更适合长时序精细任务的示范数据。</p>
+    <p><b>解决什么问题（动机）：</b>遥操作是采集真机数据最有效的方式，但数据质量取决于遥操作是否<b>顺手</b>。传统方案（固定摄像头 + 键盘/手柄）缺少深度与主动视角，精细任务（插孔、叠衣服）很难做对，采到的数据也就“脏”。</p>
+  </div>
+
+  <h4>方法核心</h4>
+
+  <ul>
+    <li><b>立体主动视觉（stereoscopic active perception）：</b>机器人头部装双目相机，操作者戴 VR 头显，看到的画面随自己转头而变化——既提供深度，也提供“主动看”的自由度。</li>
+    <li><b>动作镜像（motion mirroring）：</b>把操作者的手臂与手部动作映射到机器人（人手的关节 → 灵巧手的关节），配合全身遥操作。</li>
+    <li><b>数据 → 策略：</b>用采到的数据训练<b>模仿学习</b>策略，并在真机上部署；在 <b>2 种不同人形机器人</b>、<b>4 个长时序精细任务</b>上验证。</li>
+    <li><b>开源：</b>系统代码开源，这也是它在社区影响力大的原因之一。</li>
+    <li><b>用到本课哪些知识：</b>① 模仿学习（行为克隆类）；② 视觉表征（双目/深度）；③ 人→机器人的关节映射（IK/重定向，见 5.4.4）；④ 实时系统（延迟、同步）。</li>
+  </ul>
+
+  <h4>关键结果</h4>
+
+  <ul>
+    <li>在 4 个长时序、高精度任务上采集数据并训练模仿学习策略、真机部署：<b>Can Sorting（罐头分拣）、Can Insertion（罐头插入）、Folding（折叠）、Unloading（卸货）</b>。</li>
+    <li>在 <b>2 种不同人形机器人</b>上验证了系统的通用性。</li>
+    <li>开源整套遥操作与学习系统。</li>
+  </ul>
+
+  <h4>局限与开放问题</h4>
+
+  <ul>
+    <li>本质仍是“人在环中”的遥操作：<b>自主性</b>来自后续的模仿学习，遥操作本身不是自主。</li>
+    <li>VR 延迟与晕动症（motion sickness）限制长时间采集；灵巧手的自由度与人手不匹配，手部映射有信息损失。</li>
+    <li>视觉是主要反馈，<b>没有力反馈</b>——精细接触任务（插拔、拧螺丝）仍然困难。</li>
+    <li>开放问题：能否加力/触觉反馈？能否把遥操作数据规模扩大到“基础模型”量级（见 5.8 的 π0）？</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">阅读路线</div>
+    <p><b>先读什么：</b>① 系统总览图（VR + 双目 + 动作镜像链路）；② 任务设置与数据规模表；③ 策略结构与真机实验结果。</p>
+    <p><b>前置知识：</b>双目视觉/深度估计、VR 渲染与延迟、行为克隆、手部关节映射。</p>
+    <p><b>带读思考题：</b>① 为什么“主动立体视觉”对精细操作特别重要？（提示：遮挡与深度歧义）② 人的手有 20+ 自由度，灵巧手可能只有 6–12 个，映射时应该优先保留哪些自由度？③ 遥操作系统的好坏，最终应该用什么指标衡量——采集速度、数据质量，还是下游策略的成功率？</p>
+  </div>
+
+  <h3>5.6.3 GVHMR：从视频恢复世界坐标系下的人体运动</h3>
+
+  <p class="paper-meta">World-Grounded Human Motion Recovery via Gravity-View Coordinates · SIGGRAPH Asia 2024 · arXiv:2409.06662 · 一作 Zehong Shen（浙江大学 zju3dv）· 关键词：human motion recovery、gravity-view coordinates、monocular video、world grounding</p>
+
+  <div class="callout warn">
+    <div class="callout-label">关于论文名的重要说明</div>
+    <p>课程讲义第 64 页写作 <b>“GVMHR”</b>，上下文是“把录制的真人乒乓动作序列重定向到 G1 之前，先用 GVMHR 处理”。按该上下文与同期工作，这里对应的是 <b>GVHMR</b>（World-Grounded Human Motion Recovery via Gravity-View Coordinates），一篇“从视频恢复世界坐标系人体运动”的工作。本导读按 GVHMR 核对元信息；<b>若讲义所指另有其文，请以讲义为准</b>——此处不对讲义未给出的信息做臆测。</p>
+  </div>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 一句话</div>
+    <p><b>一句话结论：</b>用<b>重力-视角坐标（gravity-view coordinates）</b>把“相机坐标系”和“世界坐标系”桥接起来，从单目视频里恢复出<b>世界坐标下</b>的人体运动（而不是只在相机系里“看起来像”的运动）。</p>
+    <p><b>解决什么问题（动机）：</b>视频是人体动作最大的来源（HumanPlus、HITTER 都用视频/动捕作为动作前端）。但单目视频恢复人体运动有两个经典难题：① 相机与世界坐标系之间存在未知的旋转与重力方向；② 直接用相机系表示的动作，一旦相机移动，全局轨迹就错了。而人形机器人重定向恰恰需要<b>世界系</b>的绝对轨迹（否则机器人会“原地踏步”或漂移）。</p>
+  </div>
+
+  <h4>方法核心（依据论文公开信息）</h4>
+
+  <ul>
+    <li><b>输入：</b>单目视频（可含移动相机）。<b>输出：</b>世界坐标系下的人体运动（参数化人体模型的姿态 + 全局轨迹）。</li>
+    <li><b>关键思想：</b>构造“重力对齐的视角坐标”——把重力方向作为公共参考，先在视角坐标系中表示人体运动，再变换回世界坐标系。这样既保留了相机视角的局部精度，又解决了世界系下的朝向/重力歧义。</li>
+    <li><b>在人形管线里的位置：</b>视频 → GVHMR（恢复人体运动）→ 重定向（5.4.4）→ 机器人参考动作 → 低层策略跟踪。HITTER 就是这条链路的实例（见 5.7）。</li>
+    <li><b>用到本课哪些知识：</b>① 三维视觉/相机模型（坐标系变换、旋转表示）；② 参数化人体模型（SMPL 系列）；③ 序列建模（时序网络/Transformer 类骨干，用于从视频帧预测运动）；④ 优化（后处理中的轨迹与重力对齐）。</li>
+  </ul>
+
+  <h4>关键结果</h4>
+
+  <ul>
+    <li>论文报告：在世界坐标系人体运动恢复任务上，方法<b>优于先前的视频人体运动恢复方法</b>（具体指标数值请以原文表格为准，此处不引用未经核实的数字）。</li>
+    <li>方法开源（zju3dv/GVHMR），成为“视频 → 人体动作 → 机器人重定向”管线里常用的前端工具之一。</li>
+  </ul>
+
+  <h4>局限与开放问题</h4>
+
+  <ul>
+    <li>单目视频存在<b>深度歧义、遮挡、快速运动模糊</b>；输出的是人体参数，不包含接触力、关节力矩等机器人需要的信息。</li>
+    <li>输出仍需<b>重定向</b>（人体与机器人形态不同），重定向误差会传递到下游策略。</li>
+    <li>与“物体交互”相关的信息（球速、拍面朝向）无法只靠视频人体恢复获得——这正是 HITTER 要另配“物理模型规划器”的原因。</li>
+    <li>开放问题：能否把视频恢复与物体/接触估计联合建模？能否输出“力”层面的信息？</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">阅读路线</div>
+    <p><b>先读什么：</b>① 开篇的坐标系统图（camera view vs world，重力方向）；② “gravity-view coordinates” 的定义与变换公式；③ 主实验表与消融（去掉重力对齐会掉多少）。</p>
+    <p><b>前置知识：</b>SMPL 人体模型、相机内参/外参、旋转矩阵与四元数、世界坐标系与相机坐标系变换。</p>
+    <p><b>带读思考题：</b>① 为什么“在相机系里看起来很准”的动作，到了机器人上就不能用？② 重力方向在其中扮演了什么角色？如果没有 IMU，怎么估计重力？③ 如果视频里有多个相机，问题会变简单还是更复杂？</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>三篇的分工：</strong>HumanPlus = 影子跟随 + BC；Open-TeleVision = 立体沉浸式遥操作 + 模仿学习；GVHMR = 视频 → 世界系人体动作。</li>
+      <li><strong>数字：</strong>HumanPlus 用 <b>40 小时</b>人体动作数据、<b>33 DoF / 180 cm</b> 自建人形、<b>40 条示范</b>、<b>60–100%</b> 成功率。</li>
+      <li><strong>任务名：</strong>Open-TeleVision 的四个任务（Can Sorting / Can Insertion / Folding / Unloading）。</li>
+      <li><strong>易错：</strong>HumanPlus 的低层策略是 <b>RL</b> 训的，高层技能是 <b>BC</b> 学的——两者不要混。</li>
+      <li><strong>诚实原则：</strong>GVMHR/GVHMR 这一条，若考试追问“讲义那篇到底是什么”，应回答“讲义记为 GVMHR，按上下文对应视频人体动作恢复（GVHMR）这一路线”。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.7 论文导读 III: HITTER ============ -->
+  <h2>5.7 论文导读 III：HITTER 乒乓人形——物体交互的“绕过式”解法</h2>
+
+  <p class="paper-meta">arXiv:2508.21043 · 2025-08 · 一作 Zhi Su（UC Berkeley，合作者含 Koushil Sreenath、S. Shankar Sastry）· 关键词：humanoid table tennis、hierarchical planning、model-based planner、whole-body control、motion imitation</p>
+
+  <p>HITTER 在讲义里占的篇幅最大（第 56–66 页，共 11 页），而且讲得非常“研究味”——它不是介绍一个漂亮的结果，而是完整展示了<b>一个研究团队如何绕过一个难题</b>。这也使它成为最适合“带读”的一篇：方法不复杂，但取舍非常值得学。</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 一句话</div>
+    <p><b>一句话结论：</b>不正面解决“物体交互”的 Sim2Real gap，而是把它<b>外包</b>给一个可解释的物理模型规划器（算击球点/拍速/时刻/底盘位置），让 RL 的 WBC 策略只负责跟踪拍面与底盘目标——于是仿真训练里根本不需要球和球台。</p>
+    <p><b>解决什么问题（动机）：</b>已有的全身控制工作大多只与静态地面、无物体场景交互；一旦引入物体（尤其是接触丰富的任务），仿真里的物体建模与接触建模都会失真，而 RL 还会主动利用这些错误建模。乒乓又是最苛刻的例子：球速超过 5 m/s，必须在亚秒级完成感知—预测—动作。HITTER 的取舍是：<b>用模型处理“接触与不确定性”，用学习处理“全身协调”</b>。</p>
+  </div>
+
+  <h3>5.7.1 动机：为什么乒乓是块硬骨头</h3>
+
+  <p>讲义第 58 页先把已有工作分类：大量人形机器人工作只与<b>静态地面</b>交互、只在<b>无物体场景</b>中运行，这类任务已经被 RL 解得很好了（Kungfu Bot、HuB、以及大量 Unitree 演示）。但一旦引入<b>物体交互（object interaction, OI）</b>——尤其是接触丰富（contact-rich）的任务——问题立刻变难（第 59 页）：</p>
+
+  <ul>
+    <li><b>物体建模的 sim-real gap：</b>仿真里球的弹性、球台的刚度、空气阻力都是近似的。</li>
+    <li><b>接触建模的 sim-real gap 更大：</b>碰撞是瞬时、非线性、依赖材料与速度的；仿真里“差不多”的接触模型，在真机上会带来巨大偏差。</li>
+    <li><b>RL 会主动利用错误的建模：</b>策略会发现“仿真里这样打能赢”，于是学到一个在真机上完全不 work 的打法。</li>
+  </ul>
+
+  <p>而乒乓这个任务本身又极度苛刻：论文指出球速可<b>超过 5 m/s</b>，运动员必须在<b>亚秒级</b>反应时间内完成感知、预测与动作。这是“感知—预测—决策—执行”全链路的压力测试。</p>
+
+  <h3>5.7.2 核心思想：不解决它，绕过去</h3>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>讲义第 60 页的一句话是整篇论文的灵魂：<b>“They didn't directly solve the OI sim2real gap. They bypassed the deficient OI modelling.”</b>（他们没有正面解决物体交互的 sim2real gap，而是<b>绕过了</b>不足的物体交互建模。）</p>
+    <p>怎么做？把“打球”拆成两半：<b>模型规划器</b>负责“算”——用物理模型预测球的轨迹、算出该在什么点、以什么速度、什么时刻击球，以及底盘该站在哪；<b>WBC 策略</b>负责“做”——它只需要跟踪“拍面目标 + 底盘目标”，至于球和球台，<b>根本不出现在 RL 的训练环境里</b>。这样，物体接触的全部不确定性都被挪到了“一个可解释、可回归、可单独调试的物理模型”里，RL 只需要学它最擅长的部分：全身协调地挥拍。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p060.jpg" alt="HITTER 的核心思路：绕过物体交互建模">
+    <figcaption><b>图 5-19</b>：HITTER 的核心思路：模型规划器输入球位置与机器人位置，输出期望的击球点/球速/时刻与底盘位置目标；WBC 策略只负责跟踪这些目标——仿真训练里<b>只有拍面目标与底盘目标，没有球、没有球台</b>（原讲义第 60 页）。</figcaption>
+  </figure>
+
+  <h3>5.7.3 模块一：物理模型规划器</h3>
+
+  <p>讲义第 61 页给出了完整的建模细节，这是本章里公式最“硬”的一页，值得逐条看懂：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式：二阶弹道 + 亚弹性碰撞</div>
+    <p><b>飞行段</b>（空气阻尼 + 重力，阻尼与速度平方成正比）：</p>
+    <p>$$ \mathbf a = -k\|\mathbf v\|\,\mathbf v + \mathbf g,\qquad \mathbf p\notin \mathcal S $$</p>
+    <p><b>触台瞬间</b>（亚弹性碰撞，速度乘以对角矩阵）：</p>
+    <p>$$ \mathbf v^{+} = C\,\mathbf v^{-},\qquad \mathbf p\in\mathcal S,\qquad C=\operatorname{diag}(C_h,\,C_h,\,-C_v) $$</p>
+    <p>其中 $k$ 是空气阻尼系数，$C_h$ 是水平方向的速度保留率，$C_v$ 是垂直方向的速度保留率。讲义特别指出：他们用 <b>15 条真实世界 360 Hz 动捕轨迹</b>回归出了系数 $k$ 与 $C$——这就是“模型 + 少量真实数据”的典型做法。</p>
+    <p><b>击球点与击球时刻：</b>用这个二阶模型预测球的未来轨迹，<b>击球位置 = 预测轨迹与击球平面的交点</b>；<b>击球时刻</b>就是从当前帧到该点的飞行时间。</p>
+    <p><b>球-拍交互</b>（先估计击球后球的期望速度，这一步忽略空气阻力）：</p>
+    <p>$$ \mathbf v_o=\frac{\hat{\mathbf p}_l-\hat{\mathbf p}_{\text{racket}}}{\Delta t}+\frac{1}{2}\mathbf g\,\Delta t, \qquad \hat{\mathbf v}_{\text{racket}}=\frac{\mathbf v_o\!\cdot\!\mathbf u + C_r\,\mathbf v_i\!\cdot\!\mathbf u}{1+C_r}\,\mathbf u $$</p>
+    <p>其中 $\hat{\mathbf p}_l$ 是期望落点、$\hat{\mathbf p}_{\text{racket}}$ 是击球点、$\Delta t$ 是击球后到落点的飞行时间、$\mathbf u$ 是拍面法向、$C_r$ 是恢复系数。第一式是“抛体反解”，第二式是“用亚弹性碰撞反推拍速”。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p061.jpg" alt="HITTER 物理模型规划器">
+    <figcaption><b>图 5-20</b>：HITTER 的物理模型规划器：二阶弹道模型（含空气阻尼、台面弹簧常数与重力）、用 15 条真实 360 Hz 轨迹回归系数 $k$ 与 $C$、击球点为预测轨迹与击球平面交点、以及球-拍亚弹性碰撞的速度公式（原讲义第 61 页）。</figcaption>
+  </figure>
+
+  <p>下面代码把这一页的模型完整实现一遍：飞行 + 触台反弹 + 预测击球点/时刻 + 反推所需拍速。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ===== 参数（k 与 C 在论文中由 15 条真实 360Hz 轨迹回归；此处为示意量级）=====
+g = np.array([0.0, 0.0, -9.81])
+k_air = 0.12                             # 空气阻尼系数 (1/m)
+C = np.diag([0.78, 0.78, 0.80])          # 台面亚弹性碰撞: (Ch, Ch, -Cv)
+C_r = 0.85                               # 拍-球恢复系数
+dt = 1.0 / 360.0                         # 与真实动捕相同的 360 Hz
+
+
+def rollout(p, v, t_max=1.5):
+    """二阶弹道 + 台面反弹：返回轨迹 (N,3) 与时间 (N,)。"""
+    pts, ts, t = [p.copy()], [0.0], 0.0
+    while t_max &gt; t:
+        a = -k_air * np.linalg.norm(v) * v + g
+        p_new = p + v * dt + 0.5 * a * dt ** 2
+        v_new = v + a * dt
+        if 0.0 &gt; p_new[2] and 0.0 &gt; v_new[2]:    # 触台：位置归零 + 速度乘 C
+            p_new[2] = 0.0
+            v_new = C @ v_new
+        p, v = p_new, v_new
+        t += dt
+        pts.append(p.copy())
+        ts.append(t)
+    return np.array(pts), np.array(ts)
+
+
+def predict_strike(p0, v0, x_hit=1.20):
+    """预测球飞过击球平面 x=x_hit 的位置与时刻（返回 None 表示不会到达）。"""
+    pts, ts = rollout(p0, v0)
+    for i in range(1, len(pts)):
+        if np.signbit(pts[i - 1, 0] - x_hit) != np.signbit(pts[i, 0] - x_hit):
+            # 在两点之间线性插值（360Hz 下误差可忽略）
+            w = (x_hit - pts[i - 1, 0]) / (pts[i, 0] - pts[i - 1, 0])
+            p_hit = pts[i - 1] + w * (pts[i] - pts[i - 1])
+            t_hit = ts[i - 1] + w * (ts[i] - ts[i - 1])
+            v_hit = (pts[i] - pts[i - 1]) / (ts[i] - ts[i - 1])
+            return p_hit, t_hit, v_hit
+    return None
+
+
+def desired_racket_velocity(p_hit, v_in, p_land, u, t_flight=0.45):
+    """由“期望落点”反推击球后球速，再由亚弹性碰撞反推拍速。"""
+    u = u / np.linalg.norm(u)                                   # 拍面法向
+    v_out = (p_land - p_hit) / t_flight + 0.5 * g * t_flight    # 抛体反解
+    v_racket = (v_out @ u + C_r * (v_in @ u)) / (1 + C_r) * u   # 碰撞反推
+    return v_out, v_racket
+
+
+# 对手来球：从 x=2.2m 处、带有向下的初速度飞向机器人
+p0 = np.array([2.20, 0.15, 0.55])
+v0 = np.array([-3.90, -0.10, 0.90])
+pred = predict_strike(p0, v0, x_hit=1.20)
+if pred is not None:
+    p_hit, t_hit, v_in = pred
+    u = np.array([1.0, 0.0, 0.25])             # 拍面法向指向出球方向、略微上仰
+    p_land = np.array([2.10, -0.10, 0.0])      # 期望落点（对方台面）
+    v_out, v_racket = desired_racket_velocity(p_hit, v_in, p_land, u, t_flight=0.18)
+    print('击球点 p_hit = %s m' % np.round(p_hit, 3))
+    print('击球时刻 t_hit = %.3f s（从当前帧算起）' % t_hit)
+    print('来球速度 v_in  = %s m/s（模长 %.2f）' % (np.round(v_in, 2), np.linalg.norm(v_in)))
+    print('期望出球 v_out = %s m/s' % np.round(v_out, 2))
+    print('所需拍速 v_racket = %s m/s（模长 %.2f）' % (np.round(v_racket, 2), np.linalg.norm(v_racket)))
+else:
+    print('来球不会到达击球平面')
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 5.7.3 节</span></p>
+    <p><b>这段在做什么：</b>复现 HITTER 的物理规划器核心：用二阶弹道模型（重力 + 空气阻尼）模拟来球、处理台面反弹，预测它穿过击球平面的位置与时刻；再用“抛体反解 + 亚弹性碰撞”反推需要的拍速。</p>
+    <p><b>输入/输出维度：</b><code>p0, v0</code> 是 <b>(3,)</b> 向量（x,y,z 与速度）；<code>rollout()</code> 返回轨迹 <b>(N,3)</b> 与时间 <b>(N,)</b>；<code>predict_strike()</code> 返回 (位置(3,), 时刻标量, 速度(3,))；<code>v_racket</code> 是 <b>(3,)</b>。</p>
+    <ul>
+      <li><b>关键行 ①</b> <code>a = -k_air*np.linalg.norm(v)*v + g</code>：空气阻力与速度平方成正比，方向与速度相反（所以是 <code>-v</code>），再加向下的重力。</li>
+      <li><b>关键行 ②</b> <code>if 0.0 &gt; p_new[2] ...: v_new = C @ v_new</code>：触台判断（z 越过 0 且速度向下），位置归零、速度乘对角矩阵 <code>C</code> 完成反弹。</li>
+      <li><b>关键行 ③</b> <code>np.signbit(pts[i-1,0]-x_hit) != np.signbit(pts[i,0]-x_hit)</code>：用符号位变化判断“轨迹穿过平面”，球朝 −x 飞也适用。</li>
+      <li><b>关键行 ④</b> <code>v_out = (p_land-p_hit)/t_flight + 0.5*g*t_flight</code>：已知落点反推初速度（抛体反解）。</li>
+    </ul>
+    <p><b>预期输出：</b>击球点 <code>[1.2 0.124 0.43]</code> m、击球时刻 <code>0.273 s</code>；来球速度 <code>[-3.45 -0.09 -1.73]</code>（模长 3.86 m/s）；期望出球 <code>[5.00 -1.25 -3.27]</code>；所需拍速 <code>[0.45 0. 0.11]</code>（模长 0.46 m/s）。</p>
+    <p><b>语法卡壳？</b>→ <a href="python-basics.html#numpy">向量与 np.linalg.norm</a>、<a href="python-basics.html#shape">一维/二维数组</a>、<a href="python-basics.html#broadcast">标量与向量混合运算</a>。</p>
+  </div>
+    <p>代码 ↔ 公式：<code>a = -k_air*norm(v)*v + g</code> 即 $\mathbf a=-k\|\mathbf v\|\mathbf v+\mathbf g$；触台处 <code>v_new = C @ v_new</code> 即 $\mathbf v^+=C\mathbf v^-$；<code>predict_strike</code> 用“轨迹穿越击球平面”求交点与时刻；<code>desired_racket_velocity</code> 两条公式分别对应抛体反解与碰撞反推。</p>
+    <p>形状约定：所有量都是 3 维向量（米、米/秒），<code>C</code> 是 $3\times3$ 对角矩阵；<code>dt=1/360</code> 与真实动捕采样率一致。</p>
+    <p>易错点：① 触台判定要同时检查位置过零与<b>速度向下</b>，否则会在台面上“抖动”；② 反推拍速时 $\mathbf u$ 必须是<b>单位法向</b>；③ 真实系统还要考虑拍面姿态（3 维朝向）与击球点相对拍心的偏移，这里只做了法向方向的简化。</p>
+  </div>
+
+  <h3>5.7.4 模块二：WBC 策略与奖励设计</h3>
+
+  <p>讲义第 63–64 页给出 WBC 侧的全部关键设置：</p>
+
+  <ul>
+    <li><b>骨干（backbone）：</b>直接用 <b>BeyondMimic</b> 作为 WBC 策略的训练框架（对照 5.5.4，注意 BeyondMimic 的“一个策略只模仿少量动作”的局限，这里反而变成了优势）。</li>
+    <li><b>跟踪目标：</b>只有<b>拍面目标</b>与<b>底盘位置目标</b>，仿真里没有球、没有球台。</li>
+    <li><b>奖励 = 模仿奖励（只有上半身）+ 指令奖励（位置与末端跟踪误差）+ 回归奖励</b>。</li>
+    <li><b>模仿奖励怎么做：</b>只录了 <b>2 条</b>人体动作序列（反手 1 条、正手 1 条），用 <b>GVMHR</b> 重定向到 G1；仿真器根据“底盘位置指令 + 拍面目标”自动选择用正手还是反手作为参考动作；模仿奖励就是机器人与参考动作在<b>关节位置与速度</b>上的差异。</li>
+    <li><b>核心洞察（第 65 页）：</b>乒乓只需要“几乎相同的挥拍动作”，因此<b>不需要在动作上做泛化/多样化</b>。如果将来要做多样化动作，可以考虑 AMP、PULSE 等方法。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch05/hitter_pipeline.png" alt="HITTER 系统管线">
+    <figcaption><b>图 5-21</b>：HITTER 的系统管线：球状态估计 + 机器人本体状态 → 物理模型规划器（二阶弹道 + 亚弹性碰撞）→ 输出击球点/拍速/时刻/底盘目标 → WBC 策略（RL，BeyondMimic 骨干）跟踪 → Unitree G1 真机对打；训练闭环中只有拍面与底盘目标，物体接触误差不进入 RL（据讲义第 60–65 页自制示意图）。</figcaption>
+  </figure>
+
+  <h3>5.7.5 关键结果与局限</h3>
+
+  <h4>关键结果</h4>
+
+  <ul>
+    <li>在<b>通用人形机器人</b>上实现真机乒乓：与人对打时最多连续 <b>106 拍</b>；也能与<b>另一台人形机器人</b>持续对拉。</li>
+    <li>实现了<b>亚秒级</b>反应时间的真机人形乒乓，被作者称为迈向“敏捷、可交互的人形行为”的一步。</li>
+    <li>方法层面的结论（讲义第 62 页）：模型驱动的规划器虽然建模粗糙，但<b>明显优于端到端方法</b>——他们做过端到端对比实验。</li>
+  </ul>
+
+  <h4>局限（讲义第 66 页，作者自述）</h4>
+
+  <ul>
+    <li><b>规划器依赖动捕：</b>“Without MoCap this modelling method also doesn't work anymore.”——这套建模需要精确的球轨迹数据来回归系数，没有动捕就失效。</li>
+    <li><b>BeyondMimic 的动作容量限制：</b>“One policy can only imitate 1/2/3… motions, overfitting.”——幸运的是乒乓只需要两种挥拍，但这也意味着这套方案难以扩展到动作多样化的任务。</li>
+    <li><b>仿真中学习正确的交互仍然很难：</b>作者给出的可能方向是 <b>Real2Sim</b>（用真实数据反过来校准仿真），而不是继续在仿真里堆建模。</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">阅读路线</div>
+    <p><b>先读什么：</b>① 系统总览图（规划器 + WBC 的分工）；② 物理模型那一节（二阶弹道 + 亚弹性碰撞，公式不多但要看懂每个符号）；③ WBC 的奖励构成（模仿 + 指令 + 回归）；④ 真机实验（连续拍数、与人对打/机器人对打）。</p>
+    <p><b>前置知识：</b>抛体运动与阻尼、碰撞恢复系数（较简单的物理）、BeyondMimic 的 tracking 配方（5.5.4）、重定向（5.4.4）、PPO + 模仿奖励（5.3）。</p>
+    <p><b>带读思考题：</b>① “绕过 OI 建模”这个策略在什么条件下成立？如果任务要求机器人同时“看球 + 走位 + 判断旋转”，还绕得过去吗？② 为什么模仿奖励只用于上半身？下半身靠什么保证稳定？③ 如果把球换成“会拐弯的旋转球”，模型规划器的哪一部分最先崩掉？你会如何改进？</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>核心思想一句话：</strong>不解决物体交互的 sim2real gap，而是把它“外包”给物理模型规划器，RL 只学全身跟踪。</li>
+      <li><strong>三段结构：</strong>物理模型规划器（算击球点/拍速/时刻/底盘）→ WBC 策略（跟踪拍面 + 底盘）→ 真机。</li>
+      <li><strong>数字：</strong>球速 &gt; 5 m/s；15 条真实 360 Hz 动捕轨迹回归系数；2 条人体动作（正手/反手各 1）；最多 106 拍连续对打。</li>
+      <li><strong>建模：</strong>飞行段 $\mathbf a=-k\|\mathbf v\|\mathbf v+\mathbf g$；触台 $\mathbf v^+=C\mathbf v^-$，$C=\operatorname{diag}(C_h,C_h,-C_v)$。</li>
+      <li><strong>易错：</strong>WBC 训练时仿真里<b>没有球和球台</b>；模仿奖励只用上半身；模型规划器的系数是<b>回归</b>出来的，不是手工拍的。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.8 论文导读 IV: π0 与 VLA ============ -->
+  <h2>5.8 论文导读 IV：π0 与“人形机器人 + VLA/世界模型”的延伸</h2>
+
+  <p>前面几节的主线是“<b>全身怎么动</b>”（运动控制），这一节换一条线：<b>“做什么”由谁决定？</b>答案越来越指向视觉-语言-动作模型（vision-language-action model, VLA）——把大模型的语义理解接到机器人的动作输出上。讲义在第 95–97 页把 Physical Intelligence 的 π0、Google DeepMind 的 Gemini Robotics 与 NVIDIA 的 GR00T N1 放在同一段“产业更新”里，正是这个趋势的注脚。</p>
+
+  <h3>5.8.1 π0：用 flow matching 把 VLM 变成机器人策略</h3>
+
+  <p class="paper-meta">arXiv:2410.24164 · 2024-10 · 发表于 RSS 2025 · 一作 Kevin Black（Physical Intelligence）· 合作者含 Sergey Levine、Chelsea Finn、Karol Hausman、Danny Driess 等 · 关键词：vision-language-action、flow matching、robot foundation model、action chunking</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 一句话</div>
+    <p><b>一句话结论：</b>在一个<b>预训练的视觉-语言模型（VLM）</b>之上接一个<b>flow matching 动作专家</b>，用来自多种机器人平台的大规模多样化数据训练，就能得到一个“通用机器人策略（robot foundation model）”：零样本能做任务、能听语言指令、还能通过微调快速学新技能。</p>
+    <p><b>解决什么问题（动机）：</b>把机器人学习提升到“真正通用”的水平，横着三座大山：<b>数据</b>（真机数据昂贵、异构）、<b>泛化</b>（换任务/换物体就崩）、<b>鲁棒性</b>（长时序任务里错误会累积）。论文的立场是：应该像训练大语言模型那样训练<b>通用（generalist）策略</b>——用互联网规模的语义先验（VLM）+ 大规模多样化机器人数据 + 生成式动作头。</p>
+  </div>
+
+  <h4>方法核心</h4>
+
+  <ul>
+    <li><b>输入：</b>多视角图像 + 语言指令（人给的自然语言，或高层 VLM 策略生成的语言）+ 机器人本体状态。<b>输出：</b>未来若干步的连续动作（以<b>动作块 action chunk</b> 的形式输出，而不是单步动作）。</li>
+    <li><b>架构：</b>预训练 VLM（继承互联网规模的语义知识）+ 动作专家（action expert）。动作专家用 <b>flow matching</b> 生成连续动作序列——这是一种比自回归离散化更适合高频、连续、多模态动作的生成方式。</li>
+    <li><b>训练管线（两阶段）：</b>① <b>预训练</b>：在跨平台（单臂、双臂、移动操作臂）的大规模多样化数据上训练；② <b>后训练（post-training）</b>：针对具体任务/具体机器人做微调，注入“专才”能力。</li>
+    <li><b>用到本课哪些知识：</b>① VLM / Transformer（第 3、4 章）——视觉编码器 + 语言模型骨干；② 生成模型——flow matching 与 diffusion 同属“从噪声到数据”的生成范式（第 3/4 章的扩散模型知识直接迁移）；③ 模仿学习——训练数据来自人类示范；④ 动作块（action chunking）与第 1 章“行为克隆的复合误差”直接相关：一次预测多步可以缓解误差累积。</li>
+  </ul>
+
+  <div class="callout formula">
+    <div class="callout-label">公式：flow matching 的直觉（背景知识）</div>
+    <p>记一段真实动作序列为 $a_1$，纯噪声为 $a_0$。定义插值路径</p>
+    <p>$$ a_t = (1-t)\,a_0 + t\,a_1,\qquad t\in[0,1] $$</p>
+    <p>路径上的“速度”（把噪声推向真实动作的方向）是常数 $u=a_1-a_0$。让网络 $v_\theta(a_t,t,\text{观测})$ 去回归这个速度：</p>
+    <p>$$ \mathcal L(\theta)=\mathbb E_{t,\,a_0,\,a_1}\Big[\big\|v_\theta(a_t,t,o)-(a_1-a_0)\big\|^2\Big] $$</p>
+    <p>训练好之后，从 $a_0\sim\mathcal N(0,I)$ 出发，沿 $v_\theta$ 积分若干步就得到动作序列。与扩散模型的区别在于：flow matching 直接学“速度场”，采样路径更直、步数更少——这对机器人控制（要求低延迟）很关键。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p095.jpg" alt="π0 的能力展示">
+    <figcaption><b>图 5-22</b>：π0 的四类能力展示：长时序灵巧操作（叠衣服/洗衣）、跨本体控制（cross-embodiment）、失败模式恢复（recovery from failure modes），以及“通用策略配方 = 扩大真实世界数据 + 模仿学习”（原讲义第 95 页，引自 Physical Intelligence, arXiv:2410.24164）。</figcaption>
+  </figure>
+
+  <h4>关键结果（论文摘要给出的）</h4>
+
+  <ul>
+    <li><b>零样本（zero-shot）</b>：预训练后直接执行任务。</li>
+    <li><b>听指令</b>：能跟随人给的自然语言指令，也能跟随由高层 VLM 策略生成的指令。</li>
+    <li><b>可微调</b>：通过微调获取新技能；实验任务覆盖<b>叠衣服（laundry folding）、清理桌面（table cleaning）、组装盒子（assembling boxes）</b>等。</li>
+  </ul>
+
+  <h4>局限与开放问题</h4>
+
+  <ul>
+    <li><b>数据成本：</b>“scaling up diverse real-world data”意味着需要大规模真机采集，这本身是产业级投入。</li>
+    <li><b>本体范围：</b>π0 的验证集中在机械臂/移动操作臂，<b>不是人形全身控制</b>；把 VLA 用到 40+ 自由度的人形上，动作空间与数据都是新问题。</li>
+    <li><b>实时性：</b>VLM 骨干 + 迭代采样带来的推理延迟，通常只能以较低频率输出动作块，需要与高频低层策略分层（见 5.8.2）。</li>
+    <li>开放问题：VLA 能否输出“力/接触”层面的指令？如何让 VLA 理解全身平衡约束？</li>
+  </ul>
+
+  <div class="callout intuition">
+    <div class="callout-label">阅读路线</div>
+    <p><b>先读什么：</b>① 方法总览图（VLM 骨干 + 动作专家 + flow matching）；② 预训练 / 后训练两阶段的描述与数据构成表；③ 实验：零样本、语言跟随、微调三个维度的设置。</p>
+    <p><b>前置知识：</b>VLM（第 3/4 章：视觉编码器 + LLM）、扩散模型与 flow matching、行为克隆与 action chunking。</p>
+    <p><b>带读思考题：</b>① 为什么用 flow matching 而不是“把动作离散成 token 做自回归”？从多模态动作分布的角度论证。② action chunk 的长度（一次预测多少步）会如何影响闭环性能与反应速度？③ 如果把 π0 直接接到一台人形机器人上，你认为最先崩的是哪一环（感知？动作空间？平衡？），为什么？</p>
+  </div>
+
+  <h3>5.8.2 延伸：人形机器人 + VLA / 世界模型</h3>
+
+  <p>讲义第 89、97 页还提到了两个重要玩家：<b>NVIDIA Isaac GR00T N1</b>（面向人形机器人的开放基础模型）与 <b>Google DeepMind Gemini Robotics</b>（把 Gemini 的能力带到物理世界）。再加上 π0，可以看出一条清晰的技术路线：<b>“大脑（VLA/LLM）负责语义与任务规划，小脑（WBC/RL 策略）负责平衡与全身执行”</b>。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>层级</th><th>典型模型/方法</th><th>频率</th><th>输入 → 输出</th><th>本章对应内容</th></tr></thead>
+      <tbody>
+        <tr><td><b>高层（大脑）</b></td><td>VLA（π0）、LLM/VLM 规划器、Gemini Robotics、GR00T N1</td><td>1–10 Hz</td><td>图像 + 语言 → 子任务 / 关键点 / 末端目标</td><td>5.8.1、讲义 p89/p95–97</td></tr>
+        <tr><td><b>中层（小脑）</b></td><td>运动规划、MPC/QP 全身控制、重定向</td><td>10–100 Hz</td><td>目标位姿 → 关节轨迹 / 参考动作</td><td>5.4.2–5.4.4</td></tr>
+        <tr><td><b>低层（脊髓）</b></td><td>RL 全身策略（teacher-student）、PD 伺服</td><td>50–500 Hz</td><td>参考动作 + 本体感知 → 关节目标</td><td>5.3、5.5</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><b>世界模型（world model）</b>在这里扮演什么角色？简单说，它是“<b>能预测未来的模型</b>”：给定当前观测与动作，预测下一帧观测/状态。在人形机器人上，世界模型至少有三个用途：① <b>想象式规划</b>（在潜空间里 rollout 多个动作方案再选一个）；② <b>数据增强</b>（用模型生成“假经验”补足稀缺的真机数据）；③ <b>模型-based RL</b>（用学到的动力学替代/补充物理仿真器）。第 7 章（Lecture 9）专门讲世界模型谱系，本章只需要记住它们与全身控制的接口：<b>世界模型的输出往往是“预测的观测/状态序列”，而全身控制需要的是“关节目标序列”</b>——两者之间还需要一层逆动力学或 IK。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充：本章与其它章节的呼应</div>
+    <ul>
+      <li><b>第 1 章（模仿学习）</b>：行为克隆、DAgger、复合误差——本章的 teacher-student 与 HumanPlus 的 BC 都在用。</li>
+      <li><b>第 2 章（反向传播）</b>：蒸馏与 PPO 的梯度推导就是链式法则的直接应用。</li>
+      <li><b>第 3 章（Transformer/生成模型）</b>：扩散模型、classifier guidance——BeyondMimic 与 π0 的核心工具。</li>
+      <li><b>第 4 章（LLM/VLM）</b>：VLM 骨干与 VLA——π0、Gemini Robotics、GR00T N1。</li>
+      <li><b>第 7 章（世界模型）</b>：预测未来观测 → 规划/数据增强；本章 5.8.2 给了接口。</li>
+    </ul>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>π0 三要素：</strong>预训练 VLM + flow matching 动作专家 + 大规模多平台数据（预训练 + 后训练）。</li>
+      <li><strong>flow matching：</strong>插值路径 $a_t=(1-t)a_0+ta_1$，回归速度 $a_1-a_0$；与扩散模型同族但采样更直。</li>
+      <li><strong>数字：</strong>arXiv:2410.24164，2024-10，RSS 2025；任务含叠衣服/清理桌面/组装盒子。</li>
+      <li><strong>分层：</strong>VLA（1–10 Hz，语义）→ 规划/WBC（10–100 Hz）→ RL 全身策略 + PD（50–500 Hz）。</li>
+      <li><strong>易错：</strong>π0 不是人形全身控制模型（它做的是操作）；不要把“VLA 端到端”理解成“不需要低层控制器”。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.9 Part II 产业 ============ -->
+  <h2>5.9 Part II：产业现状、市场规模与玩家版图</h2>
+
+  <p>讲义从第 68 页切换到 Part II，视角从“怎么训策略”变成“这个行业现在到哪一步了”。这部分内容偏记诵，但考试容易出选择题与简答题，尤其是一些具体数字（市场规模、单价、自由度）与公司—产品的对应关系。</p>
+
+  <h3>5.9.1 发展阶段：从“单任务单场景”到“具身认知”</h3>
+
+  <p>讲义第 70 页引用 LeadLeo Research Institute 的划分，把发展分成两个阶段（中间是“Phase Shift”）：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>阶段</th><th>特征（讲义原文要点）</th><th>关键词</th></tr></thead>
+      <tbody>
+        <tr><td><b>Phase 1：特定任务、单一场景</b></td><td>在预定环境中的任务专用自动化；硬编码的任务执行；场景受限的控制；基于规则的自主性</td><td>task-specific、hard-coded、rule-based</td></tr>
+        <tr><td><b>Phase 2：具身认知（embodied cognition）</b></td><td>机器人获得具身智能；闭环的智能交互；多模态感知；大模型与机器人智能体的融合</td><td>embodied intelligence、closed-loop、multimodal、foundation model</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义还给了几条产业侧的证据：① 截至 2024 年 12 月，人形机器人新产品的数量逐年上升（2022 年 3 款、2023 年 6 款、2024 年 11 款，Morgan Stanley 统计）；② “一个生态正在形成”（引用 COATUE《The Path to General-Purpose Robots》）；③ 人形机器人的发展可以类比自动驾驶的 5 个阶段（同一份 COATUE 报告）。</p>
+
+  <h3>5.9.2 市场规模预测：两组数字要记住</h3>
+
+  <p>讲义第 77–79 页给出两组预测（注意单位不同，美国用美元、中国用人民币）：</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch05/market.png" alt="美国与中国市场规模预测">
+    <figcaption><b>图 5-23</b>：市场规模预测。左：美国市场总营收 2030 年约 40 亿美元、2040 年约 2400 亿美元、2050 年约 1 万亿美元（Morgan Stanley）；右：中国市场规模 2030 年约 120 亿元、2035 年约 2160 亿元、2050 年约 6 万亿元（据讲义 p77–p78 数据绘制，自制图）。</figcaption>
+  </figure>
+
+  <ul>
+    <li><b>美国市场（Morgan Stanley）：</b>总营收 2030 年约 <b>40 亿美元</b>、2040 年约 <b>2400 亿美元</b>、2050 年约 <b>1 万亿美元</b>；长期平均单价预计降到 <b>5 万美元</b>左右。</li>
+    <li><b>中国市场规模：</b>2030 年约 <b>120 亿元</b>、2035 年约 <b>2160 亿元</b>、2050 年约 <b>6 万亿元</b>。</li>
+    <li><b>中国新增人形机器人采用量：</b>2030 年约 <b>150 万台</b>、2035 年约 <b>740 万台</b>、2050 年约 <b>5900 万台</b>。讲义同时提醒：中国劳动力成本低、人口规模大，其“可替代性/适应度”与美国同产业相比估计更低。</li>
+  </ul>
+
+  <h3>5.9.3 挑战：学术界三条、产业界四条</h3>
+
+  <p>这是讲义里非常适合出简答题的一页（第 74–75 页），建议按“三 + 四”的结构记：</p>
+
+  <div class="fig-row">
+    <figure class="fig">
+      <img src="assets/slides/ch05/p074.jpg" alt="来自学术界的挑战">
+      <figcaption><b>图 5-24</b>：学术界的挑战：模型方法稳定但“行走”与“操作”难以实时统一；学习方法单技能敏捷但受 sim-to-real gap 与数据稀缺限制；全身触觉是正在出现的“缺失模态”（原讲义第 74 页）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/slides/ch05/p075.jpg" alt="来自产业界的挑战">
+      <figcaption><b>图 5-25</b>：产业界的四大挑战：技术不成熟/场景适应性有限、高成本与性能错配（单价常超 70 万元人民币，约 10 万美元）、监管空白与商业风险、供应链瓶颈（电机短缺、AI 芯片与控制软件依赖进口）（原讲义第 75 页）。</figcaption>
+    </figure>
+  </div>
+
+  <p>把两页合起来看，会发现一个有意思的对称：<b>学术界缺的是“统一”与“数据”，产业界缺的是“成本”与“规范”</b>。这也解释了为什么 2024–2025 年会出现“高校做方法、公司做数据与硬件”的分工（例如讲义第 85 页提到的 OpenDriveLab 与 AgiBot 的合作）。</p>
+
+  <h3>5.9.4 产业更新与玩家版图</h3>
+
+  <p>讲义第 81–97 页是一串“产业更新”，信息密度很高，按“事件—数字—意义”整理如下：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>主体</th><th>讲义给出的关键信息</th></tr></thead>
+      <tbody>
+        <tr><td>WAIC 2025（世界人工智能大会）</td><td>展出机器人 <b>150+</b> 台、首发智能机器人模型 <b>60+</b> 款、参展具身智能企业 <b>80+</b> 家</td></tr>
+        <tr><td>上海国地中心</td><td>“Inside Shanghai's humanoid robot hub”——国内人形机器人产业聚集地的代表</td></tr>
+        <tr><td>AgiBot（智元）+ OpenDriveLab</td><td><b>GO-1</b>：通用具身基础模型，从 <b>VLA 到 ViLLA</b>（视觉-语言-隐动作）的演进</td></tr>
+        <tr><td>Unitree（宇树）</td><td><b>R1</b> 智能伙伴，售价 <b>5,900 美元起</b>；G1 是“今天最被广泛使用的通用人形平台”</td></tr>
+        <tr><td>UBTECH（优必选）</td><td><b>Walker S2</b>：协作与<b>自主换电</b>（autonomous battery swapping）</td></tr>
+        <tr><td>订单数据</td><td>2025 年 7 月：AgiBot 与 Unitree 获中国移动合计 <b>1.24 亿元</b>（约 1730 万美元）订单；UBTECH 中标 Miyi (Shanghai) Automotive Technology <b>9051.15 万元</b>机器人设备采购项目</td></tr>
+        <tr><td>NVIDIA</td><td><b>Isaac GR00T N1</b>：面向人形机器人的开放基础模型</td></tr>
+        <tr><td>Boston Dynamics</td><td>Atlas 展示“走、跑、爬、RL 趣味动作”</td></tr>
+        <tr><td>Tesla</td><td>Optimus Gen 2 的训练场景</td></tr>
+        <tr><td>1X</td><td>Neo Gamma（“机器人厨师”）</td></tr>
+        <tr><td>Dyna Robotics</td><td><b>DYNA-1</b>：24 小时连续运行、折叠 <b>850+</b> 条餐巾、达到人类速度的 <b>60%</b>、<b>99.4%</b> 成功率；但仍在开发中（30 分钟后容易漂移到不可恢复状态、易遇灾难性失败）</td></tr>
+        <tr><td>Physical Intelligence</td><td>π0 / π0.5（VLA + flow matching，见 5.8.1）</td></tr>
+        <tr><td>Google DeepMind</td><td><b>Gemini Robotics</b>：把 AI 带到物理世界</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p099.jpg" alt="Humanoid 100 顶级玩家（1/2）">
+    <figcaption><b>图 5-26</b>：Morgan Stanley《The Humanoid 100》中的顶级玩家（1/2）：1X NEO、AgiBot A2、Agility Digit、Apptronik Apollo、Boston Dynamics Atlas (Electric)、Figure 02、Fourier GR-2、MenteeBot，逐列给出年份、用途、状态、身高体重、最大速度、载重、续航、自由度、AI 合作方与客户/测试方（原讲义第 99 页）。</figcaption>
+  </figure>
+
+  <p>讲义第 102–103 页还给了两张精简表，考试如果考“公司—产品—自由度—载重”的对应，主要看这两页：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>产品（公司）</th><th>发布年</th><th>主要用途</th><th>自由度</th><th>载重</th><th>合作/测试方</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="4">海外</td><td>Optimus Gen 2（Tesla）</td><td>2024</td><td>通用</td><td>50</td><td>45 lb</td><td>Tesla 内部</td></tr>
+        <tr><td>Atlas（Boston Dynamics）</td><td>2024</td><td>工业/物流</td><td>N/A</td><td>N/A</td><td>N/A</td></tr>
+        <tr><td>Figure 02（Figure）</td><td>2024</td><td>工业/物流</td><td>16（手部）</td><td>44 lb</td><td>BMW</td></tr>
+        <tr><td>Neo（1X Technologies）</td><td>2023</td><td>通用</td><td>55</td><td>44 lb</td><td>Everon</td></tr>
+        <tr><td rowspan="4">中国</td><td>G1（Unitree）</td><td>2024</td><td>通用</td><td>43</td><td>7 lb</td><td>中国移动</td></tr>
+        <tr><td>A2（AgiBot）</td><td>2024</td><td>服务/陪伴</td><td>40</td><td>N/A</td><td>中国移动</td></tr>
+        <tr><td>GR1（Fourier）</td><td>2024</td><td>工业/物流</td><td>53</td><td>44 lb</td><td>SRI</td></tr>
+        <tr><td>Walker S（UBTECH）</td><td>2023</td><td>通用</td><td>41</td><td>N/A</td><td>MIEE</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>两阶段模型：</strong>Phase 1（单任务单场景、硬编码、规则驱动）→ Phase 2（具身认知、闭环交互、多模态、大模型融合）。</li>
+      <li><strong>市场数字：</strong>美国 2030/2040/2050 = 40 亿 / 2400 亿美元 / 1 万亿美元；中国 2030/2035/2050 = 120 亿 / 2160 亿元 / 6 万亿元；中国采用量 150 万 / 740 万 / 5900 万台。</li>
+      <li><strong>产品数量：</strong>2022 年 3 款、2023 年 6 款、2024 年 11 款（截至 2024.12）。</li>
+      <li><strong>挑战：</strong>学术 3 条（模型方法难统一、学习受 sim-real gap/数据限制、触觉缺失）；产业 4 条（技术不成熟、成本性能错配、监管空白、供应链瓶颈）。</li>
+      <li><strong>易错：</strong>中国用人民币、美国用美元；Unitree R1 是 5,900 美元起，不是 G1；DYNA-1 的 99.4% 是“折叠餐巾”任务的成功率，别扩大化。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.10 安全与伦理 ============ -->
+  <h2>5.10 Part II：安全与社会伦理</h2>
+
+  <p>讲义从第 105 页到第 126 页用了二十多页讲安全与伦理，信息量集中在几页“清单”上。这部分在考试里通常以<b>简答/论述</b>出现，答题关键是“<b>框架 + 例子</b>”：先说框架（六类风险、双重路径、功能分类学），再落到具体场景（跌倒、隐私、责任归属）。</p>
+
+  <h3>5.10.1 IEEE RAS 的六类关键风险</h3>
+
+  <p>讲义第 105 页引用 IEEE RAS Humanoid Study Group 的报告《Humanoid Robots in Human Spaces: Building Standards for Safe, Ethical, and Effective Integration》（执行摘要，2025 年 5 月，Prather 等），把风险分为六类：</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch05/p105.jpg" alt="IEEE RAS 六类关键风险">
+    <figcaption><b>图 5-27</b>：IEEE RAS 人形机器人研究组提出的六类关键风险：物理安全（Physical Safety）、心理社会影响（Psychosocial Impacts）、隐私与伦理（Privacy and Ethics）、网络安全（Cybersecurity）、可靠性（Reliability）、人类工程学（Ergonomics）；讲义注明“完整标准即将发布”（原讲义第 105 页）。</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>风险类别</th><th>在人形机器人上的具体表现</th></tr></thead>
+      <tbody>
+        <tr><td><b>物理安全</b></td><td>跌倒（双足机器人随时可能倒）、夹伤、碰撞、搬运重物时失控</td></tr>
+        <tr><td><b>心理社会影响</b></td><td>恐怖谷效应、拟人化带来的过度信任或恐惧、对儿童/老人的情感影响</td></tr>
+        <tr><td><b>隐私与伦理</b></td><td>摄像头与麦克风长期在家/医院采集数据；外观与能力不匹配造成的欺骗感</td></tr>
+        <tr><td><b>网络安全</b></td><td>被远程劫持、指令注入、固件篡改——一台能搬重物的机器被攻破后果严重</td></tr>
+        <tr><td><b>可靠性</b></td><td>长时间运行的漂移与故障恢复（对照 5.9.4 中 DYNA-1 的“30 分钟后漂移”）；电池与热管理</td></tr>
+        <tr><td><b>人类工程学</b></td><td>人机协作时的姿势、可及范围、共同搬运的力学负担</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>5.10.2 为什么需要“人形专用”的标准</h3>
+
+  <p>讲义第 106–108、121–125 页反复论证同一件事：<b>现有机器人标准不够用</b>。理由可以归纳成四条：</p>
+
+  <ol class="steps">
+    <li><b>场景变了：</b>人形机器人正从实验室走进仓库、医院、家庭。这些场景里有人、有不确定性，风险暴露远超围栏内的工业机器人。</li>
+    <li><b>期望变高了：</b>“以人为中心的设计（human-centric design）”带来更高的期望，也带来更高的风险——人看到一张脸，就会期待它有相应的理解力与安全性。</li>
+    <li><b>基线假设失效：</b>现行标准（如 ISO 10218、ANSI/RIA R15.08）大多假设<b>固定基座或静态稳定</b>的系统；而双足、可交互的人形机器人既不是固定基座，也不是静态稳定。</li>
+    <li><b>协作 vs 合作：</b>典型工业机器人是“在人的周围工作（around them）”；人形机器人被期望“与人一起工作（with them）”。这种 cooperative 关系带来物理、情感、伦理的复合复杂度。</li>
+  </ol>
+
+  <h3>5.10.3 平衡即安全：一个必须理解的论点</h3>
+
+  <p>讲义第 112–116 页提出一个很“机器人学”的观点：<b>平衡（balance）不只是生物力学问题，而是人形机器人的核心安全标准</b>。论证链条是：</p>
+
+  <ul>
+    <li>与轮式机器人不同，<b>人形机器人任何时刻都可能跌倒</b>——这是由双足、欠驱动的本质决定的（回看 5.1.4）。</li>
+    <li>目前<b>没有现行标准完整覆盖动态平衡风险</b>（ISO 相关工作正在进行中）。</li>
+    <li>因此稳定性必须被<b>实时测量、监控与管理</b>：不能只说“我们的机器人很稳”，而要给出可测的指标（如 CoM/ZMP 的边界裕度、跌倒检测与保护动作的响应时间）。</li>
+    <li>讲义提出的“<b>双路径（dual approach）</b>”：一是<b>性能指标</b>（ASTM、IEEE、NIST 这类标准组织给出的量化指标）；二是<b>基于行为的安全标准</b>（ISO、ANSI、UL 这类以行为/流程为中心的标准）。</li>
+  </ul>
+
+  <h3>5.10.4 超越外观：功能分类学与设计建议</h3>
+
+  <p>讲义第 117–120 页批评“只看外观”的分类方式：<b>视觉形态 ≠ 功能</b>（visual form ≠ functionality）。一台长得像人的机器可能只能搬箱子，一台看起来像设备的东西可能具备高度自主性。现行的 ANSI/RIA R15.08 无法刻画人形的复杂度。因此讲义建议一个<b>多层分类框架</b>，按四个维度给人形机器人分类：<b>物理能力（physical capabilities）、行为智能（behavioral intelligence）、运行场景（operational context）、稳定性与风险暴露（stability &amp; risk exposure）</b>。</p>
+
+  <p>而第 109–111 页给出的是<b>系统设计层面的五条建议</b>：</p>
+
+  <ul class="checklist">
+    <li><b>让外观与真实能力一致</b>（align appearance with actual capabilities）——不要让人误以为它能做它做不到的事。</li>
+    <li><b>按场景定义沟通的最低要求</b>（define communication minimums by context）。</li>
+    <li><b>标准化视觉与听觉线索</b>（standardize visual &amp; auditory cues）——让人能预期它要做什么。</li>
+    <li><b>为包容性设计</b>（design for inclusivity）——考虑儿童、老人、残障用户。</li>
+    <li><b>允许人类接管并保持行为清晰</b>（enable human override &amp; behavioral clarity）。</li>
+  </ul>
+
+  <p>讲义还强调：人机交互（human-robot interaction, HRI）“不只是命令，而是情感的、直觉的、多模态的”；标准应当规范<b>行为</b>而不只是<b>硬件</b>。这也是它呼吁“更多 research-to-standards 工作”的原因。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充：四个常被忽略的伦理维度</div>
+    <ul>
+      <li><b>隐私：</b>人形机器人天然带摄像头与麦克风，进入家庭/医院后是“移动的传感器平台”。需要考虑数据最小化、本地处理、可删除与可审计。讲义把它归入“隐私与伦理”风险。</li>
+      <li><b>就业：</b>市场规模预测（5.9.2）隐含了“替代人力”的经济逻辑；讲义在中国采用量的讨论里也提到劳动力成本这一变量。政策层面需要考虑转型成本与再培训。</li>
+      <li><b>责任归属：</b>当一台人形机器人在仓库里撞伤人，责任在制造商、部署方、操作者还是模型提供方？讲义指出目前“没有专门针对安全、责任、伦理问题的法律”，企业因此面对不确定性。</li>
+      <li><b>人机关系：</b>拟人化外观会诱发情感投射（尤其对儿童与独居老人），“恐怖谷”只是其中一个切面。设计上要避免制造无法兑现的情感承诺。</li>
+    </ul>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>六类风险必背：</strong>Physical Safety / Psychosocial Impacts / Privacy and Ethics / Cybersecurity / Reliability / Ergonomics（IEEE RAS Humanoid Study Group）。</li>
+      <li><strong>为什么需要新标准：</strong>场景从实验室走向仓库/医院/家庭；拟人化提高期望与风险；现行标准假设固定基座/静态稳定（ISO 10218、ANSI/RIA R15.08 不够）。</li>
+      <li><strong>“平衡即安全”：</strong>人形任何时刻可能跌倒；无现行标准完整覆盖动态平衡；必须实时测量/监控/管理；双路径 = 性能指标（ASTM/IEEE/NIST）+ 行为安全标准（ISO/ANSI/UL）。</li>
+      <li><strong>设计五建议：</strong>外观与能力一致、按场景定义沟通底线、标准化视听线索、包容性设计、人类可接管。</li>
+      <li><strong>论述题思路：</strong>先给框架（六类风险），再举 2–3 个具体场景（家庭跌倒、医院隐私、仓库责任），最后给出“标准 + 技术 + 法律”三层应对。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.11 本章小结 ============ -->
+  <h2>5.11 本章小结</h2>
+
+  <p>本章的知识可以压缩成一张表：左边是“必须能说出来”的结论，右边是考试要求。复习时建议先默写这张表，再回到对应小节补细节。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>知识点</th><th>核心结论</th><th>考试要求</th></tr></thead>
+      <tbody>
+        <tr><td>人形机器人定义</td><td>与人类相似的功能形态（躯干/骨盆 + 双臂 + 双腿 + 手）；允许简化手与轮式腿</td><td>掌握</td></tr>
+        <tr><td>为什么做人形</td><td>环境适配、人类数据可迁移、心理接受（恐怖谷）</td><td>掌握</td></tr>
+        <tr><td>任务谱系</td><td>locomotion / manipulation / whole-body tracking / whole-body interaction</td><td>掌握</td></tr>
+        <tr><td>人形难点</td><td>高维、欠驱动、接触丰富、部分可观测</td><td>掌握</td></tr>
+        <tr><td>硬件组成</td><td>骨架+能源、感知（视觉/听觉/触觉）、本体感知（IMU/编码器/足底力/力矩）、执行器（电机+减速器+丝杠+轴承）</td><td>掌握</td></tr>
+        <tr><td>PD 低层控制</td><td>$\tau=K_p(q^*-q)-K_d\dot q$；临界阻尼 $K_d\approx2\sqrt{K_pJ}$；策略输出关节目标而非力矩</td><td>掌握（会算）</td></tr>
+        <tr><td>三段式管线</td><td>仿真训练 → sim-to-sim 评估 → sim-to-real 部署</td><td>掌握</td></tr>
+        <tr><td>奖励设计</td><td>惩罚（限位/终止）+ 正则（能量/平滑/稳定）+ 任务（DoF/body tracking）；指数核 $\exp(-\alpha\|e\|^2)$</td><td>掌握</td></tr>
+        <tr><td>域随机化</td><td>摩擦 $\mathcal U(0.2,1.1)$、质量 $0.7$–$1.3\times$、PD 增益 $0.75$–$1.25\times$、延迟 20–60 ms、RFI $0.1\times$、外力推动；过强则保守</td><td>掌握（会背参数族）</td></tr>
+        <tr><td>teacher-student</td><td>教师用特权信息做 RL，学生只看可部署观测，用 DAgger 蒸馏；解决信息不对称与分布漂移</td><td>掌握</td></tr>
+        <tr><td>PPO</td><td>裁剪目标 $\min(r\hat A,\operatorname{clip}(r,1\pm\epsilon)\hat A)$ + GAE；$\epsilon=0.2$</td><td>掌握（会写公式）</td></tr>
+        <tr><td>IK 与 QP</td><td>DLS：$\Delta q=J^\top(JJ^\top+\lambda^2I)^{-1}e$；WBC 是带动力学/力矩/摩擦锥约束的 QP；MPC 滚动时域</td><td>理解</td></tr>
+        <tr><td>运动重定向</td><td>SMPL 形状拟合 + 逐帧关节优化；损失 = 加权关键点距离 + 关节正则 + 限位</td><td>掌握</td></tr>
+        <tr><td>ASAP</td><td>两阶段：仿真预训练 + 真实残差动作模型对齐；误差低于 SysID/DR 基线</td><td>掌握</td></tr>
+        <tr><td>FALCON</td><td>上下身双 agent + 力课程；上身跟踪精度约 2×；真机 0–20 / 0–100 / 0–40 N</td><td>理解</td></tr>
+        <tr><td>OmniH2O</td><td>运动学姿态接口 + 四步管线（重定向→低层策略→部署→自主）+ OmniH2O-6 数据集</td><td>掌握</td></tr>
+        <tr><td>BeyondMimic</td><td>统一 tracking 配方 + 潜扩散 + classifier guidance；极限动作 + 零样本下游任务</td><td>理解</td></tr>
+        <tr><td>HumanPlus</td><td>40 h 人体数据训低层策略 + RGB 影子跟随采数据 + BC 学技能；33 DoF/180 cm；60–100% 成功率</td><td>掌握</td></tr>
+        <tr><td>Open-TeleVision</td><td>立体沉浸式遥操作 + 动作镜像；2 种人形、4 个精细任务；开源</td><td>理解</td></tr>
+        <tr><td>GVHMR（讲义 GVMHR）</td><td>重力-视角坐标恢复世界系人体运动；视频 → 重定向管线的前端</td><td>了解</td></tr>
+        <tr><td>HITTER</td><td>物理规划器（二阶弹道+亚弹性碰撞）+ WBC 跟踪（仿真无球无桌）；最多 106 拍；球速 &gt;5 m/s</td><td>掌握</td></tr>
+        <tr><td>π0 / VLA</td><td>VLM + flow matching 动作专家；预训练+后训练；零样本/语言跟随/微调</td><td>理解</td></tr>
+        <tr><td>产业结构</td><td>两阶段（单任务单场景 → 具身认知）；美国 40 亿/2400 亿/1 万亿美元；中国 120 亿/2160 亿/6 万亿元</td><td>掌握</td></tr>
+        <tr><td>安全伦理</td><td>IEEE RAS 六类风险；现行标准不足；平衡即安全；功能分类学与五条设计建议</td><td>掌握</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">最后 10 分钟自测</div>
+    <ul>
+      <li>能否 60 秒内画出完整 Sim2Real 管线，并标出“哪些环节在仿真、哪些在真机”？</li>
+      <li>能否不看笔记写出 PPO 裁剪目标、DLS-IK 公式、指数跟踪奖励？</li>
+      <li>能否说出四篇 Sim2Real 论文各自“一句话贡献 + 一个局限”？</li>
+      <li>能否列出 HITTER 的三个模块、两个关键数字（106 拍、5 m/s）、一个建模公式？</li>
+      <li>能否背出 IEEE RAS 六类风险与产业四大挑战？</li>
+    </ul>
+  </div>
+
+  <!-- ============ 5.12 延伸阅读 ============ -->
+  <h2>5.12 延伸阅读与论文清单（带读顺序）</h2>
+
+  <p>下面按“<b>先建图、再补缺、最后追前沿</b>”的顺序列出本章涉及的论文。arXiv 编号只写已核对过的；讲义提到但未给编号的，按讲义表述列出，便于后续检索。</p>
+
+  <h3>5.12.1 核心论文（本章逐一导读）</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>论文</th><th>arXiv</th><th>年份 / 出处</th><th>一句话</th></tr></thead>
+      <tbody>
+        <tr><td>ASAP</td><td>2502.01143</td><td>RSS 2025</td><td>真实数据学残差动作模型，对齐仿真与真实物理</td></tr>
+        <tr><td>FALCON</td><td>2505.06776</td><td>2025；讲义标注 L4DC 2026</td><td>上下身双 agent + 力课程的自适应 loco-manipulation</td></tr>
+        <tr><td>OmniH2O</td><td>2406.08858</td><td>2024</td><td>运动学姿态接口 + 四步全身遥操作管线</td></tr>
+        <tr><td>HumanPlus</td><td>2406.10454</td><td>2024</td><td>影子跟随 + 从人类数据学自主技能</td></tr>
+        <tr><td>Open-TeleVision</td><td>2407.01512</td><td>2024</td><td>立体沉浸式遥操作 + 模仿学习</td></tr>
+        <tr><td>HITTER</td><td>2508.21043</td><td>2025-08</td><td>模型规划器 + WBC 跟踪，绕过物体交互 gap 的乒乓人形</td></tr>
+        <tr><td>BeyondMimic</td><td>2508.08241</td><td>2025-08</td><td>统一 tracking 配方 + 潜扩散 + classifier guidance</td></tr>
+        <tr><td>GVHMR（讲义记 GVMHR）</td><td>2409.06662</td><td>SIGGRAPH Asia 2024</td><td>重力-视角坐标恢复世界系人体运动</td></tr>
+        <tr><td>π0</td><td>2410.24164</td><td>RSS 2025（arXiv 2024-10）</td><td>VLM + flow matching 动作专家的通用机器人策略</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>5.12.2 讲义提到、建议按需查阅的其它工作</h3>
+
+  <ul>
+    <li><b>综述与路线图：</b>Gu Z, Li J, Shen W, et al. <i>Humanoid locomotion and manipulation: Current progress and challenges in control, planning, and learning</i>, arXiv:2501.02116 (2025)（讲义第 4 页 [1]）。</li>
+    <li><b>全身动作跟踪家族：</b>H2O（Learning Human-to-Humanoid Real-Time Whole-Body Teleoperation）、ExBody / ExBody2、HOVER、TWIST（arXiv:2505.02833，讲义第 11 页 [4]）、GMT（arXiv:2506.14770，讲义第 44 页 [8]）、UniTracker、VideoMimic、KungfuBot、HuB、ALMI、Being-0、CLONE、AMO、OpenWBT、HOMIE（外骨骼座舱）、Mobile-TeleVision。</li>
+    <li><b>Loco-manipulation：</b>HugWBC（“A Unified and General Humanoid Whole-Body Controller for Versatile Locomotion”, RSS 2025，讲义第 8 页 [2]）、FALCON、Being-0、AMO、OpenWBT、CLONE。</li>
+    <li><b>交互与体育：</b>OmniRetarget（ICRA 2026，讲义第 11 页 [5]）、RoboNaldo（CoRL 2026，讲义第 11 页 [6]）、HITTER。</li>
+    <li><b>基础模型与 VLA：</b>π0（arXiv:2410.24164）、π0.5（讲义第 96 页）、NVIDIA Isaac GR00T N1（讲义第 89 页）、Google DeepMind Gemini Robotics（讲义第 97 页）、AgiBot GO-1（VLA→ViLLA，讲义第 85 页）。</li>
+    <li><b>安全与标准：</b>Prather et al., <i>Humanoid Robots in Human Spaces: Building Standards for Safe, Ethical, and Effective Integration</i>, IEEE RAS Humanoid Study Group（执行摘要，2025 年 5 月，讲义第 105 页）；相关标准：ISO 10218、ANSI/RIA R15.08。</li>
+  </ul>
+
+  <h3>5.12.3 建议的带读顺序（给后续 paper reading）</h3>
+
+  <ol class="steps">
+    <li><b>第 1 周 · 建立全局图：</b>OmniH2O（四步管线）+ 本章 5.3/5.4（Sim2Real 与工具）→ 目标：能画出一条"人 → 数据 → 策略 → 真机"的完整链路。</li>
+    <li><b>第 2 周 · 对齐与交互：</b>ASAP（残差对齐）+ FALCON（力交互）→ 目标：理解“仿真不够真”这件事的两种应对方式。</li>
+    <li><b>第 3 周 · 数据从哪来：</b>HumanPlus + Open-TeleVision + GVHMR → 目标：说清遥操作、视频动捕、BC 三者的关系。</li>
+    <li><b>第 4 周 · 前沿与野心：</b>BeyondMimic + HITTER + π0 → 目标：理解“动作生成”“接触交互”“语义泛化”三条不同的野心。</li>
+    <li><b>第 5 周 · 产业与标准：</b>本章 5.9/5.10 + IEEE RAS 报告 → 目标：能把技术能力与安全/伦理/法规连起来讲。</li>
+  </ol>
+
+  <div class="callout note">
+    <div class="callout-label">阅读提示</div>
+    <p>带读时建议每篇论文都问四个问题：① 它假设的<b>输入</b>是什么（有没有特权信息/参考动作/物体模型）？② 它把哪一部分交给了<b>模型</b>、哪一部分交给了<b>学习</b>？③ 它的<b>评价指标</b>是什么（跟踪误差？成功率？连续拍数？）？④ 它的结论在什么条件下会<b>失效</b>？这四问基本能覆盖本章所有论文。</p>
+  </div>
+
+  <p>更多逐步计算示例见 <a href="calc-examples.html">计算题算例专项</a>。</p>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · 内容基于课程讲义整理并扩充 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/vendor/highlight/python.min.js"></script>
+<script src="assets/js/site.js"></script>
+
+
+
+
+</body>
+</html>

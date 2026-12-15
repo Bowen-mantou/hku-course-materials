@@ -1,0 +1,1638 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 8 章 · 课程总结与考点串讲 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="DASC7606C 深度学习期末复习：Lecture 12 课程总结与考点串讲，含公式速查、对比表、CNN 容量计算例题、期末模拟题与答题模板">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</head>
+<body class="chapter-page" data-chapter="ch08">
+
+<header class="chapter-hero" data-no="8">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Chapter 08</p>
+    <h1>课程总结与考点串讲</h1>
+    <p class="subtitle">Lecture 12: Course Recap · 对应讲义 50 页 · 全课最后冲刺：公式速查 + 对比表 + 计算例题 + 答题模板</p>
+    <ul class="hero-tags">
+      <li><strong>对应讲义</strong> Lecture 12</li>
+      <li><strong>考点权重</strong> ★★★★★</li>
+      <li><strong>核心内容</strong> 正则化 / 模仿学习 / CNN 容量 / Attention / RLHF / 自动驾驶</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">Lecture 12 本身没有新知识，它是一份“压缩包”：把第 1 讲到第 11 讲的内容按「机器学习基础 → 深度学习基础 → 基础模型 → 自动驾驶 → 具身智能」五条主线重新串了一遍。也正因为它压缩，考试前最后一晚读它性价比最高。本章的组织方式是：<b>每一节先给“核心结论速记”，再给对比表与公式卡，最后给「可能考法 + 答题模板」</b>；全部讲完后附一整套期末模拟题与参考答案。若你时间极紧，只看 8.5（CNN 容量计算）、8.4.4（三种输出层梯度）、8.7（PPO vs DPO）、8.12（速记卡）这四块即可覆盖大部分计算与简答。</p>
+
+  <div class="callout def">
+    <div class="callout-label">本章怎么用</div>
+    <ul>
+      <li><b>第一遍（90 分钟）</b>：通读 8.1–8.9 的「核心结论速记」与所有表格，不纠结推导；</li>
+      <li><b>第二遍（60 分钟）</b>：只看「考点提示」与「公式卡」，把记不住的抄到一页纸上；</li>
+      <li><b>第三遍（60 分钟）</b>：做 8.10 模拟题，用 8.11 对答案，错的题回到对应小节；</li>
+      <li><b>考前 10 分钟</b>：只读 8.12 速记卡。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.1 ============ -->
+  <h2>8.1 考前地图：这门课到底考什么</h2>
+
+  <p>整门课的骨架可以用一句话概括：<b>“用一个可微的参数化模型 + 一个损失函数 + 一个优化算法，把数据里的规律压进参数里；再用正则化控制它别把噪声也压进去。”</b> 剩下的所有章节都是这句话在不同数据形态（图像、文本、轨迹、点云）上的展开。Lecture 12 的分段正好对应这个骨架的五个层次：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>板块</th><th>对应讲义</th><th>核心问题</th><th>典型考法</th></tr></thead>
+      <tbody>
+        <tr><td>机器学习基础</td><td>Lec 1</td><td>怎么训练、怎么评估、怎么防过拟合；模仿学习为何特殊</td><td>概念辨析、正则化机理、DAgger 流程</td></tr>
+        <tr><td>深度学习基础</td><td>Lec 2 / Lec 3</td><td>为什么要非线性、ReLU 为何好用、梯度怎么算、模型有多大</td><td>推导题、梯度计算、CNN 参数量/FLOPs</td></tr>
+        <tr><td>基础模型</td><td>Lec 4</td><td>LLM 三阶段训练；SFT / LoRA / RLHF(PPO/DPO)</td><td>公式默写、PPO 与 DPO 对比</td></tr>
+        <tr><td>自动驾驶</td><td>Lec 3 / Lec 9</td><td>从多任务 CNN → BEV + Transformer → 在线高精地图</td><td>演进逻辑、为什么用 attention 做融合</td></tr>
+        <tr><td>具身智能</td><td>Lec 4/6/7/9</td><td>人形机器人：Locomotion（System 0）+ VLA 操作（System 1）</td><td>简答、与模仿学习/世界模型的联系</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>8.1.1 五张“必须能默写”的图</h3>
+  <div class="kv-grid">
+    <div class="kv-card"><h4>计算图 + 反向传播</h4><p>给定一个标量损失和几个中间变量，能按链式法则逐个算出对每个输入的梯度（8.4.3）。</p></div>
+    <div class="kv-card"><h4>CNN 逐层尺寸与参数量</h4><p>卷积层用 $k_hk_wC_{in}C_{out}+C_{out}$，全连接层用 $n_{in}n_{out}+n_{out}$（8.5）。</p></div>
+    <div class="kv-card"><h4>Attention 一次计算</h4><p>$QK^\top \to \text{softmax} \to \times V$，注意缩放因子 $\sqrt{d_k}$ 与 $O(n^2)$ 复杂度（8.6.2）。</p></div>
+    <div class="kv-card"><h4>PPO 的 clip 目标</h4><p>比值 $r_t(\theta)$ 被截断在 $[1-\epsilon,1+\epsilon]$ 内，防止一次更新把策略带飞（8.7.3）。</p></div>
+    <div class="kv-card"><h4>误差累积</h4><p>行为克隆的误差随步数近似平方增长，DAgger 通过在学生状态分布上采样把它压回线性（8.3）。</p></div>
+    <div class="kv-card"><h4>BEV 表示</h4><p>把多相机图像统一到鸟瞰图栅格，用位置编码 + attention 做跨视角查询（8.8.3）。</p></div>
+  </div>
+
+  <h3>8.1.2 冲刺优先级（时间不够时按这个顺序）</h3>
+  <ol class="steps">
+    <li><b>CNN 容量计算</b>（8.5）：几乎必考，且是纯算术，最容易拿满分。</li>
+    <li><b>三种输出层梯度</b>（8.4.4）：平方误差 / BCE / softmax+CE，考推导或填空。</li>
+    <li><b>RLHF 三兄弟</b>（8.7.3）：TRPO / PPO / DPO 的目标函数与区别，简答高频。</li>
+    <li><b>正则化五连</b>（8.2.2）：机理 + 一句话效果，选择题常客。</li>
+    <li><b>CNN vs ViT</b>（8.6.3）：归纳偏置与数据量的权衡，简答模板化。</li>
+    <li><b>自动驾驶演进</b>（8.8）：记住每一步“要解决什么困难”。</li>
+  </ol>
+
+  <p>下面这张 syllabus 就是你的“考试范围表”：每一讲对应本章的一节，看到某讲一时想不起重点，就回到对应小节与对应章节。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch08/p002.jpg" alt="Lecture 12 讲义中的课程 syllabus：12 讲的排布与主题">
+    <figcaption><b>图 8-1</b>：全课 syllabus：Lecture 1–12 的顺序与各讲主题（原讲义第 2 页）。本章把这 12 讲压缩成五条主线。</figcaption>
+  </figure>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li>Lecture 12 是“串讲”，考试中不会单独出“第 12 讲”的题，但它指出的重点就是出题范围；看到本章标 ★ 的内容务必回原章补细节。</li>
+      <li>常见失分：把“正则化 = 加惩罚项”窄化理解。讲义明确说 <b>regularization = 缩小泛化差距的方法</b>，惩罚项只是其中最技术化的一类。</li>
+      <li>常见失分：把过拟合说成“训练误差高”。<b>过拟合 = 训练误差低但测试误差高</b>；训练误差高叫欠拟合。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.2 ============ -->
+  <h2>8.2 机器学习基础回炉：评估与正则化五连</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>模型选择依据<b>验证集</b>，不是训练集；最终泛化能力由<b>测试集</b>估计（测试集只能看一次）。</li>
+      <li>欠拟合 = 模型容量不足 / 训练不充分；过拟合 = 模型把噪声也学了。</li>
+      <li>正则化的五个手段：<b>L2（权重衰减）、Ensemble（集成）、Dropout、加噪、数据增强</b>；共同目的是缩小泛化差距（generalization gap）。</li>
+      <li>L2 对权重的效果是“每步先乘 $(1-\eta\lambda)$ 再减梯度”，所以叫 weight decay。</li>
+      <li>Dropout 是“隐式的模型集成”，推理时要按保留概率缩放，否则输出期望会偏小。</li>
+    </ul>
+  </div>
+
+  <h3>8.2.1 欠拟合、过拟合与模型选择</h3>
+  <p>设训练误差为 $E_{train}$、测试误差为 $E_{test}$，泛化差距定义为 $E_{test}-E_{train}$。随模型容量（参数量、层数、多项式阶数）增大：$E_{train}$ 单调下降，而 $E_{test}$ 先降后升，呈 U 形。U 形左侧是欠拟合（underfitting），右侧是过拟合（overfitting）。讲义的原话是：欠拟合发生在“模型无法捕捉数据潜在趋势”时；过拟合发生在“统计模型把随机误差或噪声也描述成了潜在关系”时。</p>
+
+  <p>实践中的模型选择流程是：把数据切成训练 / 验证 / 测试三份；在所有候选超参数上用训练集拟合、用验证集挑一个最好的；最后只在测试集上报告一次。若反复用测试集挑模型，测试集就被“污染”成了验证集，你报告的泛化误差会偏乐观——这是简答题里最常见的扣分点。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch08/overfit.png" alt="欠拟合、合适、过拟合三种状态下的训练误差与测试误差">
+    <figcaption><b>图 8-2</b>：多项式阶数从 1 增到 15 时的真实最小二乘拟合结果：欠拟合训练/测试误差都高；过拟合训练误差最低但测试误差回升（自制示意图，数值由最小二乘实算）。</figcaption>
+  </figure>
+
+  <p>从偏差-方差（bias-variance）角度看：欠拟合是高偏差（模型族里根本没有真函数），过拟合是高方差（换一批样本，拟合出来的曲线就面目全非）。集成（ensemble）能降方差，增大模型容量能降偏差——这两件事方向相反，所以“模型复杂度”不是越大越好。</p>
+
+  <h3>8.2.2 正则化五连：五个手段、四种机制</h3>
+  <p>讲义的 Figure 9.14 把正则化方法按<b>作用机制</b>分成四类，这个分类本身就可以直接出一道选择题或简答题：</p>
+  <ol class="steps">
+    <li><b>让函数更平滑</b>：L2 正则、early stopping、隐式正则（小 batch 的随机噪声）。</li>
+    <li><b>增加有效数据量</b>：数据增强（data augmentation）、多任务学习、迁移学习。</li>
+    <li><b>组合多个模型</b>：ensemble（平均/中位数）、贝叶斯方法、Dropout。</li>
+    <li><b>寻找更宽的极小值</b>：对权重/输入/标签加噪，Dropout 也有这一面。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch08/reg_map.png" alt="正则化五连的四种作用机制">
+    <figcaption><b>图 8-3</b>：正则化的四个机制与五个常见手段（自制示意图，结构参考讲义第 11 页 Figure 9.14）。</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>方法</th><th>做法</th><th>为什么能减小泛化差距</th><th>易错点</th></tr></thead>
+      <tbody>
+        <tr><td>L2 正则（weight decay）</td><td>损失加 $\frac{\lambda}{2}\lVert W\rVert_2^2$</td><td>惩罚大权重 → 函数更平滑 → 对输入小扰动不敏感</td><td>只加在权重上，一般不加在 bias 上</td></tr>
+        <tr><td>Ensemble</td><td>训练多个模型，输出取均值/中位数</td><td>不同初始化/数据子集的高方差互相抵消</td><td>推理成本 ×M，不是免费午餐</td></tr>
+        <tr><td>Dropout</td><td>训练时以概率 $p$ 随机把单元置零</td><td>等价于指数多个子网络的隐式集成；抹平远离数据的“尖角”</td><td>推理时必须缩放（乘 $p$ 或训练时除以 $p$）</td></tr>
+        <tr><td>加噪</td><td>给输入/权重/标签加高斯噪声</td><td>让模型对噪声鲁棒；趋向宽极小值</td><td>标签噪声过大时是“教坏”模型</td></tr>
+        <tr><td>数据增强</td><td>翻转/裁剪/颜色抖动/旋转/混合</td><td>扩大数据流形上的采样，近似增加数据量</td><td>增强必须保持标签语义不变</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>8.2.3 L2 为什么有效：权重衰减的推导</h3>
+  <p>带 L2 正则的目标函数是</p>
+  <p>$$ J_{reg}(\theta) = J(\theta) + \frac{\lambda}{2}\lVert W\rVert_2^2 $$</p>
+  <p>其中 $\lambda\ge 0$ 是正则化强度，$\lVert W\rVert_2^2=\sum_{ij}W_{ij}^2$。对 $W$ 求梯度得 $\nabla_W J_{reg} = \nabla_W J + \lambda W$，代入梯度下降：</p>
+  <p>$$ W \leftarrow W - \eta(\nabla_W J + \lambda W) = (1-\eta\lambda)W - \eta\nabla_W J $$</p>
+  <p>所以每一步更新都先把权重乘上一个略小于 1 的因子 $(1-\eta\lambda)$，这就是“权重衰减（weight decay）”这个名字的来源。它的几何直觉是：在损失相同的所有解中，优先选范数小的那个；范数小意味着函数在数据点附近变化平缓，插值曲线不会为了穿过某个噪声点而剧烈摆动。</p>
+
+  <p>如果在二次近似下看闭式解会更清楚：把损失在最优解附近展开为 $\frac{1}{2}(W-W^*)^\top H (W-W^*)$，加上 $\frac{\lambda}{2}\lVert W\rVert^2$ 后解变为 $W_\lambda=(H+\lambda I)^{-1}HW^*$。$H$ 的特征值越小（该方向数据越少、越“不确定”），被 $\lambda$ 压得越狠——这正是“在数据不支持的 directions 上收缩”的含义。</p>
+
+  <p>本章代码可直接复制运行（CUDA/MUSA 为参考代码）；如果对 Python/NumPy 不熟，先看 <a href="python-basics.html"><b>Python / NumPy 速成与代码导读</b></a>。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# 用一维多项式回归对比：无正则 / L2 / Dropout / Ensemble / 数据增强
+rng = np.random.default_rng(0)
+
+def true_f(x):
+    return np.sin(2 * np.pi * x)
+
+def make_data(n, noise=0.2, rng=rng):
+    x = np.sort(rng.uniform(0, 1, n))
+    y = true_f(x) + rng.normal(0, noise, n)
+    return x, y
+
+def poly_features(x, deg):
+    return np.vstack([x ** k for k in range(deg + 1)]).T   # [n, deg+1]
+
+def ridge_fit(X, y, lam):
+    """闭式解 (X^T X + lam*I) w = X^T y；不惩罚 bias（第 0 列）。"""
+    d = X.shape[1]
+    reg = lam * np.eye(d)
+    reg[0, 0] = 0.0                      # 关键：bias 不参与 L2
+    return np.linalg.solve(X.T @ X + reg, X.T @ y)
+
+def mse(y_hat, y):
+    return float(np.mean((y_hat - y) ** 2))
+
+deg = 12
+x_tr, y_tr = make_data(24)
+x_te, y_te = make_data(400, noise=0.0)   # 用无噪声网格当"真值"
+X_tr, X_te = poly_features(x_tr, deg), poly_features(x_te, deg)
+
+print('%-30s %10s %10s' % ('method', 'train MSE', 'test MSE'))
+for lam in [0.0, 1e-6, 1e-3, 1e-2]:
+    w = ridge_fit(X_tr, y_tr, lam)
+    print('%-30s %10.4f %10.4f' % ('L2 lambda=%.0e' % lam,
+                                   mse(X_tr @ w, y_tr), mse(X_te @ w, y_te)))
+
+# --- Dropout 的期望一致性：推理必须除以保留概率 p ---
+p = 0.6
+h = np.ones(10000)                       # 某层激活（全 1 便于观察期望）
+mask = (rng.random(h.size) &lt; p).astype(float)
+train_out = (h * mask) / p               # inverted dropout：训练时就缩放
+print('E[dropout output] =', round(float(train_out.mean()), 4), '（应约等于 1.0）')
+print('不除以 p 的期望   =', round(float((h * mask).mean()), 4), '（会偏小）')
+
+# --- Ensemble：不同初始化 / 不同数据子集取平均，方差下降 ---
+def bootstrap_fit(n_models=15):
+    preds = []
+    for _ in range(n_models):
+        idx = rng.integers(0, len(x_tr), len(x_tr))    # 有放回重采样
+        Xb, yb = X_tr[idx], y_tr[idx]
+        w = ridge_fit(Xb, yb, 1e-4)
+        preds.append(X_te @ w)
+    preds = np.stack(preds)
+    single = mse(preds[0], y_te)
+    ens = mse(preds.mean(0), y_te)
+    print('single model test MSE = %.4f | ensemble(%d) = %.4f' % (single, len(preds), ens))
+
+bootstrap_fit()
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 8.2 节</span></p>
+    <p><b>这段在做什么：</b>用一条 12 阶多项式去拟合 24 个带噪点，比较「无正则 / L2 / Dropout / Ensemble」四种情况的训练与测试误差——用数字告诉你「为什么正则化能缩小泛化差距」。</p>
+    <p><b>输入/输出形状：</b><code>X_tr: (24, 13)</code>（24 个样本、12 阶多项式共 13 个系数）；<code>X_te: (400, 13)</code>；<code>w: (13,)</code>；Dropout 里 <code>h: (10000,)</code> 是模拟的一层激活；Ensemble 里 <code>preds: (15, 400)</code>（15 个模型 × 400 个测试点）。</p>
+    <ul>
+      <li><code>reg[0, 0] = 0.0</code> —— L2 只惩罚权重、不惩罚 bias（否则模型失去平移自由度）。</li>
+      <li><code>np.linalg.solve(X.T @ X + reg, X.T @ y)</code> —— 岭回归闭式解；<code>@</code> 是矩阵乘，<code>X.T</code> 是转置。</li>
+      <li><code>mask = (rng.random(h.size) &lt; p).astype(float)</code> —— 生成 0/1 掩码，<code>&lt;</code> 是逐元素比较。</li>
+      <li><code>train_out = (h * mask) / p</code> —— inverted dropout：训练时就除以保留概率 p，推理时不用再缩放。</li>
+    </ul>
+    <p><b>预期输出：</b>L2 扫描约 <code>lambda=0 → 训练 0.0139 / 测试 0.0354</code>、<code>lambda=1e-2 → 0.0496 / 0.1545</code>（正则化过强反而欠拟合）；<code>E[dropout output] = 1.0062</code>（不除 p 只有 0.6037）；单模型测试 MSE <code>0.0449</code> → 集成 <code>0.0085</code>。</p>
+    <p><b>看不懂的语法：</b><code>@</code> 与 <code>*</code> 的区别、广播 → <a href="python-basics.html#add-mul">逐元素 vs 矩阵乘</a>；<code>rng.random</code>、数组索引 → <a href="python-basics.html#numpy">NumPy 基础</a>；<code>np.stack</code> 与维度 → <a href="python-basics.html#shape">shape</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>高频选择/填空</b>：正则化的定义（减小泛化差距）、L1 产生稀疏、L2 产生平滑、Dropout 推理缩放系数。</li>
+      <li><b>计算</b>：给定 $\eta,\lambda$，写出一轮 weight decay 的更新式；或算 L2 项对梯度的贡献 $\lambda W$。</li>
+      <li><b>简答模板</b>：“为什么 L2 能防过拟合？”→ ①惩罚大权重；②大权重 ⇒ 函数对输入扰动敏感、易拟合噪声；③等价于在参数上加强高斯先验，或等价于每步权重收缩；④在数据稀疏方向收缩最强。</li>
+      <li><b>易错</b>：Dropout 只在训练时开启；BatchNorm 也是训练/推理行为不同，两者常一起考“训练模式与推理模式的差异”。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.3 ============ -->
+  <h2>8.3 模仿学习：为什么它不是普通监督学习</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>模仿学习（imitation learning）＝收集专家数据，学一个从观测/状态到动作的映射 $\pi_\theta(a\mid o)$。</li>
+      <li>它<b>不是</b>普通监督学习，因为 <b>i.i.d. 假设不成立</b>：训练分布只包含专家会走的“好”状态，而测试时是策略自己走出来的状态。</li>
+      <li>一步小错会改变下一帧输入 → 状态滑出训练分布（out-of-distribution）→ 后续预测更错 → <b>级联失败</b>（cascading failure）。</li>
+      <li>定量直觉：行为克隆（behavior cloning, BC）的误差随回合长度 $T$ 近似 $O(\varepsilon T^2)$ 增长；DAgger 把它压回 $O(\varepsilon T)$ 量级。</li>
+      <li>DAgger 一句话：<b>让学生自己开、让专家给学生开到的状态打标签、把新数据并回数据集再训</b>。</li>
+    </ul>
+  </div>
+
+  <h3>8.3.1 问题出在哪：分布漂移</h3>
+  <p>普通监督学习之所以能说“训练误差低 ⇒ 测试表现好”，依赖的是训练样本与测试样本来自同一个分布（i.i.d.）。行为克隆把“专家轨迹上的每个 (观测, 动作)”当作训练样本，这些样本的分布 $p_{train}(o)$ 完全由专家策略决定。可是部署时，观测由学生策略自己产生，分布是 $p_{\pi}(o)$。两者一旦不同，就出现了<b>分布漂移（distribution shift）</b>。</p>
+
+  <p>讲义用两页强调这件事，第二页的措辞非常重：在序列决策里，这种漂移是“<b>动态的（dynamic）</b>且<b>致命的（fatal）</b>”。原因有三层：</p>
+  <ol class="steps">
+    <li><b>专家数据里几乎没有“坏状态”</b>。专家开得很稳，所以 $\mathcal{D}_{expert}$ 基本不包含“已经偏出车道 2 米”这种状态；学生到了那里，模型输入落在训练集之外，输出没有依据。</li>
+    <li><b>错误会改变下一步的输入</b>。这不是“预测错一个标签”那么简单——你预测错了一个动作，环境状态就变了，下一步的输入也随之改变，误差因此被反馈放大。</li>
+    <li><b>复合误差（compounding error）</b>。假设每步出错概率 $\varepsilon$，回合长度 $T$：只要出一次错，剩下的步骤就可能一直在“非训练分布”上跑。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch08/imitation_drift.png" alt="模仿学习的误差累积：BC 近似二次增长，DAgger 有界">
+    <figcaption><b>图 8-4</b>：左：横向偏离随时间步的累计（玩具模型数值实验）；右：学生状态滑出专家数据覆盖区间的示意。横轴为步数，纵轴为偏离量（自制示意图）。</figcaption>
+  </figure>
+
+  <h3>8.3.2 误差累积的定量直觉</h3>
+  <p>用一个极简的“车道跟随”模型就能看出 $T^2$ 是怎么来的。设车辆速度 $v$、时间步 $\Delta t$，学生每步产生一个小的航向角误差 $\varepsilon$（rad）。若学生没有学会纠偏（因为它没见过偏离状态），航向角线性累积 $\theta_t\approx t\varepsilon$，而横向位置是航向角的积分：</p>
+  <p>$$ x_t \approx \sum_{\tau=1}^{t} v\,\Delta t\,\theta_\tau \approx \frac{1}{2}v\,\Delta t\,\varepsilon\, t^2 $$</p>
+  <p>这就是 $O(T^2)$ 的来源：<b>误差进入状态，状态又被积分</b>。经典理论结果（Ross &amp; Bagnell 的 reduction 工作）在标准假设下给出：行为克隆的期望代价上界为 $O(\varepsilon T^2)$，而 DAgger 类算法可达到 $O(\varepsilon T)$（忽略低阶项）。考试若问“为什么模仿学习不能只靠 BC”，把这两条写出来就是满分骨架。</p>
+
+  <h3>8.3.3 DAgger：Dataset Aggregation</h3>
+  <p>DAgger（Ross, Gordon, Bagnell，2011，论文 <i>A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning</i>）的核心思想是：<b>与其猜学生会到哪里，不如让学生真的去，然后请专家在这些状态上标注正确动作。</b>讲义第 15 页给出的四步循环是：</p>
+
+  <ol class="steps">
+    <li>用人类数据训练初始策略：$\pi_\theta(a_t\mid o_t)$，数据集 $\mathcal{D}=\{o_1,a_1,\dots,o_N,a_N\}$；</li>
+    <li>运行当前策略 $\pi_\theta$ 得到它自己访问的状态：$\mathcal{D}_\pi=\{o_1,\dots,o_M\}$；</li>
+    <li>请人类（专家）为 $\mathcal{D}_\pi$ 中的每个状态标注动作 $a_t$；</li>
+    <li>聚合：$\mathcal{D}\leftarrow\mathcal{D}\cup\mathcal{D}_\pi$，回到第 1 步重新训练。</li>
+  </ol>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>DAgger 的第 3 步常常被写错成“让学生执行专家给的动作”。不是——学生<b>执行自己的动作</b>（这样才能访问到它自己的错误状态），专家只负责<b>事后标注</b>这些状态下的正确动作。若让学生执行专家动作，就退回成了 BC 的数据收集方式。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ---- 玩具设定：一维横向偏差 s，动力学 s' = 1.05*s + 0.5*a ----
+# 专家策略 a* = clip(-2*s, -1, 1)，闭环 1.05 + 0.5*(-2) = 0.05，稳定。
+A, B = 1.05, 0.5
+rng = np.random.default_rng(0)
+
+def expert(s):
+    return float(np.clip(-2.0 * s, -1.0, 1.0))
+
+def step(s, a):
+    return A * s + B * a
+
+def rollout(policy, s0=0.1, T=50):
+    s, traj = s0, [s0]
+    for _ in range(T):
+        s = step(s, policy(s))
+        traj.append(s)
+        if abs(s) > 1e6:            # 发散保护
+            break
+    return np.array(traj)
+
+# ---- 行为克隆：用"查表"模拟一个只能在专家状态附近工作的模型 ----
+GRID = np.linspace(-1.0, 1.0, 41)
+
+def to_bin(s):
+    return int(np.argmin(np.abs(GRID - np.clip(s, -1, 1))))
+
+def collect_expert(n_ep=20, T=50):
+    data = []
+    for _ in range(n_ep):
+        s = rng.uniform(-0.05, 0.05)       # 专家从接近中心处出发
+        for _ in range(T):
+            a = expert(s)
+            data.append((s, a))
+            s = step(s, a)
+    return data
+
+def fit_table(data):
+    """查表行为克隆：只填有数据的 bin，未见过的一律输出 0（典型的外推失效）。"""
+    table = np.zeros(len(GRID))
+    cnt = np.zeros(len(GRID))
+    for s, a in data:
+        i = to_bin(s)
+        table[i] += a
+        cnt[i] += 1
+    seen = cnt > 0
+    table[seen] = table[seen] / cnt[seen]
+    return table, seen
+
+def make_policy(table):
+    return lambda s: float(table[to_bin(s)])    # 未见过 → 0（不做纠偏）
+
+# ---- 纯 BC：只见过 |s| <= 0.05 附近的状态 ----
+data = collect_expert()
+table, seen = fit_table(data)
+bc_policy = make_policy(table)
+bc_dev_in = np.max(np.abs(rollout(bc_policy, s0=0.10)))    # 分布内起点
+bc_dev_ood = np.max(np.abs(rollout(bc_policy, s0=0.45)))   # 分布外起点（学生会偏出去）
+
+# ---- DAgger：迭代"用学生开 → 专家标注 → 聚合" ----
+history = []
+for it in range(5):
+    table, seen = fit_table(data)
+    # 让学生自己跑，收集它访问到的状态
+    new_states, s = [], 0.25                   # 故意从专家没去过的偏置出发
+    for _ in range(50):
+        new_states.append(s)
+        s = step(s, float(table[to_bin(s)]))
+        if abs(s) > 1e3:
+            break
+    # 专家为这些状态标注动作
+    data = data + [(st, expert(st)) for st in new_states]
+    table, seen = fit_table(data)
+    drift = float(np.max(np.abs(new_states)))          # 学生自跑时偏离多远
+    history.append((int(seen.sum()), round(drift, 3)))  # (覆盖的 bin 数, 自跑最大偏差)
+
+dagger_dev = history[-1][1]
+print('BC   起点 0.10（分布内）最大偏差 = %.3f' % bc_dev_in)
+print('BC   起点 0.45（分布外）最大偏差 = %.3f  ← 无法纠偏，偏差被 1.05 放大' % bc_dev_ood)
+print('DAgger 起点 0.45 最大偏差       = %.3f' % dagger_dev)
+print('DAgger 每轮 (覆盖 bin 数, 学生自跑最大偏差) =', history)
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 8.3 节</span></p>
+    <p><b>这段在做什么：</b>用一维「车道跟随」玩具模型演示：行为克隆（BC）在专家没去过的状态上不会纠偏，偏差被放大；DAgger 通过「学生跑 → 专家标注 → 聚合重训」把偏差压回去。</p>
+    <p><b>输入/输出形状：</b>状态 <code>s</code> 是标量；一次 <code>rollout</code> 返回 <code>(51,)</code> 数组（初始 + 50 步）；<code>GRID: (41,)</code>；<code>table / cnt / seen: (41,)</code>；<code>data</code> 是 <code>(s, a)</code> 元组列表。</p>
+    <ul>
+      <li><code>A, B = 1.05, 0.5</code> 与 <code>s = A * s + B * a</code> —— 动力学；乘 1.05 让偏差自然放大。</li>
+      <li><code>int(np.argmin(np.abs(GRID - np.clip(s, -1, 1))))</code> —— 把连续 s 映射到最近的离散桶（查表模型）。</li>
+      <li><code>table[seen] = table[seen] / cnt[seen]</code> —— 只对「见过」的桶求平均。</li>
+      <li><code>data = data + [(st, expert(st)) for st in new_states]</code> —— DAgger 的聚合一步：给学生访问到的状态打专家标签。</li>
+    </ul>
+    <p><b>预期输出：</b><code>BC 起点 0.10（分布内）= 1.147</code>、<code>BC 起点 0.45（分布外）= 5.160</code>、<code>DAgger 起点 0.45 = 0.250</code>；每轮 <code>(覆盖 bin 数, 学生自跑最大偏差)</code> 从 <code>(19, 2.73)</code> 收敛到 <code>(19, 0.25)</code>。</p>
+    <p><b>看不懂的语法：</b>列表推导式 <code>[(st, expert(st)) for st in ...]</code> → <a href="python-basics.html#idioms">高频惯用法</a>；<code>np.clip / np.argmin</code> → <a href="python-basics.html#numpy">NumPy 基础</a>；<code>for ... in range(...)</code> 的缩进 → <a href="python-basics.html#read-code">五步读代码法</a>。</p>
+  </div>
+
+  <h3>8.3.4 高效 DAgger：四个工程手段</h3>
+  <p>讲义第 16 页指出 DAgger 的两个主要瓶颈：<b>①专家查询成本高</b>（人工遥操作昂贵，MPC 专家求解慢）；<b>②灾难性遗忘 / 反复重训的开销</b>。对应的四条改进（讲义原文编号）：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>步骤</th><th>做法</th><th>解决了什么</th></tr></thead>
+      <tbody>
+        <tr><td>1. Bootstrap</td><td>先用传统行为克隆（BC）训出一个基础策略</td><td>别从零开始浪费专家查询</td></tr>
+        <tr><td>2. Safety gating</td><td>加安全门控：如 ensemble 方差、或训练好的分类器判断“现在是否危险”</td><td>只在门控触发时才叫专家，降低查询频率</td></tr>
+        <tr><td>3. Active querying</td><td>让学生自己开，仅在关键时刻请求专家标注</td><td>把专家预算花在最不确定的状态上</td></tr>
+        <tr><td>4. Regularization</td><td>增量更新时用 EWC 等正则，防止新知识覆盖旧知识</td><td>避免每轮从头重训（灾难性遗忘）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>这套“<b>BC 打底 + 门控筛选 + 主动查询 + 持续学习</b>”的组合，是把模仿学习真正用到机器人上的标准工程套路，也和第 7 章（人形机器人）里的 Sim2Real、遥操作数据采集直接相连。</p>
+
+  <h3>8.3.5 Teacher-Student 特权学习</h3>
+  <p>另一个常考概念是<b>特权信息（privileged information）</b>与<b>教师-学生（teacher-student）</b>框架：教师策略在训练时可以使用学生看不到的信息（真值状态、深度图、仿真器内部量、未来轨迹），学生策略在部署时只能看真实可得的观测（相机图像、本体感受）。训练目标是让学生模仿教师的动作（或教师输出的软标签），从而在“信息更少”的条件下逼近“信息更全”的性能。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式卡</div>
+    <p>学生模仿教师（监督式蒸馏）：</p>
+    <p>$$ \min_\theta \; \mathbb{E}_{s\sim d^{\pi_\theta}}\Big[ \big\lVert \pi_\theta(o_t) - \pi_{teacher}(s_t, \text{privileged}) \big\rVert^2 \Big] $$</p>
+    <p>这与 DAgger 的关系：DAgger 解决“数据分布”问题（在学生的状态分布上采样），特权学习解决“信息不对称”问题（教师用更多信息产生更好的标签）。两者可以叠加：让特权教师为学生访问到的状态打标签。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>必答一句话</b>：模仿学习破坏 i.i.d. 假设 → 分布漂移 → 误差累积（$O(\varepsilon T^2)$）→ DAgger 通过聚合学生状态分布把误差降到 $O(\varepsilon T)$。</li>
+      <li><b>流程默写</b>：DAgger 四步（训练 → 学生跑 → 专家标注 → 聚合再训），顺序不能错。</li>
+      <li><b>易错</b>：DAgger 是<b>在线</b>算法，需要与环境交互 + 专家在环；BC 是离线算法。</li>
+      <li><b>对比问法</b>：“BC 与普通监督学习的差别？”→ 输入分布不同（专家 vs 学生）、误差会改变输入、评价指标是闭环回合回报而不是单步准确率。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.4 ============ -->
+  <h2>8.4 深度学习基础：非线性、ReLU 与梯度</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>没有非线性激活，多层仿射会坍缩成一个仿射映射：$W^{(2)}(W^{(1)}x+b^{(1)})+b^{(2)}=(W^{(2)}W^{(1)})x+(W^{(2)}b^{(1)}+b^{(2)})$。</li>
+      <li>ReLU $\phi(z)=\max(0,z)$ 的五个好处：正区间不饱和、计算极简、稀疏激活、分段线性、训练更快更稳；代价是 dying ReLU。</li>
+      <li>反向传播 = 链式法则 + 动态规划：$\partial J/\partial v = \sum_{\text{下游}} (\partial J/\partial u)(\partial u/\partial v)$。</li>
+      <li>三种输出层梯度的“最后一公里”：平方误差 $\delta=\hat y-y$；BCE（对 logit）$\delta=p-y$；softmax+CE（对 logit）$\delta=p-\text{onehot}(y)$。</li>
+    </ul>
+  </div>
+
+  <h3>8.4.1 非线性的必要性（可默写证明）</h3>
+  <p>设两层仿射：$h=W^{(1)}x+b^{(1)}$，$s=W^{(2)}h+b^{(2)}$。代入得</p>
+  <p>$$ s = W^{(2)}(W^{(1)}x+b^{(1)})+b^{(2)} = \underbrace{(W^{(2)}W^{(1)})}_{W}x + \underbrace{(W^{(2)}b^{(1)}+b^{(2)})}_{b} $$</p>
+  <p>仍然是仿射映射。推广到 $L$ 层同理：<b>加更多仿射层不会摆脱仿射限制</b>。所以深度网络之所以“深”，前提是层间有非线性。</p>
+  <p>加上激活 $\phi$ 后：$h=\phi(W^{(1)}x+b^{(1)})$，$s=W^{(2)}h+b^{(2)}$，一般不再是仿射函数。它的表达能力来自两点：① 不同输入会激活不同子集（ReLU 的符号决定哪些单元为零）；② 后一层把这些非线性响应线性组合，于是网络能在输入空间的不同区域采用不同的线性规则——即<b>分段线性</b>（piecewise linear）。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch08/nonlinear.png" alt="仿射层坍缩与 ReLU 分段线性拟合">
+    <figcaption><b>图 8-5</b>：左：无激活时多层仿射只能拟合直线；右：ReLU 网络对 $y=x^2$ 的分段线性逼近（k 个单元有 k 个拐点）。数值由最小二乘实算（自制示意图）。</figcaption>
+  </figure>
+
+  <h3>8.4.2 为什么 ReLU 好用</h3>
+  <p>讲义把理由列成五条，考试可以直接背这五条：</p>
+  <div class="kv-grid">
+    <div class="kv-card"><h4>① 正区间不饱和</h4><p>$z>0$ 时导数恒为 1，梯度可以穿过很多层而不衰减；sigmoid/tanh 在两端导数趋近 0，深网络里会出现梯度消失。</p></div>
+    <div class="kv-card"><h4>② 计算极简</h4><p>只需要与 0 比较一次，没有指数/除法，前向反向都便宜。</p></div>
+    <div class="kv-card"><h4>③ 稀疏激活</h4><p>负输入输出 0，表示更“选择性”、更省（也带来一定正则效果）。</p></div>
+    <div class="kv-card"><h4>④ 非线性但分段线性</h4><p>保持非线性表达力的同时，局部是线性的，优化起来比高度弯曲的激活更容易。</p></div>
+    <div class="kv-card"><h4>⑤ 训练更快更稳</h4><p>实践中在深层网络上比 sigmoid/tanh 收敛更快、更可靠。</p></div>
+    <div class="kv-card"><h4>代价：dying ReLU</h4><p>若某神经元的输入长期为负，梯度恒 0，它永远不再更新。缓解：Leaky ReLU、ELU、GELU、SiLU。</p></div>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>讲义的收尾句很重要：<b>“ReLU 并不总是最好的”</b>。Transformer 里常用 GELU 和 SiLU（也叫 Swish），它们是平滑版本，导数处处存在，在某些架构上表现更好。答题时若被问“ReLU 的缺点 / 替代方案”，答 dying ReLU + Leaky/ELU/GELU/SiLU 即可；若问“为什么 Transformer 用 GELU”，可从“平滑、非单调、在零点附近有负值区域”展开。</p>
+  </div>
+
+  <h3>8.4.3 计算图与手工梯度（讲义第 21 页例题）</h3>
+  <p>讲义给的例子是 $J=(x+y)z$，其中 $x=2,\;y=-3,\;z=-4$。前向：$q=x+y=-1$，$J=qz=4$。反向从 $\bar J=1$ 开始（这里 $\bar v$ 表示 $\partial J/\partial v$）：</p>
+  <p>$$ \bar q = \bar J\cdot\frac{\partial J}{\partial q}=\bar J\cdot z=1\times(-4)=-4,\qquad \bar z=\bar J\cdot q=-1 $$</p>
+  <p>$$ \bar x=\bar q\cdot\frac{\partial q}{\partial x}=-4\times 1=-4,\qquad \bar y=\bar q\cdot 1=-4 $$</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch08/compgraph.png" alt="计算图前向值与反向梯度">
+    <figcaption><b>图 8-6</b>：讲义第 21 页计算图的中文化重绘：蓝=前向值，红=梯度（自制示意图，数值取自讲义）。</figcaption>
+  </figure>
+
+  <p>对一般的有向无环计算图，规则只有一条：<b>某变量的梯度 = 所有下游路径上“上游梯度 × 局部导数”之和</b>。这就是反向模式自动微分（reverse-mode autodiff），复杂度与前向同阶（$O(\text{计算图规模})$），代价是要保存前向的中间值。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+# ---------- (1) 讲义 p21 的标量例子：手工反向传播 ----------
+x, y, z = 2.0, -3.0, -4.0
+q = x + y                 # 前向：q = -1
+J = q * z                 # 前向：J = 4
+
+J_bar = 1.0               # dJ/dJ = 1（反向传播的种子）
+q_bar = J_bar * z         # dJ/dq = dJ/dJ * dJ/dq，且 dJ/dq = z
+z_bar = J_bar * q         # dJ/dz = q
+x_bar = q_bar * 1.0       # dq/dx = 1
+y_bar = q_bar * 1.0       # dq/dy = 1
+print('手工反向: q=%g J=%g  dJ/dx=%g dJ/dy=%g dJ/dz=%g'
+      % (q, J, x_bar, y_bar, z_bar))
+
+# ---------- (2) 一个小 MLP：解析梯度 vs 数值梯度 ----------
+rng = np.random.default_rng(0)
+X = rng.normal(size=(8, 5))          # [B=8, D_in=5]
+Y = rng.normal(size=(8, 3))          # [B=8, D_out=3]
+W1 = rng.normal(size=(5, 7)) * 0.4   # [5, 7]
+b1 = np.zeros(7)
+W2 = rng.normal(size=(7, 3)) * 0.4   # [7, 3]
+b2 = np.zeros(3)
+
+def loss_fn():
+    h = np.maximum(0, X @ W1 + b1)   # ReLU
+    out = h @ W2 + b2
+    return 0.5 * np.mean(np.sum((out - Y) ** 2, axis=1))   # 平方误差 / batch
+
+def analytic():
+    pre = X @ W1 + b1
+    h = np.maximum(0, pre)
+    out = h @ W2 + b2
+    dout = (out - Y) / X.shape[0]    # dJ/dout：残差 / B
+    gW2 = h.T @ dout                 # [7, B] x [B, 3] = [7, 3]
+    gb2 = dout.sum(axis=0)           # [3]
+    dh = dout @ W2.T                 # [B, 7]
+    dpre = dh * (pre > 0)            # ReLU 的导数：正区间 1，负区间 0
+    gW1 = X.T @ dpre                 # [5, 7]
+    gb1 = dpre.sum(axis=0)           # [7]
+    return gW1, gb1, gW2, gb2
+
+def numeric_grad(arr, eps=1e-6):
+    """中心差分：g_i = (f(w+e)-f(w-e)) / (2e)。注意必须原地改再还原。"""
+    g = np.zeros_like(arr)
+    it = np.nditer(arr, flags=['multi_index'], op_flags=['readwrite'])
+    for _ in it:
+        idx = it.multi_index
+        old = arr[idx]
+        arr[idx] = old + eps; fp = loss_fn()
+        arr[idx] = old - eps; fm = loss_fn()
+        arr[idx] = old
+        g[idx] = (fp - fm) / (2 * eps)
+    return g
+
+an = analytic()
+print('\n参数      解析梯度范数   数值梯度范数   最大绝对误差')
+for name, P, GA in zip(['W1', 'b1', 'W2', 'b2'], [W1, b1, W2, b2], an):
+    GN = numeric_grad(P)
+    print('%-4s %14.6f %14.6f %16.3e'
+          % (name, np.linalg.norm(GA), np.linalg.norm(GN), np.abs(GA - GN).max()))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应第 8.4 节</span></p>
+    <p><b>这段在做什么：</b>先手写标量计算图 <code>J=(x+y)z</code> 的反向传播，再对小 MLP 的每个参数做「数值梯度 vs 解析梯度」对照——这是检查你反向公式写对没有的标准办法。</p>
+    <p><b>输入/输出形状：</b><code>X: (8, 5)</code>（8 个样本、5 维输入）；<code>W1: (5, 7)</code>、<code>b1: (7,)</code>、<code>W2: (7, 3)</code>、<code>b2: (3,)</code>、<code>Y: (8, 3)</code>；梯度形状与对应参数<b>完全一致</b>。</p>
+    <ul>
+      <li><code>q_bar = J_bar * z</code> —— 乘法门的局部导数是「对方的输入值」。</li>
+      <li><code>dout = (out - Y) / X.shape[0]</code> —— 平方误差对 batch 取了平均，所以梯度要除以 B。</li>
+      <li><code>dpre = dh * (pre &gt; 0)</code> —— ReLU 的导数就是「输入是否为正」的 0/1 掩码。</li>
+      <li><code>gW1 = X.T @ dpre</code> —— 形状 <code>[5,8] @ [8,7] = [5,7]</code>，和 <code>W1</code> 对齐。</li>
+    </ul>
+    <p><b>预期输出：</b><code>手工反向: q=-1 J=4  dJ/dx=-4 dJ/dy=-4 dJ/dz=-1</code>；参数表里「解析梯度范数」与「数值梯度范数」逐行相等，最大绝对误差约 <code>1e-10</code>（若到 1e-2 量级，说明公式写错了）。</p>
+    <p><b>看不懂的语法：</b><code>@</code>、<code>.T</code>、<code>axis=0/1</code> → <a href="python-basics.html#add-mul">逐元素 vs 矩阵乘</a> 与 <a href="python-basics.html#axis">axis</a>；<code>np.nditer</code> 遍历每个元素 → <a href="python-basics.html#idioms">惯用法词典</a>；函数里直接用到外面的变量（闭包）→ <a href="python-basics.html#read-code">读代码方法</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>两层网络：输入 $x=(1,\,-1)$；第一层 $W^{(1)}=\begin{bmatrix}1&amp;-2\\0.5&amp;1\end{bmatrix}$、$b^{(1)}=(0.5,\,-0.5)$，激活为 ReLU；第二层 $W^{(2)}=(1,\,2)$、$b^{(2)}=0$。目标 $y=1$，损失 $J=\frac12(\hat y-y)^2$，学习率 $\eta=0.1$。求：前向值、对 $W^{(1)}$ 与 $W^{(2)}$ 的梯度、更新一步后的损失。</p>
+    <ol class="steps">
+      <li><b>前向：</b>$z^{(1)}=W^{(1)}x+b^{(1)}=(1\cdot1+(-2)(-1)+0.5,\;0.5\cdot1+1\cdot(-1)-0.5)=(3.5,\,-1.0)$；$h=\text{ReLU}(z^{(1)})=(3.5,\,0)$；$\hat y=W^{(2)}h+b^{(2)}=1\cdot3.5+2\cdot0=3.5$。</li>
+      <li><b>损失：</b>$J=\frac12(3.5-1)^2=\frac12\times2.5^2=3.125$。</li>
+      <li><b>输出层：</b>$\partial J/\partial\hat y=\hat y-y=2.5$；$\partial J/\partial W^{(2)}=2.5\cdot h=(8.75,\,0)$；$\partial J/\partial b^{(2)}=2.5$。</li>
+      <li><b>反传到隐藏层：</b>$\delta^{(1)}=2.5\cdot W^{(2)}\odot\mathbb{1}[z^{(1)}&gt;0]=(2.5,\,5)\odot(1,\,0)=(2.5,\,0)$。</li>
+      <li><b>第一层梯度：</b>$\partial J/\partial W^{(1)}=\delta^{(1)}x^\top=\begin{bmatrix}2.5\\0\end{bmatrix}(1,\,-1)=\begin{bmatrix}2.5&amp;-2.5\\0&amp;0\end{bmatrix}$；$\partial J/\partial b^{(1)}=(2.5,\,0)$。</li>
+      <li><b>更新（$\eta=0.1$）：</b>$W^{(2)}\leftarrow(1,2)-0.1\times(8.75,0)=(0.125,\,2)$，$b^{(2)}\leftarrow-0.25$；$W^{(1)}\leftarrow\begin{bmatrix}0.75&amp;-1.75\\0.5&amp;1\end{bmatrix}$，$b^{(1)}\leftarrow(0.25,\,-0.5)$。</li>
+      <li><b>新损失：</b>$z'^{(1)}=(2.75,\,-1.0)$，$h'=(2.75,\,0)$，$\hat y'=0.125\times2.75-0.25=0.09375$，$J'=\frac12(0.09375-1)^2\approx0.4106$。</li>
+    </ol>
+    <p class="answer">答案：$J=3.125$；$\partial J/\partial W^{(2)}=(8.75,\,0)$、$\partial J/\partial W^{(1)}=\begin{bmatrix}2.5&amp;-2.5\\0&amp;0\end{bmatrix}$；一步后 $\hat y'=0.09375$、$J'\approx\mathbf{0.4106}$（损失从 3.125 降到 0.41，方向正确；学习率偏大所以一步走得很远）。</p>
+    <p>易错：① 反传到隐藏层必须先乘上游梯度 $2.5$ 与 $W^{(2)}=(1,2)$ 得 $(2.5,5)$，再乘 ReLU 掩码 $(1,0)$ 得 $(2.5,0)$——漏掉掩码会把第二层输出当成也参与贡献；② $W^{(2)}$ 的梯度是“残差 × 隐藏层激活”，不是“残差 × 输入”；③ 更新时两组参数都用<b>更新前</b>的梯度（同步更新）。</p>
+  </div>
+
+  <h3>8.4.4 三种输出层梯度：最后一公里</h3>
+  <p>所有网络的反向传播到最后都要经过输出层，这三个结论必须背到能默写：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · 平方误差（回归）</div>
+    <p>设仿射输出 $\hat y=z^{(L)}$，损失 $J=\frac{1}{2}\lVert \hat y-y\rVert_2^2=\frac{1}{2}\sum_k(\hat y_k-y_k)^2$，则</p>
+    <p>$$ \frac{\partial J}{\partial \hat y_k}=\hat y_k-y_k \quad\Longrightarrow\quad \delta^{(L)}=\hat y-y $$</p>
+    <p>输出梯度就是<b>残差向量</b>：残差为正，梯度下降会把这个预测往下压。若损失对 $B$ 个样本取平均，记得乘 $1/B$。</p>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · 二元交叉熵（BCE）</div>
+    <p>设 $p=\sigma(s)$，$y\in\{0,1\}$，$J=-y\log p-(1-y)\log(1-p)$，其中 $s$ 是 logit。则</p>
+    <p>$$ \frac{\partial J}{\partial p}=-\frac{y}{p}+\frac{1-y}{1-p},\qquad \frac{\partial p}{\partial s}=p(1-p) $$</p>
+    <p>$$ \frac{\partial J}{\partial s}=\Big(-\frac{y}{p}+\frac{1-y}{1-p}\Big)p(1-p)=p-y $$</p>
+    <p>注意：<b>这是对 logit 的导数，不是对概率的导数</b>。代码里要用数值稳定的 logit 损失（softplus 形式），不要去乘那些会爆掉的中间分式。</p>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · Softmax + 交叉熵（多分类）</div>
+    <p>设 $z\in\mathbb{R}^K$，$p_k=\dfrac{e^{z_k}}{\sum_j e^{z_j}}$，$J=-\sum_k y_k\log p_k$（one-hot 时 $J=-\log p_y$），则</p>
+    <p>$$ \frac{\partial J}{\partial z_k}=p_k-y_k \quad\Longrightarrow\quad \delta^{(L)}=p-\text{onehot}(y) $$</p>
+    <p><b>推导速记（三步）：</b>(1) $\partial J/\partial p_i=-y_i/p_i$；(2) softmax Jacobian $\partial p_i/\partial z_k=p_i(\delta_{ik}-p_k)$（非对角项 $-p_ip_k\neq0$）；(3) 链式法则对 $i$ 求和：$\partial J/\partial z_k=-\sum_i y_i(\delta_{ik}-p_k)=p_k\sum_i y_i-y_k=p_k-y_k$。<b>漏掉第 (3) 步的“对 $i$ 求和”只算对角项，会错成 $-y_k(1-p_k)$。</b></p>
+    <p>直觉：梯度只在“预测概率”和“真实 one-hot”之间做差，收敛时 $p\to$ one-hot。所有 $K$ 个分量之和为 0，因此 softmax 参数有一维冗余（加常数不变）。完整两种推导（链式法则版 + log-softmax 捷径版）见 <a href="ch02.html#softmax-ce-gradient">第 2 章 §2.6.3</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>四分类，logits $z=(2.0,\;1.0,\;0.5,\;-1.0)$，真类别 $y=1$（one-hot 为 $(0,1,0,0)$）。求 softmax 概率、交叉熵损失与对 logits 的梯度。</p>
+    <ol class="steps">
+      <li><b>取指数：</b>$e^{2}\approx7.3891$、$e^{1}\approx2.7183$、$e^{0.5}\approx1.6487$、$e^{-1}\approx0.3679$；求和 $\sum_j e^{z_j}\approx12.1239$。</li>
+      <li><b>归一化：</b>$p=\big(7.3891,\;2.7183,\;1.6487,\;0.3679\big)/12.1239\approx(0.6095,\;0.2242,\;0.1360,\;0.0303)$，四项之和 $=1$。</li>
+      <li><b>损失：</b>$J=-\log p_{1}=-\log 0.2242\approx1.4952$（单位 nats）。</li>
+      <li><b>梯度：</b>$p-\text{onehot}(1)=(0.6095-0,\;0.2242-1,\;0.1360-0,\;0.0303-0)\approx(0.6095,\;-0.7758,\;0.1360,\;0.0303)$。</li>
+      <li><b>校验：</b>分量和 $=0.6095-0.7758+0.1360+0.0303=0$，符合 $\sum_k\big(p_k-\mathbb{1}[k=y]\big)=1-1=0$。</li>
+    </ol>
+    <p class="answer">答案：$p\approx(0.6095,\;0.2242,\;0.1360,\;0.0303)$；$J\approx\mathbf{1.4952}$；$\partial J/\partial z\approx(0.6095,\;-0.7758,\;0.1360,\;0.0303)$。</p>
+    <p>易错：① 只有真类别那一项减去 1，其余项就是 $p_k$ 本身；② 算出 $p$ 后不必再乘 softmax 的雅可比矩阵（$p-\text{onehot}$ 已经把两步合并）；③ 若损失对 batch 取平均，梯度还要除以 $B$；④ 换一个真类别只改“减 1”的位置（如 $y=3$ 时 $J=-\log0.0303\approx3.50$）。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+def softmax(z):
+    """数值稳定实现：先减去每行最大值，避免 exp 溢出。"""
+    z = z - z.max(axis=-1, keepdims=True)
+    e = np.exp(z)
+    return e / e.sum(axis=-1, keepdims=True)
+
+rng = np.random.default_rng(1)
+
+# ---------- (1) softmax + 交叉熵：解析梯度 = p - onehot ----------
+B, K = 4, 5
+z = rng.normal(size=(B, K))
+y = np.array([2, 0, 4, 1])
+p = softmax(z)
+J = -np.mean(np.log(p[np.arange(B), y]))
+G = p.copy()
+G[np.arange(B), y] -= 1.0            # 减去 one-hot
+G /= B                               # 因为损失对 batch 求了平均
+
+def num_grad_z(eps=1e-6):
+    g = np.zeros_like(z)
+    it = np.nditer(z, flags=['multi_index'])
+    for _ in it:
+        i = it.multi_index
+        old = z[i]
+        z[i] = old + eps
+        pp = softmax(z); fp = -np.mean(np.log(pp[np.arange(B), y]))
+        z[i] = old - eps
+        pp = softmax(z); fm = -np.mean(np.log(pp[np.arange(B), y]))
+        z[i] = old
+        g[i] = (fp - fm) / (2 * eps)
+    return g
+
+G_num = num_grad_z()
+print('softmax+CE: loss=%.6f  |dloss/dz - (p-onehot)/B|max = %.2e'
+      % (J, np.abs(G - G_num).max()))
+print('每行 softmax 概率和 =', np.round(p.sum(axis=1), 6), '（应为 1）')
+print('梯度行和 =', np.round(G.sum(axis=1), 8), '（应为 0）')
+
+# ---------- (2) BCE：解析梯度 = p - y（对 logit） ----------
+y_b = np.array([1.0, 0.0, 1.0, 1.0, 0.0, 0.0])
+s = rng.normal(size=6)
+p_b = 1.0 / (1.0 + np.exp(-s))
+
+def bce_logit(s):
+    """稳定的 logit 形式：J = mean(softplus(s) - y*s)，等价于 -y log p - (1-y) log(1-p)。"""
+    return np.mean(np.logaddexp(0.0, s) - y_b * s)
+
+g_s = (p_b - y_b) / len(s)           # 损失对 batch 取了平均 → 梯度也要除以 B
+eps = 1e-6
+g_num = np.zeros_like(s)
+for i in range(s.size):
+    old = s[i]
+    s[i] = old + eps; fp = bce_logit(s)
+    s[i] = old - eps; fm = bce_logit(s)
+    s[i] = old
+    g_num[i] = (fp - fm) / (2 * eps)
+print('\nBCE: |dJ/ds - (p-y)/B|max = %.2e' % np.abs(g_s - g_num).max())
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 8.4 节</span></p>
+    <p><b>这段在做什么：</b>用数值梯度检验两个「最后一公里」公式：softmax+交叉熵对 logit 的梯度是不是 <code>p − onehot</code>，BCE 对 logit 的梯度是不是 <code>(p − y)/B</code>。</p>
+    <p><b>输入/输出形状：</b><code>z: (4, 5)</code>（4 个样本、5 类）；<code>p: (4, 5)</code>、<code>G: (4, 5)</code>；BCE 部分 <code>s: (6,)</code>、<code>y_b: (6,)</code>、<code>p_b: (6,)</code>。</p>
+    <ul>
+      <li><code>G = p.copy(); G[np.arange(B), y] -= 1.0</code> —— 先在每行「真类别」处减 1，再 <code>/B</code>。</li>
+      <li><code>z = z - z.max(axis=-1, keepdims=True)</code> —— 数值稳定：先减最大值再 exp；<code>keepdims</code> 保住 <code>(B,1)</code> 以便广播。</li>
+      <li><code>np.logaddexp(0.0, s)</code> —— 稳定的 <code>log(1+e^s)</code>（softplus），不会上溢。</li>
+      <li><code>p[np.arange(B), y]</code> —— 花式索引：取每行第 y 个元素（即真类别的概率）。</li>
+    </ul>
+    <p><b>预期输出：</b><code>softmax+CE: loss=1.687954  |dloss/dz-(p-onehot)/B|max = 1.12e-10</code>；每行概率和 <code>[1. 1. 1. 1.]</code>；梯度行和 <code>0</code>；<code>BCE: |dJ/ds-(p-y)/B|max = 2.86e-11</code>（误差都在 1e-10 量级 ⇒ 公式正确）。</p>
+    <p><b>看不懂的语法：</b><code>keepdims</code> 与广播 → <a href="python-basics.html#axis">axis 与 keepdims</a>；<code>np.arange</code>、花式索引 → <a href="python-basics.html#numpy">NumPy 基础</a>；<code>+= / -=</code> → <a href="python-basics.html#idioms">惯用法</a>。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>必考推导</b>：两仿射层坍缩证明；BCE 对 logit 的梯度化简为 $p-y$；softmax+CE 的梯度化简为 $p-\hat y$。</li>
+      <li><b>计算题</b>：给定计算图和小数值，手工算所有梯度（像 8.4.3 那样）。注意乘法门交换输入、加法门直接分发。</li>
+      <li><b>概念题</b>：为什么需要非线性？ReLU 的优缺点？“dying ReLU”是什么？</li>
+      <li><b>易错</b>：BCE 的梯度是 $p-y$ 而非 $(p-y)/(p(1-p))$；后者是对概率求导未经过 sigmoid 的结果。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.5 ============ -->
+  <h2>8.5 CNN 容量计算专项（计算题高发区）</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>卷积层参数量：$k_hk_wC_{in}C_{out}+C_{out}$（第二项是每个输出通道一个 bias）。</li>
+      <li>全连接层参数量：$n_{in}n_{out}+n_{out}$。池化与 Dropout <b>没有可训练参数</b>。</li>
+      <li>输出空间尺寸：$O=\lfloor (I+2P-K)/S\rfloor+1$；"same" 卷积（$K$ 奇数、$S=1$、$P=(K-1)/2$）保持尺寸不变。</li>
+      <li>FLOPs（乘加计 2 次浮点运算）：卷积 $\approx 2H_{out}W_{out}C_{out}k_hk_wC_{in}$；全连接 $\approx 2n_{in}n_{out}$。</li>
+      <li>感受野递推：$RF_l=RF_{l-1}+(k_l-1)\prod_{i&lt;l}s_i$。</li>
+    </ul>
+  </div>
+
+  <h3>8.5.1 四个必背公式</h3>
+  <div class="callout formula">
+    <div class="callout-label">公式卡</div>
+    <p>① 卷积参数量：$$ \#\text{params}_{conv}=k_h\cdot k_w\cdot C_{in}\cdot C_{out}+C_{out} $$</p>
+    <p>② 全连接参数量：$$ \#\text{params}_{fc}=n_{in}\cdot n_{out}+n_{out} $$</p>
+    <p>③ 输出尺寸（高、宽同理）：$$ O=\Big\lfloor\frac{I+2P-K}{S}\Big\rfloor+1 $$</p>
+    <p>④ 卷积计算量（MACs）：$$ \text{MACs}=H_{out}\cdot W_{out}\cdot C_{out}\cdot \big(k_h k_w C_{in}\big),\qquad \text{FLOPs}\approx 2\times\text{MACs} $$</p>
+  </div>
+  <p>符号说明：$I$ 输入边长，$K$ 卷积核边长，$P$ 每边补零数，$S$ 步长，$k_h,k_w$ 卷积核高宽，$C_{in},C_{out}$ 输入/输出通道数。为什么要加 $C_{out}$ 个 bias？因为每个输出通道对应一个可学习的偏置标量。为什么 pooling 没有参数？因为它只取 max/average，运算是固定的。</p>
+
+  <h3>8.5.2 算例 1：讲义第 24–25 页的 CNN（必会）</h3>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>网络 $32\times32\times3\to\text{Conv}(3\times3,32)\to\text{Pool}(2\times2)\to\text{Conv}(3\times3,64)\to\text{Pool}(2\times2)\to\text{Conv}(3\times3,128)\to\text{Flatten}\to\text{Dense}(10)$，卷积均为 "same"。求逐层输出尺寸与总可训练参数量。</p>
+    <ol class="steps">
+      <li><b>Conv1（$3\times3$，$3\to32$，same）：</b>参数 $3\cdot3\cdot3\cdot32+32=864+32=896$；输出 $32\times32\times32$。</li>
+      <li><b>Pool1（$2\times2$，$S=2$）：</b>0 参数；输出 $16\times16\times32$。</li>
+      <li><b>Conv2（$3\times3$，$32\to64$，same）：</b>参数 $3\cdot3\cdot32\cdot64+64=18{,}432+64=18{,}496$；输出 $16\times16\times64$。</li>
+      <li><b>Pool2（$2\times2$，$S=2$）：</b>0 参数；输出 $8\times8\times64$。</li>
+      <li><b>Conv3（$3\times3$，$64\to128$，same）：</b>参数 $3\cdot3\cdot64\cdot128+128=73{,}728+128=73{,}856$；输出 $8\times8\times128$。</li>
+      <li><b>Flatten：</b>$8\cdot8\cdot128=8192$，0 参数。</li>
+      <li><b>Dense（$8192\to10$）：</b>参数 $8192\cdot10+10=81{,}920+10=81{,}930$。</li>
+    </ol>
+    <p class="answer">答案：总参数 $896+18{,}496+73{,}856+81{,}930=\mathbf{175{,}178}$；空间尺寸依次为 $32\to16\to16\to8\to8$，通道依次为 $32\to32\to64\to64\to128$。</p>
+    <p>易错：① 忘了池化把空间减半，把 Flatten 写成 $32\cdot32\cdot128$；② 忘每个卷积的 bias（Conv1 是 896 而非 864）；③ 把 Pool 当成有参数。结论要顺口说出：<b>参数近一半在最后的 Dense（81,930/175,178≈47%）</b>，这是 CNN 走向全卷积的动机之一。</p>
+
+    <p>对照表（同一组数字的表格版，考场上推荐用表）：</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>层</th><th>参数计算</th><th>参数量</th><th>输出尺寸</th></tr></thead>
+        <tbody>
+          <tr><td>Conv1: $3\times3\times3\to32$</td><td>$3\cdot3\cdot3\cdot32+32$</td><td>896</td><td>$32\times32\times32$</td></tr>
+          <tr><td>MaxPool $2\times2$</td><td>无参数</td><td>0</td><td>$16\times16\times32$</td></tr>
+          <tr><td>Conv2: $3\times3\times32\to64$</td><td>$3\cdot3\cdot32\cdot64+64$</td><td>18,496</td><td>$16\times16\times64$</td></tr>
+          <tr><td>MaxPool $2\times2$</td><td>无参数</td><td>0</td><td>$8\times8\times64$</td></tr>
+          <tr><td>Conv3: $3\times3\times64\to128$</td><td>$3\cdot3\cdot64\cdot128+128$</td><td>73,856</td><td>$8\times8\times128$</td></tr>
+          <tr><td>Flatten</td><td>$8\cdot8\cdot128$</td><td>0</td><td>8192</td></tr>
+          <tr><td>Dense: $8192\to10$</td><td>$8192\cdot10+10$</td><td>81,930</td><td>10</td></tr>
+          <tr><td><b>合计</b></td><td>$896+18\,496+73\,856+81\,930$</td><td><b>175,178</b></td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch08/cnn_params.png" alt="例子 CNN 逐层参数量柱状图">
+    <figcaption><b>图 8-7</b>：例子 CNN 的逐层参数量：Dense 层占了绝大部分（81,930 / 175,178 ≈ 47%）（自制示意图，数值为实算）。</figcaption>
+  </figure>
+
+  <p>这道题的两个“坑”：① 忘了池化会把空间尺寸减半，于是 Flatten 维度算错（很多人写成 $32\cdot32\cdot128$）；② 忘了每个卷积层有 bias。另外要能顺口说出结论：<b>这个网络的参数近一半在最后的全连接层</b>，这是 CNN 走向全卷积（用 global average pooling 替代 FC）的动机之一。</p>
+
+  <h3>8.5.3 算例 2：VGG 风格的一个 block</h3>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>输入 $224\times224\times64$，依次经过 Conv($3\times3$, 128, same) → Conv($3\times3$, 128, same) → MaxPool($2\times2$)。求每层参数量、每层输出尺寸与 block 总参数量。</p>
+    <ol class="steps">
+      <li><b>Conv A（$64\to128$）：</b>$3\cdot3\cdot64\cdot128+128=73{,}728+128=73{,}856$；same 输出 $224\times224\times128$。</li>
+      <li><b>Conv B（$128\to128$）：</b>$3\cdot3\cdot128\cdot128+128=147{,}456+128=147{,}584$；输出仍为 $224\times224\times128$。</li>
+      <li><b>MaxPool（$2\times2$）：</b>0 参数；输出 $112\times112\times128$。</li>
+      <li><b>汇总：</b>$73{,}856+147{,}584=221{,}440$。</li>
+    </ol>
+    <p class="answer">答案：Conv A $=73{,}856$、Conv B $=147{,}584$、Pool $=0$；block 合计 $\mathbf{221{,}440}$ 个参数；最终输出 $112\times112\times128$。</p>
+    <p>易错：① 池化不改变通道数（仍是 128），只把 H、W 减半；② 两个卷积的 $C_{in}$ 不同（64 与 128），不能套同一个式子；③ 输出尺寸只由空间维（H、W）与卷积参数决定，与通道数无关。</p>
+  </div>
+
+  <p>延伸结论（简答常考）：<b>两个 $3\times3$ 卷积堆叠的感受野等于一个 $5\times5$</b>，但参数量是 $2\times(3^2)=18$ 对 $5^2=25$（同通道下），而且多了一次非线性——这就是 VGG 用小卷积堆叠的核心论据。</p>
+
+  <h3>8.5.4 算例 3：AlexNet 第一层（含输出尺寸与 FLOPs）</h3>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>输入 $227\times227\times3$，Conv($11\times11$, 96, stride 4, pad 0)。求参数量、输出尺寸与计算量（MACs 与 FLOPs）。</p>
+    <ol class="steps">
+      <li><b>参数量：</b>$11\cdot11\cdot3\cdot96+96=34{,}848+96=34{,}944$。</li>
+      <li><b>输出尺寸：</b>$\big\lfloor(227-11)/4\big\rfloor+1=\lfloor216/4\rfloor+1=54+1=55$，即 $55\times55\times96$。</li>
+      <li><b>MACs：</b>$55\cdot55\cdot96\cdot(11\cdot11\cdot3)=3025\times96\times363=105{,}415{,}200\approx1.05\times10^{8}$。</li>
+      <li><b>FLOPs：</b>$2\times\text{MACs}\approx2.11\times10^{8}\approx0.211$ GFLOPs（单张图、仅这一层）。</li>
+    </ol>
+    <p class="answer">答案：参数 $34{,}944$；输出 $55\times55\times96$；MACs $\approx1.05\times10^{8}$（约 0.105 GMACs），FLOPs $\approx\mathbf{0.21\ GFLOPs}$。</p>
+    <p>易错：① 步长为 4 时不要忘了向下取整再 $+1$；② 卷积核是 $11\times11$ 而非 $3\times3$，$k^2=121$；③ MACs 与 FLOPs 差 2 倍，题目问哪个就答哪个（“乘加各算一次”是常见约定）。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+def out_size(size, k, s=1, p=0):
+    """输出空间尺寸：floor((I + 2P - K)/S) + 1"""
+    return (size + 2 * p - k) // s + 1
+
+def conv_params(k, cin, cout):
+    return k * k * cin * cout + cout
+
+def conv_macs(h_out, w_out, k, cin, cout):
+    return h_out * w_out * cout * (k * k * cin)
+
+def dense_params(nin, nout):
+    return nin * nout + nout
+
+# ---------------- 例 1：讲义 CNN ----------------
+print('=== 例 1：32x32x3 -> Conv3x3-32 -> Pool -> Conv3x3-64 -> Pool -> Conv3x3-128 -> Dense10 ===')
+H = W = 32
+total = 0
+p1 = conv_params(3, 3, 32);      total += p1
+print('Conv1  3x3x3->32   params=%7d  out=%dx%dx32' % (p1, H, W))
+H, W = out_size(H, 2, s=2), out_size(W, 2, s=2)          # pool 等价于 k=2,s=2
+p2 = conv_params(3, 32, 64);     total += p2
+print('Conv2  3x3x32->64  params=%7d  out=%dx%dx64' % (p2, H, W))
+H, W = out_size(H, 2, s=2), out_size(W, 2, s=2)
+p3 = conv_params(3, 64, 128);    total += p3
+print('Conv3  3x3x64->128 params=%7d  out=%dx%dx128' % (p3, H, W))
+flat = H * W * 128
+p4 = dense_params(flat, 10);     total += p4
+print('Dense  %d->10    params=%7d' % (flat, p4))
+print('TOTAL trainable params = %d' % total)
+
+# ---------------- 例 2：VGG block ----------------
+print('\n=== 例 2：224x224x64 -> Conv3x3-128 -> Conv3x3-128 -> MaxPool2 ===')
+H = W = 224
+pa = conv_params(3, 64, 128)
+pb = conv_params(3, 128, 128)
+H, W = out_size(H, 2, s=2), out_size(W, 2, s=2)
+print('Conv A params=%7d | Conv B params=%7d | block=%7d | out=%dx%dx128'
+      % (pa, pb, pa + pb, H, W))
+
+# ---------------- 例 3：AlexNet conv1 ----------------
+print('\n=== 例 3：227x227x3 -> Conv 11x11-96 stride4 ===')
+Ho = out_size(227, 11, s=4, p=0)
+pc = conv_params(11, 3, 96)
+macs = conv_macs(Ho, Ho, 11, 3, 96)
+print('out = %dx%dx96 | params = %d | MACs = %d (~%.3f GMACs, ~%.3f GFLOPs)'
+      % (Ho, Ho, pc, macs, macs / 1e9, 2 * macs / 1e9))
+
+# ---------------- 感受野递推 ----------------
+print('\n=== 感受野：3x3 conv(s=1) 堆叠三层 ===')
+rf, jump = 1, 1
+for layer in range(1, 4):
+    rf = rf + (3 - 1) * jump
+    print('第 %d 层感受野 = %d' % (layer, rf))
+print('→ 两层 3x3 的感受野 = 5，等价于一个 5x5；但参数只有 18 vs 25（不计通道）')
+
+# ---------------- 参数量对比：卷积 vs 全连接 ----------------
+print('\n=== 为什么用卷积：同样的 in/out，卷积省多少参数？ ===')
+cin, cout, k, hw = 64, 128, 3, 56
+c_params = conv_params(k, cin, cout)
+fc_params = hw * hw * cin * cout + cout           # 输入 H*W*Cin -> 输出 Cout
+print('conv(3x3,64->128) = %d' % c_params)
+print('等价全连接(56x56x64 -> 128) = %d' % fc_params)
+print('参数比 = %.1f 倍' % (fc_params / c_params))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 8.5 节</span></p>
+    <p><b>这段在做什么：</b>把 8.5 的四张公式写成函数（输出尺寸、卷积参数、MACs、全连接参数），对讲义 CNN、VGG block、AlexNet 各算一遍——考试时就是你的「计算器」。</p>
+    <p><b>输入/输出形状：</b>所有函数都是「标量进、标量出」；<code>H, W</code> 是当前特征图边长，<code>flat = H*W*C</code> 是 Flatten 之后的向量长度，<code>MACs</code> 是乘加次数、<code>FLOPs = 2*MACs</code>。</p>
+    <ul>
+      <li><code>return (size + 2 * p - k) // s + 1</code> —— <code>//</code> 是整数除法（向下取整），对应公式里的 ⌊·⌋。</li>
+      <li><code>return k * k * cin * cout + cout</code> —— 卷积参数量，最后 <code>+cout</code> 是每通道一个 bias。</li>
+      <li><code>return h_out * w_out * cout * (k * k * cin)</code> —— MACs；别忘了 FLOPs 再乘 2。</li>
+      <li><code>H, W = out_size(H, 2, s=2), out_size(W, 2, s=2)</code> —— 池化等价于 <code>k=2, s=2</code>。</li>
+    </ul>
+    <p><b>预期输出：</b>讲义 CNN <code>TOTAL = 175178</code>；VGG block <code>73856 / 147584 → 221440</code>，输出 <code>112x112x128</code>；AlexNet <code>out = 55x55x96 | params = 34944 | MACs = 105415200（~0.105 GMACs / ~0.211 GFLOPs）</code>；感受野 <code>3 → 5 → 7</code>；参数比 <code>347.8 倍</code>。</p>
+    <p><b>看不懂的语法：</b><code>def</code> 定义函数与 <code>return</code> → <a href="python-basics.html#read-code">读代码方法</a>；<code>%</code> 格式化输出 → <a href="python-basics.html#idioms">惯用法</a>；<code>//</code> 与 <code>/</code>、<code>**</code> → <a href="python-basics.html#numpy">NumPy/运算符</a>。</p>
+  </div>
+
+  <h3>8.5.5 算例 4：参数量 / 输出尺寸 / FLOPs 三连算（综合）</h3>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>输入 $56\times56\times3$，网络为 Conv($5\times5$, 16, stride 1, pad 2) → ReLU → MaxPool($2\times2$) → Conv($3\times3$, 32, stride 1, pad 1) → ReLU → Flatten → Dense(10)。求：① 每层输出尺寸；② 每层参数量与总参数量；③ 全网络的 MACs 与 FLOPs。</p>
+    <ol class="steps">
+      <li><b>Conv1：</b>输出边长 $(56+2\times2-5)/1+1=56$ → $56\times56\times16$；参数 $5\cdot5\cdot3\cdot16+16=1200+16=1216$；MACs $=56\cdot56\cdot16\cdot(5\cdot5\cdot3)=3136\times16\times75=3{,}763{,}200$。</li>
+      <li><b>Pool1：</b>$56/2=28$ → $28\times28\times16$；0 参数、0 MACs。</li>
+      <li><b>Conv2：</b>输出边长 $(28+2\times1-3)/1+1=28$ → $28\times28\times32$；参数 $3\cdot3\cdot16\cdot32+32=4608+32=4640$；MACs $=28\cdot28\cdot32\cdot(3\cdot3\cdot16)=784\times32\times144=3{,}612{,}672$。</li>
+      <li><b>Flatten：</b>$28\cdot28\cdot32=25{,}088$；0 参数。</li>
+      <li><b>Dense：</b>参数 $25{,}088\cdot10+10=250{,}880+10=250{,}890$；MACs $=25{,}088\cdot10=250{,}880$。</li>
+      <li><b>汇总：</b>参数量 $=1216+4640+250{,}890=256{,}746$；MACs $=3{,}763{,}200+3{,}612{,}672+250{,}880=7{,}626{,}752$。</li>
+      <li><b>FLOPs：</b>$2\times7{,}626{,}752=15{,}253{,}504\approx15.25$ MFLOPs（单张图前向）。</li>
+    </ol>
+    <p class="answer">答案：① 尺寸依次 $56\times56\times16\to28\times28\times16\to28\times28\times32\to25{,}088\to10$；② 逐层 $1216$、$4640$、$250{,}890$，总计 $\mathbf{256{,}746}$；③ MACs $=\mathbf{7{,}626{,}752}$，FLOPs $\approx\mathbf{15.25\ MFLOPs}$。</p>
+    <p>易错：① "same" 的条件是 $K$ 奇、$S=1$、$P=(K-1)/2$：$5\times5$ 对应 $P=2$，$3\times3$ 对应 $P=1$；② 池化后通道数不变，但 Flatten 的输入是 $28\cdot28\cdot32$（不是 $56\cdot56\cdot16$）；③ FLOPs 别忘了乘 2；④ 参数量大头在 Dense（250,890 / 256,746 ≈ 98%）——小网络里全连接层往往最“重”。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>必考</b>：给一个 CNN 结构，算总参数量。步骤：画表 → 逐层算空间尺寸 → 卷积用 $k^2C_{in}C_{out}+C_{out}$ → Flatten 维度 → FC 用 $n_{in}n_{out}+n_{out}$。</li>
+      <li><b>常考变体</b>：① 加 "same" 与 "valid" 的输出尺寸；② 带 stride=2 的卷积；③ 算 FLOPs 或 MACs；④ 算池化后的尺寸；⑤ 算感受野。</li>
+      <li><b>易错</b>：把 bias 算漏/算重；把 pool 当有参数；把通道数和空间尺寸搞混；AlexNet 输入是 227 不是 224（若题目写 224 就用 224 算，不要背死）。</li>
+      <li><b>答题模板</b>：“逐层列式 → 汇总 → 一句话结论（参数主要在哪一层 / 是否轻量）”。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.6 ============ -->
+  <h2>8.6 从 ResNet 到 Attention 再到 ViT</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>ResNet 用残差连接 $y=x+F(x)$ 让“很深的 CNN 可训练”，但它每层仍是<b>固定局部模板</b>（fixed local stencil），感受野只能靠堆层数扩大。</li>
+      <li>Attention 让每个 token <b>直接读取任意位置</b>的信息，权重由内容（content）决定，而不是像卷积那样由固定偏移决定。</li>
+      <li>Attention 的本质是<b>基于内容的检索（content-based retrieval）</b>：query 与 key 算相似度 → softmax 归一化成权重 → 对 value 加权求和。</li>
+      <li>CNN 有局部性 / 平移等变等<b>归纳偏置</b>，数据少时占优；ViT 的全局注意力更灵活，需要大规模预训练才能发挥优势。</li>
+      <li>代价：注意力图 $n\times n$ 带来的 $O(n^2d)$ 复杂度，patch 越细 $n$ 越大、代价平方增长。</li>
+    </ul>
+  </div>
+
+  <h3>8.6.1 ResNet 解决了什么</h3>
+  <p>CNN 加深会先遇到“退化（degradation）”问题：训练误差不降反升，而这<b>不是</b>过拟合（训练集上就变差了），原因是深层网络难以优化出恒等映射。ResNet 的做法是让残差块学习残差 $F(x)=H(x)-x$，输出 $y=x+F(x)$。若最优映射接近恒等，网络只需把 $F$ 学成 0，比直接学一个恒等映射容易得多。残差连接同时给梯度提供了一条“高速公路”：$\partial y/\partial x=I+\partial F/\partial x$，梯度可以几乎无损地回传，从而缓解梯度消失。</p>
+  <p>但讲义第 26 页点出了它的局限：<b>“ResNet 让很深的 CNN 变得可训练，但每个卷积仍然使用固定的局部模板。”</b> 堆叠卷积层可以扩大上下文，可是两个远距离像素之间的信息通路长度仍随深度增长。Attention 则一步到位：任意两个 token 之间都有一条直接通路。</p>
+
+  <h3>8.6.2 Attention 是什么：一次算完的公式与直觉</h3>
+  <p>给定输入序列 $X\in\mathbb{R}^{n\times d}$，用三组投影得到 $Q=XW_Q$、$K=XW_K$、$V=XW_V$，则</p>
+  <p>$$ \mathrm{Attention}(Q,K,V)=\mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)V $$</p>
+  <p>逐项解释：$QK^\top\in\mathbb{R}^{n\times n}$ 的每一行是“某个 query 对所有 key 的打分”；除以 $\sqrt{d_k}$ 是为了防止点积随维度增大而方差过大、把 softmax 推向饱和区（一旦饱和梯度就接近 0）；softmax 沿 key 方向归一化，得到每行和为 1 的权重；最后对 $V$ 加权求和。输出的第 $i$ 行就是“第 $i$ 个 token 检索到的上下文”。</p>
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>把它想成“软性的字典查询”：$Q$ 是查询词，$K$ 是每个条目的索引，$V$ 是条目的内容。区别是这里不是硬匹配，而是用相似度做加权平均，所以可微、可训练。多头注意力（multi-head）就是把这件事并行做 $h$ 次、每次用不同的子空间，再拼接投影——让模型能同时关注“语法关系”“位置邻近”“物体对应”等不同模式。</p>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · 复杂度与参数量</div>
+    <p>单头注意力：得分矩阵计算 $\approx 2n^2d_k$ FLOPs，加权求和 $\approx 2n^2d_v$，投影 $\approx 8nd^2$。当 $n\gg d$ 时主导项是 $O(n^2d)$。</p>
+    <p>多头（$h$ 头，每头 $d_k=d/h$）：<b>FLOPs 与单头同阶</b>，参数量为 $4d^2+4d$（Q、K、V、O 各一个 $d\times d$ 矩阵加 bias）。</p>
+    <p>ViT 的 token 数：$n=(H/P)^2+1$（加 1 个 [CLS]），例如 $224/16=14\Rightarrow n=197$；若把 patch 从 16 改为 8，则 $n=785$，注意力矩阵元素数变为 $(785/197)^2\approx15.9$ 倍。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+def softmax(z, axis=-1):
+    z = z - z.max(axis=axis, keepdims=True)
+    e = np.exp(z)
+    return e / e.sum(axis=axis, keepdims=True)
+
+# ---------- (1) 单头自注意力：手算一遍形状 ----------
+rng = np.random.default_rng(0)
+n, d = 6, 8                       # 6 个 token，每个 d=8 维
+X = rng.normal(size=(n, d))       # [n, d]
+Wq, Wk, Wv, Wo = (rng.normal(size=(d, d)) * 0.3 for _ in range(4))
+
+Q, K, V = X @ Wq, X @ Wk, X @ Wv  # 都是 [n, d]
+S = Q @ K.T / np.sqrt(d)          # [n, n] 打分，注意除以 sqrt(d)
+A = softmax(S, axis=-1)           # [n, n] 每行和为 1
+out = A @ V                       # [n, d] 加权求和
+out = out @ Wo                    # 输出投影
+
+print('Q,K,V shapes :', Q.shape, K.shape, V.shape)
+print('scores shape :', S.shape, '| 每行权重和 =', np.round(A.sum(axis=1), 6))
+print('输出 shape   :', out.shape)
+
+# 注意力熵：越小越"聚焦"，越大越"平均"
+ent = -np.sum(A * np.log(A + 1e-12), axis=1)
+print('每行注意力熵 =', np.round(ent, 3), '| 最大可能熵 ln(n) =', round(float(np.log(n)), 3))
+
+# ---------- (2) 因果掩码（decoder 用）：只能看自己和左边 ----------
+mask = np.triu(np.ones((n, n), dtype=bool), k=1)     # 上三角为 True（未来位置）
+S_masked = np.where(mask, -np.inf, S)
+A_causal = softmax(S_masked, axis=-1)
+print('\n因果掩码后第 1 行的权重 =', np.round(A_causal[0], 3),
+      '（后面的位置全为 0）')
+print('因果掩码后每行和 =', np.round(A_causal.sum(axis=1), 6))
+
+# ---------- (3) 复杂度与参数量对比 ----------
+def attn_params(d_model):
+    return 4 * d_model * d_model + 4 * d_model       # Q/K/V/O 投影 + 4 个 bias
+
+def conv_params(k, cin, cout):
+    return k * k * cin * cout + cout
+
+def attn_flops(n_tok, d_model):
+    return 2 * n_tok * n_tok * d_model + 8 * n_tok * d_model * d_model
+
+for P in (16, 8):
+    n_tok = (224 // P) ** 2 + 1
+    print('patch=%2d -> tokens=%4d, attention 主项 FLOPs=%.2f G'
+          % (P, n_tok, attn_flops(n_tok, 768) / 1e9))
+
+print('\nViT-B/16 单层注意力参数 =', attn_params(768),
+      '| 一个 3x3,768->768 卷积层参数 =', conv_params(3, 768, 768))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 8.6 节</span></p>
+    <p><b>这段在做什么：</b>手算一遍 <code>softmax(QKᵀ/√d)V</code>，加上因果掩码（decoder 只能看左边），再估算不同 patch 大小下的注意力计算量与参数量。</p>
+    <p><b>输入/输出形状：</b><code>X: (n, d) = (6, 8)</code>；<code>Wq/Wk/Wv/Wo: (8, 8)</code>；<code>Q, K, V: (6, 8)</code>；<code>scores / A: (6, 6)</code>（每行一个 query 对 6 个 key 的权重）；输出 <code>(6, 8)</code>。</p>
+    <ul>
+      <li><code>S = Q @ K.T / np.sqrt(d)</code> —— 缩放因子 √d 防止点积过大把 softmax 推向饱和。</li>
+      <li><code>A = softmax(S, axis=-1)</code> —— 沿「key 方向」归一化，所以每行和为 1。</li>
+      <li><code>mask = np.triu(np.ones((n, n), dtype=bool), k=1)</code> —— 上三角为 True，代表「未来位置」。</li>
+      <li><code>S_masked = np.where(mask, -np.inf, S)</code> —— 未来位置置 −∞，softmax 后权重自动为 0。</li>
+    </ul>
+    <p><b>预期输出：</b><code>Q,K,V shapes : (6, 8) (6, 8) (6, 8)</code>、<code>scores shape : (6, 6)</code>、每行权重和 <code>1</code>；注意力熵约 <code>1.51–1.77</code>（最大熵 <code>ln6 = 1.792</code>）；因果掩码后第 1 行 <code>[1. 0. 0. 0. 0. 0.]</code>；patch=16 → <code>197 tokens / 0.99 G</code>，patch=8 → <code>785 tokens / 4.65 G</code>；ViT-B 单层注意力参数 <code>2362368</code>。</p>
+    <p><b>看不懂的语法：</b><code>axis=-1</code> → <a href="python-basics.html#axis">axis 与 keepdims</a>；<code>np.triu / np.where / -np.inf</code> → <a href="python-basics.html#numpy">NumPy 基础</a>；<code>%</code> 格式化 → <a href="python-basics.html#idioms">惯用法</a>。</p>
+  </div>
+
+  <h3>8.6.3 CNN vs ViT：局部与全局</h3>
+  <figure class="fig">
+    <img src="assets/img/ch08/cnn_vs_vit.png" alt="CNN 局部感受野与 ViT 全局注意力的连接模式对比">
+    <figcaption><b>图 8-8</b>：左：卷积的固定局部窗口，感受野随层数线性增长（3→5→7）；右：ViT 中每个 query 与所有 patch 直接相连，权重由内容决定（自制示意图）。</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>CNN</th><th>ViT / Self-Attention</th></tr></thead>
+      <tbody>
+        <tr><td>连接方式</td><td>固定局部偏移（$k\times k$ 窗口）+ 权重共享</td><td>任意两 token 可直连，权重由内容动态计算</td></tr>
+        <tr><td>全局信息</td><td>需要堆叠 $L$ 层，感受野线性增长</td><td>一层即可全局交互</td></tr>
+        <tr><td>归纳偏置</td><td>局部性、平移等变、参数共享——先验很强</td><td>几乎没有空间先验（需位置编码补）</td></tr>
+        <tr><td>数据效率</td><td>小数据也能训得不错</td><td>小数据容易过拟合；大规模预训练后才反超</td></tr>
+        <tr><td>计算复杂度</td><td>$O(HW\cdot k^2C_{in}C_{out})$，与分辨率线性相关</td><td>$O(n^2d)$，与 token 数平方相关</td></tr>
+        <tr><td>尺度行为</td><td>收益随深度/宽度饱和较慢</td><td>数据 + 模型一起放大时 scaling 表现更好</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>这张表的核心是“<b>归纳偏置（inductive bias）</b>”这个概念：CNN 把“邻近像素相关、同一模式出现在图像各处”写进了结构里，所以在 ImageNet 这种中等规模数据上效率极高；ViT 把这个先验去掉了，换来了灵活性，但代价是必须从数据里自己学出“哪些 patch 该发生关系”，因此需要海量数据（JFT-300M 级别的预训练）才能追上并超过 CNN。这也解释了为什么现实中常看到“CNN 做小模型 / 端侧，ViT 做大模型 / 预训练”的格局。</p>
+
+  <h3>8.6.4 一句话总结演进逻辑</h3>
+  <ol class="steps">
+    <li><b>AlexNet/VGG</b>：证明深度 + 卷积 + 大数据有效；局限是感受野小、参数多。</li>
+    <li><b>ResNet</b>：残差让“很深”可训练；局限是固定局部模板，长程依赖要靠堆层数。</li>
+    <li><b>Attention / Transformer</b>：直接建模任意两位置关系，内容是动态的；局限是 $O(n^2)$ 与缺少空间先验。</li>
+    <li><b>ViT</b>：把图像切 patch 当 token 喂给 Transformer，用大数据补上缺失的先验，在规模化后反超 CNN。</li>
+  </ol>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>必背</b>：$\mathrm{softmax}(QK^\top/\sqrt{d_k})V$ 与每项含义（尤其 $\sqrt{d_k}$ 的作用）。</li>
+      <li><b>对比简答模板</b>：“CNN 强在局部先验与数据效率，ViT 强在全局建模与规模化；二者差别本质是归纳偏置的取舍。”</li>
+      <li><b>计算</b>：给定 $n,d$ 估算注意力 FLOPs；给定 patch 大小算 token 数；算注意力层参数量 $4d^2+4d$。</li>
+      <li><b>易错</b>：attention 的复杂度是 $O(n^2d)$ 而不是 $O(nd^2)$（$n$ 为序列长度）；卷积累加的是 $k^2$ 与通道，注意力累加的是“所有位置对”。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.7 ============ -->
+  <h2>8.7 LLM 三阶段训练：预训练 / SFT / RLHF</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>三个阶段：<b>预训练</b>（学语言与世界知识）→ <b>SFT</b>（学“按指令回答”的格式）→ <b>RLHF</b>（学“人类更喜欢哪种回答”）。</li>
+      <li>SFT 用交叉熵；全参数 SFT 会有<b>灾难性遗忘</b>；LoRA 冻结原权重、只学低秩增量 $W=BA$，参数量从 $mn$ 降到 $r(m+n)$。</li>
+      <li>RLHF 的数据是<b>成对偏好</b> $(x,y_w,y_l)$：给同一问题的两个回答，人标出哪个更好。</li>
+      <li>TRPO：目标 + KL 信赖域约束（二阶、贵）；PPO：用 clip 近似信赖域（便宜、稳、主流）；DPO：直接把偏好写成一个分类损失，不需要奖励模型与 rollout。</li>
+      <li>关系链：<b>TRPO 说“别走太远” → PPO 说“用截断近似” → DPO 说“跳过奖励模型，直接比较”</b>。</li>
+    </ul>
+  </div>
+
+  <h3>8.7.1 三阶段全景</h3>
+  <figure class="fig">
+    <img src="assets/img/ch08/llm_stages.png" alt="LLM 三阶段训练与 TRPO/PPO/DPO 的关系">
+    <figcaption><b>图 8-9</b>：LLM 三阶段训练流程（预训练 → SFT → RLHF）与三种对齐算法的关系（自制示意图，按讲义第 32–36 页整理）。</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>阶段</th><th>数据</th><th>目标函数</th><th>得到什么</th><th>关键风险</th></tr></thead>
+      <tbody>
+        <tr><td>预训练 Pre-training</td><td>海量无标注文本</td><td>next-token 交叉熵 $-\sum\log p_\theta(x_{t+1}\mid x_{\le t})$</td><td>Base 模型：会续写、有知识</td><td>算力成本极高；会生成有害内容</td></tr>
+        <tr><td>监督微调 SFT</td><td>指令-回答对 $(x,y)$</td><td>同样是最小化交叉熵（只对回答部分计损失）</td><td>SFT 模型：会按格式回答</td><td>全参数微调 → 灾难性遗忘</td></tr>
+        <tr><td>对齐 RLHF</td><td>成对偏好 $(x,y_w,y_l)$</td><td>奖励最大化 + KL 约束（PPO/TRPO），或直接偏好损失（DPO）</td><td>对齐模型：更有用/更安全</td><td>奖励黑客、偏好数据噪声、训练不稳定</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>8.7.2 SFT 与 LoRA</h3>
+  <p>全参数 SFT（full-parameter SFT）会更新所有参数，问题是：① 需要大量 GPU 显存保存优化器状态；② 容易“灾难性遗忘（catastrophic forgetting）”——原来预训练学到的能力被新数据覆盖。LoRA（Low-Rank Adaptation）的思路是：<b>任何矩阵 $W\in\mathbb{R}^{m\times n}$ 都可以分解为 $W=BA$</b>，其中 $B\in\mathbb{R}^{m\times r}$、$A\in\mathbb{R}^{r\times n}$，且 $r\ll\min(m,n)$。微调时冻结原 $W$，只学 $B$ 与 $A$。</p>
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · LoRA</div>
+    <p>前向：$$ h = Wx + \Delta W x = Wx + BAx,\qquad B\in\mathbb{R}^{m\times r},\; A\in\mathbb{R}^{r\times n} $$</p>
+    <p>可训练参数量：$$ \#\text{params}_{LoRA}=r(m+n)\quad\text{vs}\quad mn\;\text{（全参数）} $$</p>
+    <p>例：$m=n=4096,\;r=8$ → LoRA 参数 $=8\times(4096+4096)=65{,}536$，仅占原来 $16{,}777{,}216$ 的 $0.39\%$。</p>
+  </div>
+  <p>LoRA 的四个好处（讲义原文）：<b>更快</b>、<b>显存更省</b>、<b>成本更低</b>、<b>更不容易灾难性遗忘</b>（因为原权重被完整保留）。实践中常把 $B$ 初始化为 0、$A$ 随机，使训练开始时 $\Delta W=0$，保证微调起点与原模型完全一致。</p>
+
+  <h3>8.7.3 RLHF：从 TRPO 到 PPO 再到 DPO</h3>
+  <p>RLHF 的设定是：给定 prompt $x$，模型生成回答 $y$；人类对同一 $x$ 的两个回答 $y_w$（preferred）与 $y_l$（rejected）给出偏好。最经典的流程是先用偏好数据训练一个奖励模型（reward model, RM），再用强化学习把策略往高奖励方向推。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · TRPO（Trust Region Policy Optimization）</div>
+    <p>最大化重要性加权回报：</p>
+    <p>$$ \max_\theta\;\mathbb{E}\Big[\frac{\pi_\theta(a\mid s)}{\pi_{old}(a\mid s)}A^{\pi_{old}}(s,a)\Big] $$</p>
+    <p>约束在信赖域内：</p>
+    <p>$$ \text{subject to}\quad \mathbb{E}\big[D_{KL}(\pi_{old}\,\Vert\,\pi_\theta)\big]\le\delta $$</p>
+    <p>$A(s,a)$ 是优势函数（advantage）：这个动作比“平均水平”好多少。KL 约束保证一次更新不会把策略带离太远。缺点：需要二阶近似（Hessian/共轭梯度），实现复杂、昂贵。</p>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · PPO（Proximal Policy Optimization）</div>
+    <p>$$ L^{CLIP}(\theta)=\mathbb{E}\Big[\min\big(r_t(\theta)A_t,\;\mathrm{clip}(r_t(\theta),1-\epsilon,1+\epsilon)A_t\big)\Big] $$</p>
+    <p>其中重要性比值：</p>
+    <p>$$ r_t(\theta)=\frac{\pi_\theta(a_t\mid s_t)}{\pi_{old}(a_t\mid s_t)} $$</p>
+    <p>当新策略变化过大时，比值被截断在 $[1-\epsilon,1+\epsilon]$，因此单次更新不会让某个动作的概率暴涨或暴跌。$\epsilon$ 常取 0.1–0.2。</p>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">公式卡 · DPO（Direct Preference Optimization）</div>
+    <p>直接在偏好对 $(x,y_w,y_l)$ 上优化：</p>
+    <p>$$ \mathcal{L}_{DPO}=-\log\sigma\Big(\beta\Big[\log\frac{\pi_\theta(y_w\mid x)}{\pi_{ref}(y_w\mid x)}-\log\frac{\pi_\theta(y_l\mid x)}{\pi_{ref}(y_l\mid x)}\Big]\Big) $$</p>
+    <p>$\pi_{ref}$ 是参考模型（通常是 SFT 后的模型），$\beta$ 控制“离参考模型多远”。它的作用是<b>提高偏好回答的相对概率、压低被拒回答的相对概率</b>，同时用参考模型做隐式 KL 约束。</p>
+    <p>DPO 不需要：在线环境交互、训练时的策略 rollout、单独训练的奖励模型、价值函数/优势估计器；<b>只需要偏好数据与一个参考模型</b>。</p>
+  </div>
+
+  <h3>8.7.4 三者对比与代码验证</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>TRPO</th><th>PPO</th><th>DPO</th></tr></thead>
+      <tbody>
+        <tr><td>核心思想</td><td>显式 KL 信赖域约束</td><td>clip 近似信赖域</td><td>偏好直接参数化，隐式 KL</td></tr>
+        <tr><td>是否需奖励模型</td><td>需要</td><td>通常需要（也可用规则奖励）</td><td><b>不需要</b></td></tr>
+        <tr><td>是否需 rollout</td><td>需要</td><td>需要</td><td><b>不需要</b>（离线）</td></tr>
+        <tr><td>是否需价值网络</td><td>需要（优势估计）</td><td>需要</td><td><b>不需要</b></td></tr>
+        <tr><td>优化难度</td><td>二阶，最贵</td><td>一阶，中等</td><td>一阶，最简单（就是一个分类损失）</td></tr>
+        <tr><td>稳定性</td><td>稳定但难实现</td><td>实践中稳定，工业界主流</td><td>稳定，但依赖偏好数据质量</td></tr>
+        <tr><td>失效场景</td><td>大模型上太慢</td><td>调参敏感、rollout 成本高</td><td>偏好数据噪声大/覆盖窄时效果差</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义的收尾结论值得原样记住：<b>“对现代 LLM 对齐而言，PPO 强大但昂贵复杂，DPO 更简单、通常更容易训练；但当偏好数据有噪声、范围狭窄、或与期望行为不匹配时，DPO 的效果可能变差。”</b> 面试/简答题里“什么时候用 DPO 而不是 PPO”，答案就是这句。</p>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>（1）$W\in\mathbb{R}^{4096\times4096}$ 用 LoRA（$r=16$）微调，求可训练参数量、占全参数比例与 FP16 显存；（2）某模型 $L=32$ 层、$H=32$ 头、$d_{head}=128$，batch=1、上下文 $n=2048$，用 FP16 存 K 与 V，求 KV cache 大小；上下文升到 32768 时呢？（3）DPO 取 $\beta=0.1$，策略相对参考模型把偏好回答概率提高到 2 倍、被拒回答压到 0.5 倍，求 margin、$\sigma(\text{margin})$ 与损失。</p>
+    <ol class="steps">
+      <li><b>LoRA 参数量：</b>$r(m+n)=16\times(4096+4096)=131{,}072$；全参数 $=mn=4096^2=16{,}777{,}216$；占比 $=131{,}072/16{,}777{,}216\approx0.78\%$（约 1/128）。</li>
+      <li><b>LoRA 显存：</b>FP16 下 LoRA 参数 $\approx131{,}072\times2$ B $=0.26$ MB，全参数 $\approx33.6$ MB。</li>
+      <li><b>KV cache：</b>$2\times L\times H\times d_{head}\times n\times 2$ B $=2\times32\times32\times128\times2048\times2=1{,}073{,}741{,}824$ B $=1$ GiB。</li>
+      <li><b>长上下文：</b>上下文 32768 是 $2048$ 的 16 倍，KV cache 线性放大到 $16$ GiB（这就是长上下文吃显存的原因）。</li>
+      <li><b>DPO 的 log 比值差：</b>$\log2-\log0.5=0.6931-(-0.6931)=1.3863$；margin $=\beta\times1.3863=0.1386$。</li>
+      <li><b>损失：</b>$\sigma(0.1386)\approx0.5346$，$\mathcal{L}_{DPO}=-\log0.5346\approx0.6262$；对 margin 的梯度 $=-(1-\sigma)\approx-0.4654$。</li>
+    </ol>
+    <p class="answer">答案：（1）$\mathbf{131{,}072}$ 个参数，占 $\mathbf{0.78\%}$；（2）每请求 $\mathbf{1\ GiB}$，上下文 ×16 时 $\mathbf{16\ GiB}$；（3）margin $\approx\mathbf{0.1386}$，loss $\approx\mathbf{0.6262}$。</p>
+    <p>易错：① LoRA 是 $r(m+n)$ 而不是 $r\cdot\max(m,n)$ 或 $2r\cdot\max(m,n)$；② KV cache 公式里别忘了 K、V 各一份（×2）与 FP16 的 2 字节（×2）；③ 概率翻倍对应 $\log2\approx0.693$，不是 2；④ DPO 的 $\beta$ 乘在 log 比值差上，$\beta$ 越小越“保守”。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+def sigmoid(x):
+    return 1.0 / (1.0 + np.exp(-x))
+
+# ================= PPO 的 clip 目标 =================
+def ppo_terms(r, adv, eps=0.2):
+    """返回 (未截断项, 截断项, 取min后, 损失贡献)。"""
+    clipped = np.clip(r, 1 - eps, 1 + eps)
+    unclipped_term = r * adv
+    clipped_term = clipped * adv
+    chosen = min(unclipped_term, clipped_term)
+    return unclipped_term, clipped_term, chosen, -chosen
+
+print('PPO：eps=0.2，比值 r = pi_new/pi_old')
+print('--- 好动作 adv=+1（希望提高概率）---')
+print('%5s %10s %12s %10s %10s' % ('r', 'r*A', 'clip(r)*A', 'min', 'loss'))
+for r in (0.5, 0.9, 1.0, 1.1, 1.5, 2.5):
+    a, b, c, loss = ppo_terms(r, +1.0)
+    print('%5.2f %10.2f %12.2f %10.2f %10.2f' % (r, a, b, c, loss))
+# 读法：r 涨过 1.2 之后，loss 停在 -1.2 不再变奖励 —— 一次更新无法把概率推上天。
+
+print('\n--- 坏动作 adv=-1（希望降低概率）---')
+print('%5s %10s %12s %10s %10s' % ('r', 'r*A', 'clip(r)*A', 'min', 'loss'))
+for r in (0.4, 0.8, 1.0, 1.2, 1.5):
+    a, b, c, loss = ppo_terms(r, -1.0)
+    print('%5.2f %10.2f %12.2f %10.2f %10.2f' % (r, a, b, c, loss))
+# 读法：r 掉到 0.8 以下时用截断后的更"悲观"值，同样限制单次更新的幅度。
+
+# ================= DPO 的偏好损失 =================
+def dpo_loss(logp_w, logp_l, logp_w_ref, logp_l_ref, beta=0.1):
+    margin = beta * ((logp_w - logp_w_ref) - (logp_l - logp_l_ref))
+    return -np.mean(np.log(sigmoid(margin))), margin
+
+# 一组示意数值：策略相对参考模型提高了被偏好回答的 log 概率
+logp_w, logp_l = -1.2, -2.0
+logp_w_ref, logp_l_ref = -1.5, -1.8
+loss, margin = dpo_loss(logp_w, logp_l, logp_w_ref, logp_l_ref)
+print('\nDPO loss = %.4f | margin = %.4f | sigma(margin) = %.4f'
+      % (loss, margin, sigmoid(margin)))
+print('对 margin 的梯度 dL/dmargin = %.4f（= -(1-sigma(margin))，越自信梯度越小）'
+      % (-(1 - sigmoid(margin))))
+
+# 若把被拒回答的概率也一起抬高（差距没变），loss 不变 —— DPO 只关心相对差
+loss2, _ = dpo_loss(logp_w + 0.5, logp_l + 0.5, logp_w_ref, logp_l_ref)
+print('两者同时 +0.5 后的 loss = %.4f（不变，说明只看相对差）' % loss2)
+
+# ================= LoRA 参数量 =================
+m = n = 4096
+for r in (4, 8, 16):
+    print('LoRA r=%2d: %d 参数 (%.3f%% of full %d)'
+          % (r, r * (m + n), 100.0 * r * (m + n) / (m * n), m * n))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 8.7 节</span></p>
+    <p><b>这段在做什么：</b>用一张小表验证 PPO 的 <code>min(rA, clip(r)A)</code> 截断效果、DPO 损失只看「两个 log 比值的差」，并算出 LoRA 参数量占比。</p>
+    <p><b>输入/输出形状：</b><code>r</code>、<code>margin</code> 都是标量（<code>r</code> = 新/旧策略概率比）；DPO 的 <code>logp_w / logp_l</code> 是「策略对偏好/被拒回答的 log 概率」；LoRA 的 <code>m = n = 4096</code>、<code>r</code> 是秩（4/8/16）。</p>
+    <ul>
+      <li><code>clipped = np.clip(r, 1 - eps, 1 + eps)</code> —— 把比值截到 <code>[0.8, 1.2]</code>（eps=0.2）。</li>
+      <li><code>chosen = min(unclipped_term, clipped_term)</code> —— 取两项中更「保守」的，这就是 PPO 的 min。</li>
+      <li><code>margin = beta * ((logp_w - logp_w_ref) - (logp_l - logp_l_ref))</code> —— DPO 的核心：policy 与 reference 的 log 差。</li>
+      <li><code>-np.mean(np.log(sigmoid(margin)))</code> —— 就是 DPO 的 <code>−log σ(·)</code> 损失。</li>
+    </ul>
+    <p><b>预期输出：</b>adv=+1 时 <code>r=2.5 → loss 被截到 -1.20</code>；adv=−1 时 <code>r=0.4 → loss 0.80</code>；<code>DPO loss = 0.6685 | margin = 0.0500</code>，且「两者同时 +0.5 后 loss 不变」；LoRA <code>r=4/8/16 → 32768(0.195%) / 65536(0.391%) / 131072(0.781%)</code>。</p>
+    <p><b>看不懂的语法：</b><code>np.clip / min()</code> → <a href="python-basics.html#numpy">NumPy 基础</a>；<code>def ... return</code> 与分块注释 → <a href="python-basics.html#read-code">读代码方法</a>；<code>%</code> 格式化与多行字符串 → <a href="python-basics.html#idioms">惯用法</a>。</p>
+  </div>
+
+  <div class="callout paper">
+    <div class="callout-label">延伸</div>
+    <p>讲义提到的算法脉络可直接作为论文导读：TRPO（Schulman et al., 2015）、PPO（Schulman et al., 2017）、DPO（Rafailov et al., 2023, arXiv:2305.18290）、LoRA（Hu et al., 2021, arXiv:2106.09685）。若被问“RLHF 为什么需要 KL 约束”，答：奖励模型只是人类偏好的近似，无约束地最大化它会“钻空子”（reward hacking），KL 约束把策略锚在参考模型附近，保证生成仍然像人话。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>默写题</b>：PPO 的 $L^{CLIP}$ 与 $r_t(\theta)$；DPO 的 $\mathcal{L}_{DPO}$（含 $\beta$ 与参考模型）。</li>
+      <li><b>对比题</b>：“PPO 与 DPO 的区别”→ 从数据（在线 rollout vs 离线偏好对）、组件（奖励模型/价值网络 vs 参考模型）、稳定性与失效场景三方面答。</li>
+      <li><b>概念题</b>：灾难性遗忘、LoRA 为何省显存、advantage 的物理含义、KL 约束的作用。</li>
+      <li><b>易错</b>：DPO 的 $\pi_{ref}$ 不是奖励模型；PPO 的 clip 是截断<b>比值</b>不是截断损失；Q-learning 那套 best action 与 LLM 对齐是两回事。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.8 ============ -->
+  <h2>8.8 自动驾驶系统演进：从 HydraNets 到 BEV Transformer</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li><b>阶段一：多任务（HydraNets）</b>——一个共享 backbone + 多个任务头：自车信息、cut-in 判断、场景分类、车辆检测、车道线检测、停车标志、测距。</li>
+      <li><b>阶段二：Smart Summon</b>——每路相机各自检测，再投影到“向量空间”融合；困难是融合规则难写、图像空间结果难用。</li>
+      <li><b>阶段三：BEV + Transformer</b>——直接在 BEV 栅格上生成位置编码，用 attention 从多相机图像里“检索”对应特征；解决了手工投影在 3D 车道线与遮挡下的失效。</li>
+      <li><b>阶段四：HDMapNet</b>——直接从图像/LiDAR 预测在线高精地图（arXiv:2107.06307）。</li>
+      <li>整条主线：<b>把“每个任务/每路相机各自为战”替换成“统一的 BEV 表示 + 可学习的跨视角交互”</b>。</li>
+    </ul>
+  </div>
+
+  <h3>8.8.1 HydraNets：多任务学习时代</h3>
+  <p>讲义第 40 页展示的是“四年前”的网络设计：一个共享的视觉 backbone，上面接多个头（head），分别负责自车信息（ego speed、pitch/yaw/roll，约 15 fps）、cut-in 判断、场景分类（HBA、下雨、道路湿滑、限行区域）、车辆检测、车道线检测、停车标志、测距。这类结构被称作 <b>HydraNets</b>（九头蛇网络：一个骨干、多个头）。</p>
+  <p>它的好处是共享特征、省算力；坏处是：① 各任务都在图像空间输出，下游规划模块还要自己把结果拼起来；② 多任务之间的梯度会相互干扰；③ 一旦需要“跨相机的统一空间表示”，图像空间的输出就不好用了。</p>
+
+  <h3>8.8.2 Smart Summon：图像空间 → 向量空间的难题</h3>
+  <p>Smart Summon 的目标是“把车召唤到人身边”，需要知道自己在环境中的位置以及道路/车道线的几何。讲义用三页讲这件事的困难：</p>
+  <ol class="steps">
+    <li>传统做法是从图像平面投影到向量空间（俯视图/BEV），但<b>“地面是水平的”这个假设不成立</b>，而且<b>没有逐像素深度</b>；</li>
+    <li><b>融合过程很难显式写出来</b>：不同相机里同一个物体跨度不同、尺度不同，手工规则写不完；</li>
+    <li><b>图像空间的结果很难直接用</b>：路径规划需要的是世界坐标下的几何，而不是像素。</li>
+  </ol>
+  <p>于是转向“直接预测向量空间的结果”，但立刻遇到两个 caveat（讲义第 43–44 页）：技术上如何把特征从图像空间变到向量空间（要求<b>可微、端到端</b>，且相机位姿会变化）？以及需要<b>海量的向量空间标注</b>。更麻烦的是几何本身：由于道路的 3D 几何，投影无法精确把对应点投到 BEV（例如 3D 车道线），而且一旦被遮挡（比如车道线被前车挡住），投影就错了。</p>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>把这件事想成“翻译”：图像空间和 BEV 空间是两种语言，手工投影是一次“逐词直译”，遇到遮挡、3D 结构、相机位姿变化就翻车。Transformer 的做法是让模型<b>自己学</b>“BEV 的某个格子应该看哪几路相机的哪些 patch”——用注意力做“意译”。</p>
+  </div>
+
+  <h3>8.8.3 解法：BEV Raster 位置编码 + Transformer</h3>
+  <p>讲义的方案是：在 BEV 平面（raster）上，为<b>每一个格点</b>生成一个位置编码向量；把图像特征作为 key/value，把“BEV 格点的位置编码”作为 query，做 multi-head attention。这样输出就是“每个 BEV 格点从多视角图像中聚合到的特征”，整个映射可微、端到端，并且天然处理遮挡与相机位姿变化。讲义的原话是效果“<b>天差地别（night and day）</b>”。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch08/av_evo.png" alt="自动驾驶系统四阶段演进">
+    <figcaption><b>图 8-10</b>：自动驾驶感知系统的四阶段演进与每阶段的“困难 → 解法”（自制示意图，按讲义第 40–47 页整理）。</figcaption>
+  </figure>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+def softmax(z, axis=-1):
+    z = z - z.max(axis=axis, keepdims=True)
+    e = np.exp(z)
+    return e / e.sum(axis=axis, keepdims=True)
+
+# ===== 简化版 BEV 查询：BEV 栅格作 query，多相机 patch 作 key/value =====
+rng = np.random.default_rng(0)
+Hb, Wb = 6, 6            # BEV 栅格 6x6 = 36 个 query（对应讲义"每个栅格格点"）
+n_cam, per_cam = 3, 8    # 3 路相机，每路 8 个图像 patch
+d = 16                   # 特征维度
+
+# 1) BEV 栅格位置编码：每个格点一个可学习向量（讲义里的 "raster position encoding"）
+bev_pos = rng.normal(size=(Hb * Wb, d)) * 0.5        # [36, 16]
+
+# 2) 图像 patch 特征 + 相机嵌入（真实系统中来自 CNN backbone）
+patch_feat = rng.normal(size=(n_cam * per_cam, d))   # [24, 16]
+cam_id = np.repeat(np.arange(n_cam), per_cam)        # 每个 patch 属于哪路相机
+cam_embed = rng.normal(size=(n_cam, d)) * 0.3
+patch_feat = patch_feat + cam_embed[cam_id]          # 加相机身份信息
+
+# 3) 投影到 Q / K / V
+Wq, Wk, Wv = (rng.normal(size=(d, d)) * 0.3 for _ in range(3))
+Q = bev_pos @ Wq                 # [36, 16]  每个 BEV 格点提一个 query
+K = patch_feat @ Wk              # [24, 16]
+V = patch_feat @ Wv              # [24, 16]
+
+# 4) 注意力：BEV 格点去"检索"图像 patch
+scores = Q @ K.T / np.sqrt(d)    # [36, 24]
+A = softmax(scores, axis=-1)     # 每个 BEV 格点对 24 个 patch 的权重
+bev_feat = A @ V                 # [36, 16] 聚合后的 BEV 特征图
+
+print('Q %s  K %s  V %s -> attention %s -> BEV feature %s'
+      % (Q.shape, K.shape, V.shape, A.shape, bev_feat.shape))
+print('每个 BEV 格点的权重和 =', np.round(A.sum(axis=1)[:5], 6), '...')
+
+# 5) 可解释性检查：某个格点主要看哪一路相机？
+A_cam = A.reshape(Hb * Wb, n_cam, per_cam).sum(axis=2)   # [36, 3]
+idx = np.unravel_index(int(np.argmax(A_cam)), A_cam.shape)
+print('格点 (row=%d, col=%d) 最关注相机 %d，权重 %.3f'
+      % (idx[0] // Wb, idx[0] % Wb, idx[1], A_cam[idx]))
+
+# 6) 复杂度：BEV 查询的注意力是 O(n_bev * n_patch * d)，不是 O(n_bev^2 * d)
+n_bev, n_patch = Hb * Wb, n_cam * per_cam
+print('注意力元素数 = %d x %d = %d（BEV 与 patch 的笛卡尔积）'
+      % (n_bev, n_patch, n_bev * n_patch))
+print('若把 BEV 换成"所有 BEV 互相注意"，元素数是 %d，差距 %.1f 倍'
+      % (n_bev * n_bev, n_bev * n_bev / (n_bev * n_patch)))
+</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应第 8.8 节</span></p>
+    <p><b>这段在做什么：</b>把 8.8 里「BEV 每个格点生成位置编码当 query、多相机 patch 当 key/value、用 attention 检索」的过程跑通——这是 Transformer 做跨视角融合的最小实现。</p>
+    <p><b>输入/输出形状：</b><code>bev_pos: (36, 16)</code>（6×6 BEV 格点 × 16 维）；<code>patch_feat: (24, 16)</code>（3 相机 × 8 patch）；<code>Q: (36, 16)</code>、<code>K, V: (24, 16)</code>、<code>A: (36, 24)</code>、<code>bev_feat: (36, 16)</code>。</p>
+    <ul>
+      <li><code>cam_id = np.repeat(np.arange(n_cam), per_cam)</code> —— 标记每个 patch 属于哪路相机（<code>np.repeat</code> 按次数重复）。</li>
+      <li><code>patch_feat = patch_feat + cam_embed[cam_id]</code> —— 给 patch 特征加上相机身份嵌入。</li>
+      <li><code>scores = Q @ K.T / np.sqrt(d)</code> —— 每个 BEV 格点对 24 个 patch 打分。</li>
+      <li><code>A_cam = A.reshape(Hb * Wb, n_cam, per_cam).sum(axis=2)</code> —— 把权重按相机求和，看每个格点最关注哪路相机。</li>
+    </ul>
+    <p><b>预期输出：</b><code>Q (36, 16) K (24, 16) V (24, 16) -&gt; attention (36, 24) -&gt; BEV feature (36, 16)</code>；每个格点权重和 1；<code>格点 (row=1, col=2) 最关注相机 0，权重 0.632</code>；注意力元素数 <code>864</code>（BEV 自注意力是 1296，差 1.5 倍）。</p>
+    <p><b>看不懂的语法：</b><code>reshape</code> 与多维数组 → <a href="python-basics.html#shape">shape</a>；<code>sum(axis=2)</code> → <a href="python-basics.html#axis">axis</a>；<code>np.repeat / @</code> → <a href="python-basics.html#numpy">NumPy 基础</a>、<a href="python-basics.html#add-mul">矩阵乘</a>。</p>
+  </div>
+
+  <h3>8.8.4 HDMapNet：直接预测在线高精地图</h3>
+  <p>讲义第 47 页给的是 HDMapNet（Li, Qi et al., <i>HDMapNet: An Online HD Map Construction and Evaluation Framework</i>, arXiv:2107.06307）：<b>直接从图像/LiDAR 数据预测 HD 地图</b>，而不是依赖预先采集维护的高精地图。它把“感知 + 建图”合成一个网络任务，输出 BEV 语义地图（车道线、道路边界、人行横道等），可以进一步向量化供规划使用。</p>
+  <p>这条线与前面串起来就是完整的动机链：<b>多任务图像空间输出 → 无法支撑规划 → 统一到 BEV → 在线建图（HDMapNet）</b>。考试若问“为什么自动驾驶需要 BEV 表示”，按这条链回答即可。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>演进题（高频简答）</b>：四个阶段各解决什么困难？用“图像空间 → 手工投影 → 学习式跨视角交互 → 在线建图”串。</li>
+      <li><b>概念题</b>：HydraNets 是什么（共享骨干 + 多头）？Smart Summon 为什么难（融合规则、无深度、地面水平假设）？</li>
+      <li><b>原理题</b>：Transformer 在 BEV 里怎么用（BEV 格点位置编码做 query，图像特征做 key/value）。</li>
+      <li><b>易错</b>：HDMapNet 是“从传感器数据在线构建地图”，不是“预装高精地图”；BEV 也不等于“直接用 IPM 投影”。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.9 ============ -->
+  <h2>8.9 收尾：具身智能与人形机器人</h2>
+
+  <div class="callout intuition">
+    <div class="callout-label">核心结论速记</div>
+    <ul>
+      <li>具身智能（embodied AI）＝智能体通过<b>身体</b>与物理世界交互来学习与决策；核心难点是数据获取与 Sim2Real。</li>
+      <li>分层：<b>System 0</b> 负责运动（locomotion，全身控制、平衡、落地，控制频率高）；<b>System 1</b> 负责操作（manipulation，VLA 视觉-语言-动作模型，语义泛化）。</li>
+      <li>两条数据路线：仿真数据合成（数字孪生、物理引擎）+ 真机遥操作数据（模仿学习）。</li>
+      <li>世界模型（Lecture 9）为“想象未来”提供可推演的环境，是降低真机试错成本的关键。</li>
+    </ul>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch08/embodied.png" alt="具身智能分层：System 0 运动与 System 1 操作">
+    <figcaption><b>图 8-11</b>：具身智能的分层架构：System 0（运动）+ System 1（操作/VLA），以及世界模型与数据引擎的支撑（自制示意图，按讲义第 39 页与 Lecture 4/7/9 整理）。</figcaption>
+  </figure>
+
+  <p>讲义第 39 页把具身智能拆成两个 System：<b>System 0 = Locomotion</b>（运动：平衡、步态、全身控制，常用 MPC、WBC、强化学习，闭环频率可达 kHz 量级）；<b>System 1 = VLAs, Manipulation</b>（视觉-语言-动作模型，把“看到什么 + 听到什么指令”映射成动作，依赖大规模模仿学习/遥操作数据）。再往上还有承担“预测未来、支撑规划”的世界模型，以及负责“造数据”的仿真与数据引擎。</p>
+
+  <p>把这些和前面章节连起来看，整门课其实是一条闭环：<b>第 1 讲</b>的模仿学习（含 DAgger）是 System 1 的训练范式；<b>第 2/3 讲</b>的 CNN/Transformer 是感知骨干；<b>第 4 讲</b>的 VLA 把语言与动作连起来；<b>第 7 讲</b>的人形机器人给出硬件与全身控制；<b>第 9 讲</b>的世界模型提供“想象环境”；而 <b>第 12 讲</b>把它们压缩成一张图。讲义最后一页的收尾语“<i>没有身体就没有智能（No body, no intelligence）</i>”考简答时可以直接引用。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><b>简答</b>：“具身智能与传统深度学习/LLM 的区别？”→ 需要闭环交互、数据分布由自身策略决定（回到模仿学习的分布漂移）、评价在真实环境中、Sim2Real 差距。</li>
+      <li><b>术语</b>：System 0 / System 1、VLA、Sim2Real、世界模型、遥操作（teleoperation）、数字孪生。</li>
+      <li><b>联系题</b>：为什么说“模仿学习是机器人操作的核心范式”？因为它能绕开手写奖励函数，直接利用人类示范。</li>
+      <li><b>易错</b>：别把 System 0/1 的编号与自动驾驶 L0–L5 分级混淆；System 0 是高频运动控制，System 1 是语义决策。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 8.10 ============ -->
+  <h2>8.10 期末模拟题（限时 60 分钟）</h2>
+
+  <p>下面这套题按“选择 30% + 填空 15% + 计算 30% + 简答 25%”配比，覆盖面与真题接近。<b>先做完再看 8.11 答案</b>，否则会高估自己。</p>
+
+  <h3>8.10.1 单项选择题（每题 3 分，共 30 分）</h3>
+  <ol class="steps">
+    <li>关于正则化，下列说法<b>错误</b>的是：<br>
+      A. L1 正则倾向于产生稀疏权重　B. L2 正则使权重整体变小　C. Dropout 在推理阶段必须把该层输出直接置零　D. Ensemble 通过平均多个模型降低方差</li>
+    <li>模仿学习与普通监督学习最本质的差别是：<br>
+      A. 参数量更大　B. 训练数据分布由专家决定，测试时状态分布由策略自己决定　C. 不能用梯度下降　D. 损失函数不同</li>
+    <li>两层仿射 $h=W^{(1)}x+b^{(1)}$、$s=W^{(2)}h+b^{(2)}$ 的复合等价于：<br>
+      A. 一个二次函数　B. 一个仿射变换　C. 一个分段线性函数　D. 无法化简</li>
+    <li>ReLU $\phi(z)=\max(0,z)$ 在 $z<0$ 处的导数为：<br>
+      A. 1　B. 0.5　C. 0　D. $z$</li>
+    <li>输入 $32\times32\times3$ 经过 "same" 卷积 Conv($3\times3$, 16) 后的输出尺寸是：<br>
+      A. $30\times30\times16$　B. $32\times32\times16$　C. $16\times16\times16$　D. $32\times32\times3$</li>
+    <li>卷积层 $k=3$、$C_{in}=64$、$C_{out}=128$（含 bias）的参数量是：<br>
+      A. 73,728　B. 73,856　C. 73,920　D. 147,584</li>
+    <li>长度为 $n$、维度为 $d$ 的自注意力，其主导计算复杂度是：<br>
+      A. $O(nd^2)$　B. $O(n^2d)$　C. $O(n\log n)$　D. $O(n)$</li>
+    <li>RLHF 中 KL 约束的主要作用是：<br>
+      A. 加速收敛　B. 防止策略偏离参考模型太远、避免奖励黑客　C. 减少参数量　D. 保证找到全局最优</li>
+    <li>PPO 相对于 TRPO 的主要优势是：<br>
+      A. 不需要奖励模型　B. 用一阶的 clip 目标近似信赖域，更便宜　C. 不需要 rollout　D. 一定能收敛更快</li>
+    <li>与 DPO 相比，PPO 的特点是：<br>
+      A. 不需要参考模型　B. 需要在线 rollout、奖励模型与价值网络　C. 只能做二分类　D. 不需要策略网络</li>
+  </ol>
+
+  <h3>8.10.2 填空题（每空 2 分，共 16 分）</h3>
+  <ol class="steps">
+    <li>正则化的目标是缩小 ____（两个字的英文直译：泛化差距）。</li>
+    <li>带 L2 正则的梯度下降每一步先把权重乘以 ____（用 $\eta,\lambda$ 表示）。</li>
+    <li>DAgger 的第 3 步是：请专家为 ____ 标注动作。</li>
+    <li>BCE 对 logit $s$ 的梯度化简为 ____（用 $p,y$ 表示）。</li>
+    <li>softmax+交叉熵对 logit 的梯度化简为 ____（用 $p$ 与 one-hot 表示）。</li>
+    <li>含 bias 的卷积层参数量公式为 ____。</li>
+    <li>注意力打分除以 ____ 是为了防止 softmax 饱和。</li>
+    <li>LoRA 把 $W\in\mathbb{R}^{m\times n}$ 分解为 $BA$，可训练参数量为 ____。</li>
+  </ol>
+
+  <h3>8.10.3 计算题（每题 10 分，共 30 分）</h3>
+  <ol class="steps">
+    <li><b>CNN 容量。</b>网络：输入 $64\times64\times3$ → Conv($3\times3$, 32, same) → MaxPool($2\times2$) → Conv($3\times3$, 64, same) → MaxPool($2\times2$) → Conv($3\times3$, 128, same) → Flatten → Dense(10)。<br>
+      求：① 每个卷积层输出的空间尺寸与通道数；② 每层参数量；③ 总可训练参数量。</li>
+    <li><b>Softmax + 交叉熵求导。</b>logits $z=(2,1,0)$，真类别 $y=1$。<br>
+      求：① softmax 概率 $p$；② 交叉熵损失 $J$；③ 梯度 $\partial J/\partial z$（三个分量），并验证其和为 0。</li>
+    <li><b>LoRA 与权重衰减。</b><br>
+      ① 全参数矩阵 $W\in\mathbb{R}^{4096\times4096}$ 用 LoRA（$r=8$）微调，分别求全参数参数量、LoRA 参数量与占比；<br>
+      ② 设 $W=\begin{bmatrix}1&amp;-2\\0&amp;3\end{bmatrix}$，梯度 $\nabla_W J=\begin{bmatrix}0.5&amp;0.5\\0.5&amp;0.5\end{bmatrix}$，学习率 $\eta=0.1$，L2 系数 $\lambda=0.01$，写出一步梯度下降后的 $W$。</li>
+  </ol>
+
+  <h3>8.10.4 简答题（共 24 分）</h3>
+  <ol class="steps">
+    <li>（5 分）证明：若两层之间没有非线性激活，则多层网络等价于一个仿射变换；并说明 ReLU 为什么能带来分段线性表达。</li>
+    <li>（5 分）模仿学习为什么不满足 i.i.d. 假设？这会导致什么后果？DAgger 的四步循环如何缓解？</li>
+    <li>（5 分）从归纳偏置、数据效率、计算复杂度三方面比较 CNN 与 ViT，并说明各自适合的场景。</li>
+    <li>（5 分）比较 PPO 与 DPO：数据、所需组件、优缺点与适用场景。</li>
+    <li>（4 分）自动驾驶感知为什么需要统一的 BEV 表示？Transformer 在其中起什么作用？</li>
+  </ol>
+
+  <!-- ============ 8.11 ============ -->
+  <h2>8.11 模拟题参考答案</h2>
+
+  <h3>8.11.1 选择题答案</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>题号</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th></tr></thead>
+      <tbody>
+        <tr><td>答案</td><td>C</td><td>B</td><td>B</td><td>C</td><td>B</td><td>B</td><td>B</td><td>B</td><td>B</td><td>B</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p><b>逐题要点</b>：1. Dropout 推理时不置零，而是按保留概率缩放（inverted dropout 在训练时已缩放）。2. 核心是分布漂移。3. 仿射复合仍是仿射。4. 负区间导数 0。5. "same" 保持空间尺寸、输出通道变为 16。6. $3\cdot3\cdot64\cdot128+128=73{,}856$。7. 主导项 $n^2d$。8. KL 约束防跑偏。9. PPO 用 clip 一阶近似。10. PPO 需要 rollout + 奖励/价值模型。</p>
+
+  <h3>8.11.2 填空题答案</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>题号</th><th>答案</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>泛化差距（generalization gap）</td><td>讲义原文：regularization = methods to reduce the generalization gap</td></tr>
+        <tr><td>2</td><td>$(1-\eta\lambda)$</td><td>由 $W\leftarrow W-\eta(\nabla J+\lambda W)$ 得到</td></tr>
+        <tr><td>3</td><td>学生策略访问到的状态 $\mathcal{D}_\pi$</td><td>不是学生执行专家动作</td></tr>
+        <tr><td>4</td><td>$p-y$</td><td>$p=\sigma(s)$，$s$ 是 logit</td></tr>
+        <tr><td>5</td><td>$p-\text{onehot}(y)$</td><td>各分量之和为 0</td></tr>
+        <tr><td>6</td><td>$k_hk_wC_{in}C_{out}+C_{out}$</td><td>最后一项是每通道一个 bias</td></tr>
+        <tr><td>7</td><td>$\sqrt{d_k}$</td><td>控制点积方差、避免 softmax 饱和</td></tr>
+        <tr><td>8</td><td>$r(m+n)$</td><td>$B\in\mathbb{R}^{m\times r}$、$A\in\mathbb{R}^{r\times n}$</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>8.11.3 计算题答案</h3>
+  <p><b>第 1 题（CNN 容量）。</b>逐步计算（"same" 卷积不改变空间尺寸，池化每层减半）：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>层</th><th>参数计算</th><th>参数量</th><th>输出尺寸</th></tr></thead>
+      <tbody>
+        <tr><td>Conv1 $3\times3,3\to32$</td><td>$3\cdot3\cdot3\cdot32+32$</td><td>896</td><td>$64\times64\times32$</td></tr>
+        <tr><td>MaxPool $2\times2$</td><td>—</td><td>0</td><td>$32\times32\times32$</td></tr>
+        <tr><td>Conv2 $3\times3,32\to64$</td><td>$3\cdot3\cdot32\cdot64+64$</td><td>18,496</td><td>$32\times32\times64$</td></tr>
+        <tr><td>MaxPool $2\times2$</td><td>—</td><td>0</td><td>$16\times16\times64$</td></tr>
+        <tr><td>Conv3 $3\times3,64\to128$</td><td>$3\cdot3\cdot64\cdot128+128$</td><td>73,856</td><td>$16\times16\times128$</td></tr>
+        <tr><td>Flatten</td><td>$16\cdot16\cdot128$</td><td>0</td><td>32,768</td></tr>
+        <tr><td>Dense $32768\to10$</td><td>$32768\cdot10+10$</td><td>327,690</td><td>10</td></tr>
+        <tr><td><b>合计</b></td><td>$896+18{,}496+73{,}856+327{,}690$</td><td><b>420,938</b></td><td>—</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>点评：全连接层（327,690）占了约 78% 的参数，这是“CNN 参数主要集中在最后的分类头”这一结论的直接证据。</p>
+
+  <p><b>第 2 题（softmax + CE）。</b>$e^2\approx7.3891$、$e^1\approx2.7183$、$e^0=1$，和为 $11.1073$，于是</p>
+  <p>$$ p_0=\frac{7.3891}{11.1073}=0.6652,\quad p_1=\frac{2.7183}{11.1073}=0.2447,\quad p_2=\frac{1}{11.1073}=0.0900 $$</p>
+  <p>真类别 $y=1$，损失 $J=-\log p_1=-\log 0.2447\approx1.408$。梯度</p>
+  <p>$$ \frac{\partial J}{\partial z}=(0.6652,\;0.2447-1,\;0.0900)=(0.6652,\;-0.7553,\;0.0900) $$</p>
+  <p>三个分量之和 $=0.6652-0.7553+0.0900\approx0$，与 $\sum_k(p_k-\mathbb{1}[k=y])=\sum p_k-1=0$ 一致，可用于检查是否算错。</p>
+
+  <p><b>第 3 题（LoRA 与权重衰减）。</b></p>
+  <p>① 全参数 $=4096^2=16{,}777{,}216$；LoRA $=r(m+n)=8\times(4096+4096)=65{,}536$；占比 $=65536/16777216\approx0.39\%$。</p>
+  <p>② 更新式为 $W\leftarrow(1-\eta\lambda)W-\eta\nabla_W J=0.999W-0.05\cdot\mathbf{1}$，逐元素：</p>
+  <p>$$ W'=\begin{bmatrix}0.999\cdot1-0.05 &amp; 0.999\cdot(-2)-0.05\\ 0-0.05 &amp; 0.999\cdot3-0.05\end{bmatrix}=\begin{bmatrix}0.949 &amp; -2.048\\ -0.05 &amp; 2.947\end{bmatrix} $$</p>
+  <p>常见错误：把 $\lambda$ 直接减在梯度上（漏乘 $\eta$），或忘了 $(1-\eta\lambda)$ 是对整个 $W$ 缩放。</p>
+
+  <h3>8.11.4 简答题参考答案（答题模板）</h3>
+  <p><b>第 1 题（非线性必要性）。</b>模板：<br>
+  “设两层仿射 $h=W^{(1)}x+b^{(1)}$，$s=W^{(2)}h+b^{(2)}$。代入得 $s=(W^{(2)}W^{(1)})x+(W^{(2)}b^{(1)}+b^{(2)})$，仍是仿射变换；归纳可证 $L$ 层仿射复合仍是一个仿射变换，所以加深不会增加表达力。加入非线性 $\phi$ 后，$h=\phi(W^{(1)}x+b^{(1)})$：不同输入激活不同单元（ReLU 中由符号决定哪部分为零），后层再线性组合这些响应，于是网络在输入空间的不同区域使用不同的线性规则，整体是分段线性函数，可以逼近任意连续函数。”</p>
+
+  <p><b>第 2 题（模仿学习）。</b>模板：<br>
+  “监督学习依赖 i.i.d.：训练与测试样本同分布。模仿学习的训练数据是专家轨迹，$p_{train}(o)$ 由专家策略决定；部署时观测由学生策略产生，$p_\pi(o)\neq p_{train}(o)$。于是小误差会把状态推出训练分布，导致后续预测更不可靠，形成级联失败；在回合长度 $T$ 下，行为克隆的误差上界约 $O(\varepsilon T^2)$。DAgger 的四步是：①用人类数据训练初始策略；②运行学生策略收集它访问的状态 $\mathcal{D}_\pi$；③请专家为这些状态标注动作；④聚合 $\mathcal{D}\leftarrow\mathcal{D}\cup\mathcal{D}_\pi$ 后重新训练。因为训练分布逐渐覆盖学生真实访问的分布，误差上界可降到 $O(\varepsilon T)$。”</p>
+
+  <p><b>第 3 题（CNN vs ViT）。</b>模板：<br>
+  “归纳偏置：CNN 内置局部性、平移等变与权重共享，先验强；ViT 把图像切成 patch 后几乎无空间先验（需位置编码），关系完全由注意力从数据中学。数据效率：CNN 在小/中数据上更快收敛；ViT 需要大规模预训练才能在同等数据上反超。计算复杂度：卷积对分辨率线性（$O(HWk^2C_{in}C_{out})$），自注意力对 token 数平方（$O(n^2d)$），高分辨率下 ViT 更贵。因此 CNN 适合数据有限与端侧部署，ViT 适合大规模预训练与需要长程/跨区域关系的任务。”</p>
+
+  <p><b>第 4 题（PPO vs DPO）。</b>模板：<br>
+  “数据：PPO 需要在线 rollout 与（通常）奖励模型；DPO 只需离线的成对偏好数据 $(x,y_w,y_l)$ 与参考模型。组件：PPO 需要策略、参考、奖励、价值四个模型；DPO 只需策略与参考两个。目标：PPO 用 clip 比值近似 KL 信赖域做奖励最大化；DPO 把偏好直接写成对 $\beta[\log\pi_\theta/\pi_{ref}]$ 差的 log-sigmoid 损失，隐式地约束 KL。优劣：PPO 更强、可优化任意奖励，但昂贵、调参复杂；DPO 简单稳定、成本低，但偏好数据有噪声或覆盖窄时效果变差。场景：需要自定义奖励/在线探索时用 PPO；有高质量偏好数据、追求成本与稳定性时用 DPO。”</p>
+
+  <p><b>第 5 题（BEV 与 Transformer）。</b>模板：<br>
+  “规划需要的是世界坐标下的统一表示，而逐相机检测输出在图像空间，难以融合（物体跨相机尺度不同、无逐像素深度、地面水平假设不成立），遮挡与 3D 车道线让手工投影失效。BEV 把多视角观测统一到一个俯视栅格，天然适合几何与规划。Transformer 的作用是学习‘BEV 格点 ↔ 图像 patch’的对应：为每个 BEV 格点生成位置编码作为 query，图像特征作为 key/value，用多头注意力做跨视角检索，整个过程可微、可端到端训练，能处理遮挡与相机位姿变化。”</p>
+
+  <!-- ============ 8.12 ============ -->
+  <h2>8.12 本章小结与考前速记卡</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>知识点</th><th>核心结论</th><th>考试要求</th></tr></thead>
+      <tbody>
+        <tr><td>过拟合 / 欠拟合</td><td>过拟合 = 训练误差低、测试误差高；用验证集选模型</td><td>掌握</td></tr>
+        <tr><td>正则化五连</td><td>L2 / Ensemble / Dropout / 加噪 / 数据增强；四类机制</td><td>掌握</td></tr>
+        <tr><td>L2 与权重衰减</td><td>$W\leftarrow(1-\eta\lambda)W-\eta\nabla J$</td><td>掌握（会算）</td></tr>
+        <tr><td>模仿学习分布漂移</td><td>i.i.d. 破坏 → 误差累积 $O(\varepsilon T^2)$</td><td>掌握</td></tr>
+        <tr><td>DAgger</td><td>学生跑 → 专家标注 → 聚合重训；四步 + 高效化四手段</td><td>掌握（默写）</td></tr>
+        <tr><td>非线性必要性</td><td>仿射复合仍是仿射</td><td>掌握（证明）</td></tr>
+        <tr><td>ReLU</td><td>五优点 + dying ReLU + 替代</td><td>理解</td></tr>
+        <tr><td>输出层梯度</td><td>$\hat y-y$；$p-y$；$p-\text{onehot}$</td><td>掌握（推导）</td></tr>
+        <tr><td>CNN 容量</td><td>$k_hk_wC_{in}C_{out}+C_{out}$；$n_{in}n_{out}+n_{out}$；输出尺寸公式</td><td>掌握（计算）</td></tr>
+        <tr><td>Attention</td><td>$\mathrm{softmax}(QK^\top/\sqrt{d_k})V$；$O(n^2d)$</td><td>掌握</td></tr>
+        <tr><td>CNN vs ViT</td><td>归纳偏置 vs 规模化</td><td>理解（简答）</td></tr>
+        <tr><td>LLM 三阶段</td><td>预训练 → SFT(LoRA) → RLHF(PPO/DPO)</td><td>掌握</td></tr>
+        <tr><td>PPO / DPO</td><td>clip 信赖域 vs 直接偏好损失</td><td>掌握（公式）</td></tr>
+        <tr><td>自动驾驶演进</td><td>HydraNets → 逐相机融合 → BEV Transformer → HDMapNet</td><td>理解</td></tr>
+        <tr><td>具身智能</td><td>System 0 运动 + System 1 操作 + 世界模型</td><td>了解</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">考前 10 分钟速记卡</div>
+    <p><b>① 三个“最后一公里”梯度：</b>平方误差 $\hat y-y$；BCE（logit）$p-y$；softmax+CE $p-\text{onehot}$。</p>
+    <p><b>② 两个参数量公式：</b>Conv $k^2C_{in}C_{out}+C_{out}$；FC $n_{in}n_{out}+n_{out}$。</p>
+    <p><b>③ 一个输出尺寸公式：</b>$O=\lfloor(I+2P-K)/S\rfloor+1$。</p>
+    <p><b>④ 一个注意力公式：</b>$\mathrm{softmax}(QK^\top/\sqrt{d_k})V$。</p>
+    <p><b>⑤ 一条正则化链条：</b>L2 → 权重变小 → 函数平滑 → 泛化差距缩小；更新式含 $(1-\eta\lambda)$。</p>
+    <p><b>⑥ DAgger 四步：</b>训练 → 学生跑 → 专家标注 → 聚合。</p>
+    <p><b>⑦ RLHF 三兄弟：</b>TRPO = 奖励 + KL 约束；PPO = clip 近似；DPO = 偏好对数比 + log-sigmoid。</p>
+    <p><b>⑧ LoRA：</b>$W=BA$，参数 $r(m+n)$，$r=8$ 时约为全参数 $0.39\%$（$4096^2$ 例子）。</p>
+    <p><b>⑨ 一句话主线：</b>深度学习 = 可微模型 + 损失 + 优化 + 正则；所有章节都是这句话在不同数据上的实例。</p>
+  </div>
+
+  <!-- ============ 8.13 ============ -->
+  <h2>8.13 延伸阅读与交叉索引</h2>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读 · 讲义直接提到的</div>
+    <p class="paper-meta">DAgger · 2011 · Ross, Gordon, Bagnell</p>
+    <p><i>A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning</i>（AISTATS 2011）：提出 Dataset Aggregation，证明在 no-regret 在线学习框架下可把复合误差从 $O(T^2)$ 降到 $O(T)$。阅读重点：算法 1 的四步循环、regret bound 的假设条件。</p>
+    <p class="paper-meta">HDMapNet · arXiv:2107.06307 · 2021</p>
+    <p><i>HDMapNet: An Online HD Map Construction and Evaluation Framework</i>：从多相机/LiDAR 在线构建 BEV 语义地图，含向量化与栅格化两种输出。阅读重点：BEV 特征提取与两种地图头的设计。</p>
+    <p class="paper-meta">Attention Is All You Need · arXiv:1706.03762 · 2017</p>
+    <p>Transformer 原始论文，讲义第 45 页直接引用。阅读重点：scaled dot-product attention、multi-head、位置编码。</p>
+    <p class="paper-meta">DPO · arXiv:2305.18290 · 2023</p>
+    <p><i>Direct Preference Optimization: Your Language Model is Secretly a Reward Model</i>：把 RLHF 的奖励最大化重参数化为一个分类损失，是本章 DPO 公式的来源。</p>
+  </div>
+
+  <p><b>与本复习站其它章节的交叉索引</b>（复习时按需回看）：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>本章小节</th><th>详见</th><th>补充什么</th></tr></thead>
+      <tbody>
+        <tr><td>8.2 机器学习基础</td><td><a href="ch01.html">第 1 章</a></td><td>监督学习框架、评估指标、模仿学习完整推导</td></tr>
+        <tr><td>8.3 模仿学习 / DAgger</td><td><a href="ch01.html">第 1 章</a>、<a href="ch07.html">第 7 章</a></td><td>DAgger 完整算法、机器人数据采集</td></tr>
+        <tr><td>8.4 梯度和反向传播</td><td><a href="ch02.html">第 2 章</a></td><td>链式法则逐层推导、数值稳定性、梯度流</td></tr>
+        <tr><td>8.5 CNN 容量</td><td><a href="ch03.html">第 3 章</a></td><td>卷积算术、感受野、归一化</td></tr>
+        <tr><td>8.6 ResNet / Attention / ViT</td><td><a href="ch03.html">第 3 章</a></td><td>Attention 细节、CLIP/SAM/DINO 延伸</td></tr>
+        <tr><td>8.7 LLM 三阶段</td><td><a href="ch04.html">第 4 章</a></td><td>SFT/LoRA/RLHF/DPO 完整推导与技术报告补充</td></tr>
+        <tr><td>8.9 具身智能</td><td><a href="ch05.html">第 5 章</a>、<a href="ch07.html">第 7 章</a></td><td>人形机器人硬件/全身控制/世界模型论文导读</td></tr>
+        <tr><td>并行计算与 GPU</td><td><a href="appendix-gpu.html">附录：GPU 与 AI 算力</a></td><td>Roofline、CUDA/MUSA、量化与推理优化</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ul class="checklist">
+    <li>能不看笔记写出：三种输出层梯度、CNN 两个参数量公式、输出尺寸公式、attention 公式。</li>
+    <li>能在 5 分钟内完成一道 CNN 参数量计算并解释“参数主要在哪一层”。</li>
+    <li>能用一句话说清：过拟合、正则化五连、分布漂移、DAgger 四步、PPO 与 DPO 的区别。</li>
+    <li>能画出：计算图示例、CNN vs ViT 连接图、LLM 三阶段流程、自动驾驶四阶段演进。</li>
+    <li>做过的模拟题里，选择题正确率 ≥ 8/10，计算题全对。</li>
+  </ul>
+
+  <p>更多逐步计算示例见 <a href="calc-examples.html">计算题算例专项</a>。</p>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · 内容基于课程讲义整理并扩充 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/vendor/highlight/python.min.js"></script>
+<script src="assets/js/site.js"></script>
+
+
+</body>
+</html>

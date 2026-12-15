@@ -1,0 +1,2022 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 4 章 · 大语言模型与基础模型 | DASC7606C 深度学习 · 期末复习</title>
+<meta name="description" content="DASC7606C 深度学习期末复习讲义中文精读：从 Transformer 自注意力到 LLM 训练三阶段（预训练/SFT/RLHF）、LoRA、DPO、GRPO、视觉-语言基础模型（CLIP/LLaVA/Flamingo/Molmo/SAM）、前沿决策模型与递归自我改进，并系统补充 GPT/LLaMA/Mixtral/DeepSeek/Qwen/Mamba/FlashAttention 等技术报告。">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/vendor/highlight/github.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body class="chapter-page" data-chapter="ch04">
+
+<header class="chapter-hero" data-no="04">
+  <div class="hero-inner">
+    <p class="hero-crumb">DASC7606C · Deep Learning · 期末复习 · Chapter 04</p>
+    <h1>大语言模型与基础模型</h1>
+    <p class="subtitle">Lecture 4: LLMs and Foundation Models · 对应讲义 134 页 · 全课程分值最重的一章，也是综合简答与“举一反三”题的高发区</p>
+    <ul class="hero-tags">
+      <li><strong>对应讲义</strong> Lecture 4（134 页）</li>
+      <li><strong>考点权重</strong> ★★★★★</li>
+      <li><strong>核心内容</strong> Self-Attention / Scaling Laws / LoRA / RLHF·DPO·GRPO / VLM / RSI</li>
+    </ul>
+  </div>
+</header>
+
+<main class="content">
+
+  <p class="lead">第 4 章把前面学过的 Transformer 真正“放大”成基础模型（foundation model）：先回顾自注意力与三类架构，解释为什么 decoder-only 在规模上胜出；再讲三阶段训练循环——预训练、监督微调（SFT）、基于人类反馈的强化学习（RLHF），以及把两者压成一个监督损失的 DPO、DeepSeek-R1 使用的 GRPO；然后进入视觉-语言基础模型（CLIP、LLaVA、Flamingo、Molmo、SAM）与前沿的 System One 决策模型（Jev）和递归自我改进（RSI）；最后用一整个专题补充课程讲义之外的先进架构与技术报告（RMSNorm、SwiGLU、RoPE、GQA/MLA、FlashAttention、量化、MoE、Mamba 等）。复习建议：把本章当成“一张不断长大的 Transformer 结构图”——每学一个新技术，就问自己它改的是<strong>哪个组件</strong>（注意力/归一化/激活/位置/精度/路由/解码），以及<strong>代价与收益</strong>是什么。考试中本章既有选择题式的概念辨析（如 LoRA 初始化、DPO 与 PPO 的关系、GQA 省什么），也有推导题（DPO、Bradley–Terry、PPO-Clip），以及开放分析题（scaling laws、对齐风险、RSI 评估）。</p>
+
+  <!-- ============ 4.1 Transformer 回顾 ============ -->
+  <h2>4.1 Transformer 回顾：从自注意力到三类架构</h2>
+
+  <p>讲义 p4–p21 用 18 页快速复习了 Transformer。这一节我们按“目标 → 四步计算 → 多头 → 位置编码 → 三类架构 → 为什么 decoder-only 胜出”的顺序重讲一遍，并把讲义里只给了图、没给公式的地方补全。请把这里当成全章的“公共基础”：后面 LoRA、DPO、MoE、GQA、Mamba 的所有“改进”，都是在这张结构图上动刀。</p>
+
+  <h3>4.1.1 自注意力的目标与四步计算</h3>
+
+  <p>自注意力（self-attention）的目标是：为序列中的每一个位置 $i$ 生成一个好的上下文表示 $z_i$，使它能融合整句话的信息。讲义的例子是 “The brown dog ran”：$z_1$ 不应只表示 “The”，而应由 $x_1,\dots,x_4$ 按重要程度加权得到（原讲义 p5–p6）。</p>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p>对输入向量序列 $x_1,\dots,x_n\in\mathbb{R}^{d}$，自注意力为每个位置构造三个向量：查询（query）$q_i=W_Qx_i$、键（key）$k_i=W_Kx_i$、值（value）$v_i=W_Vx_i$。然后用 $q_i$ 与所有 $k_j$ 的相似度作为权重，对所有 $v_j$ 加权求和，得到 $z_i$。</p>
+  </div>
+
+  <p>讲义 p7–p14 分四步演示，我们逐步展开并给出矩阵形式：</p>
+
+  <ol class="steps">
+    <li><strong>Step 1：投影出 Q、K、V。</strong>$q_i=W_Qx_i$，$k_i=W_Kx_i$，$v_i=W_Vx_i$。其中 $W_Q\in\mathbb{R}^{d_k\times d}$、$W_K\in\mathbb{R}^{d_k\times d}$、$W_V\in\mathbb{R}^{d_v\times d}$。直觉：同一个 $x_i$ 在“提问”“被检索”“被取用”三种角色下应有不同的表示，所以用三套独立参数。</li>
+    <li><strong>Step 2：打分。</strong>位置 $i$ 对位置 $j$ 的原始分数 $s_{ij}=q_i\cdot k_j$，即 $q_i$ 与 $k_j$ 的内积。内积越大，说明“$i$ 想找的东西”和“$j$ 提供的东西”越匹配——这正是一个可微的检索（retrieval）过程。</li>
+    <li><strong>Step 3：缩放与 softmax。</strong>除以 $\sqrt{d_k}$ 后再逐行做 softmax，得到权重 $a_{ij}=\dfrac{\exp(s_{ij}/\sqrt{d_k})}{\sum_{j'}\exp(s_{ij'}/\sqrt{d_k})}$。除以 $\sqrt{d_k}$ 是因为当 $q,k$ 各维独立、方差为 1 时，$q\cdot k$ 的方差约为 $d_k$，不缩放会让 softmax 进入饱和区、梯度趋近于 0。</li>
+    <li><strong>Step 4：加权求和。</strong>$z_i=\sum_j a_{ij}v_j$。最后通常再乘一个输出投影 $W_O$ 把多头拼接结果映射回 $d$ 维。</li>
+  </ol>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>把四个步骤写成矩阵形式，就是 Transformer 的核心公式（缩放点积注意力，scaled dot-product attention）：</p>
+    <p>$$ \mathrm{Attention}(Q,K,V)=\mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)V,\qquad Q=XW_Q,\ K=XW_K,\ V=XW_V $$</p>
+    <p>其中 $X\in\mathbb{R}^{n\times d}$，$Q\in\mathbb{R}^{n\times d_k}$，$K,V\in\mathbb{R}^{n\times d_v}$；softmax 按行归一化。注意力矩阵 $A=\mathrm{softmax}(QK^\top/\sqrt{d_k})\in\mathbb{R}^{n\times n}$ 的每一行和为 1，$A_{ij}$ 表示位置 $i$ 从位置 $j$ 取多少信息。</p>
+  </div>
+
+  <p>讲义 p12 给了一组具体的数：设缩放前的分数为 $s=[112,96,16,8]$，$d_k=64$ 时除以 $\sqrt{d_k}=8$ 得 $[14,12,2,1]$。做 softmax 后权重约为 $[0.87,0.12,\approx 0,\approx 0]$——最大的一项几乎垄断了全部注意力。这个例子其实已经在暗示 softmax 的两个性质：（1）它对分数差异非常敏感；（2）长序列里如果没有好的缩放/初始化，注意力会退化成“只看一个位置”。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p007.jpg" alt="自注意力第一步：每个输入向量投影出 q、k、v">
+    <figcaption><b>图 4-1</b>：自注意力 Step 1——每个 $x_i$ 投影出三个小向量 $q_i,k_i,v_i$（原讲义第 7 页）。</figcaption>
+  </figure>
+
+
+  <p>复杂度：对长度 $n$、维度 $d$ 的序列，$QK^\top$ 需要 $O(n^2d)$ 时间并把 $n\times n$ 矩阵写进显存（$O(n^2)$ 显存）；这也是后来 FlashAttention、GQA、Mamba 等一系列工作要解决的根源（见 4.7.3 与 4.7.8）。</p>
+
+  <p>本章代码可直接复制运行；如果对 Python/NumPy 不熟，先看 <a href="python-basics.html"><b>Python / NumPy 速成与代码导读</b></a>（§5.3 LoRA、§5.4 DPO 有逐行拆解）。</p>
+
+  <div class="code-block"><pre><code class="language-python">import numpy as np
+
+
+def softmax(x, axis=-1):
+    x = x - x.max(axis=axis, keepdims=True)      # 减最大值：防止 exp 溢出
+    e = np.exp(x)
+    return e / e.sum(axis=axis, keepdims=True)
+
+
+def scaled_dot_product_attention(Q, K, V, causal=True):
+    """Q: (n, d_k)  K: (m, d_k)  V: (m, d_v)  -&gt;  输出 (n, d_v) 与注意力矩阵 (n, m)"""
+    d_k = Q.shape[-1]
+    scores = Q @ K.T / np.sqrt(d_k)              # (n, m)  缩放点积
+    if causal:                                   # 因果掩码：位置 i 只能看 j &lt;= i
+        n, m = scores.shape
+        mask = np.tril(np.ones((n, m), dtype=bool))
+        scores = np.where(mask, scores, -1e9)    # 被屏蔽处 softmax 后约等于 0
+    A = softmax(scores, axis=-1)                 # (n, m) 注意力权重
+    return A @ V, A
+
+
+rng = np.random.default_rng(0)
+Q = rng.normal(size=(4, 8))
+K = rng.normal(size=(4, 8))
+V = rng.normal(size=(4, 5))
+out, attn = scaled_dot_product_attention(Q, K, V, causal=True)
+print('输出形状:', out.shape)                 # (4, 5)
+print('注意力矩阵形状:', attn.shape)          # (4, 4)
+print('第 0 行权重:', np.round(attn[0], 3))   # 只有第 0 列非零
+print('每行权重和:', np.round(attn.sum(-1), 6))</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 4.1.1 节</span></p>
+    <p><b>这段在做什么：</b>从零实现缩放点积注意力并加上因果掩码，它是整章所有 LLM 的“原子操作”。</p>
+    <p><b>输入 / 输出形状：</b><code>Q</code> (4,8)、<code>K</code> (4,8)、<code>V</code> (4,5) → 输出 <code>out</code> (4,5)、注意力矩阵 <code>attn</code> (4,4)。</p>
+    <ul>
+      <li><b>关键行①：</b><code>scores = Q @ K.T / np.sqrt(d_k)</code>——<code>@</code> 是矩阵乘，<code>K.T</code> 把 (4,8) 转成 (8,4)，相乘得 (4,4) 的分数矩阵；除以 $\sqrt{d_k}$ 防数值过大。</li>
+      <li><b>关键行②（因果 mask 在这里加）：</b><code>np.where(mask, scores, -1e9)</code> 把“未来位置”的分数压到极小，softmax 后≈0；掩码必须在 softmax <em>之前</em>加。</li>
+      <li><b>关键行③：</b>softmax 里先 <code>x - x.max(axis=-1, keepdims=True)</code> 再 exp——减去每行最大值防溢出，<code>keepdims=True</code> 保持 (4,1) 形状才能广播相减。</li>
+      <li><b>关键行④：</b><code>A @ V</code> 用 (4,4) 的权重对 (4,5) 的 V 加权求和，得到 (4,5)。</li>
+    </ul>
+    <p><b>预期输出：</b>输出形状 <code>(4, 5)</code>；第 0 行权重 <code>[1. 0. 0. 0.]</code>（第一个 token 只能看自己）；每行权重和 <code>[1. 1. 1. 1.]</code>。</p>
+    <p><b>看不懂的语法：</b><code>@</code>、<code>.T</code> 见 <a href="python-basics.html#numpy">§NumPy 速成</a>；<code>axis</code>/<code>keepdims</code> 见 <a href="python-basics.html#axis">§axis</a>；整体读法见 <a href="python-basics.html#read-code">§怎么读代码</a>。</p>
+  </div>
+
+  <h3>4.1.2 多头注意力、前馈网络与位置编码</h3>
+
+  <p><strong>多头注意力（multi-head attention）</strong>把 $d$ 维空间切成 $H$ 个头，每个头在 $d_h=d/H$ 维子空间里独立做一次注意力，再把 $H$ 个结果拼接、乘输出矩阵：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ \mathrm{MultiHead}(X)=\mathrm{Concat}(\mathrm{head}_1,\dots,\mathrm{head}_H)W_O,\qquad \mathrm{head}_h=\mathrm{Attention}(XW_Q^h,XW_K^h,XW_V^h) $$</p>
+    <p>参数矩阵共 4 个：$W_Q,W_K,W_V,W_O$，每个 $d\times d$，总参数量约 $4d^2$。注意：多头<strong>不增加</strong>总计算量——每个头的维度变小了，总 FLOPs 与单头 $d$ 维相近。</p>
+  </div>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉</div>
+    <p>不同头可以学不同类型的关系：有的头关注指代（“it” → “dog”），有的头关注相邻词/句法，有的头关注标点或位置。多个头并行相当于让模型同时从多个“视角”做检索，最后拼接融合。图 4-2 是讲义里对一个注意力头输出的示意。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p014.jpg" alt="一个自注意力头对所有位置计算输出表示">
+    <figcaption><b>图 4-2</b>：一个自注意力头为所有位置并行产出新的表示 $z_1,\dots,z_4$（原讲义第 14 页）。每个 $z_i$ 都是“用 $q_i$ 检索所有 $k_j$、再加权所有 $v_j$”的结果。</figcaption>
+  </figure>
+
+  <p>每个 Transformer 块在注意力之后还有<strong>逐位置前馈网络（position-wise FFN）</strong>、<strong>残差连接</strong>和<strong>归一化</strong>：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>原始 Transformer 的 Post-Norm 块：</p>
+    <p>$$ x'=\mathrm{LayerNorm}\big(x+\mathrm{MultiHead}(x)\big),\qquad h=\mathrm{LayerNorm}\big(x'+\mathrm{FFN}(x')\big) $$</p>
+    <p>FFN 为两层 MLP：$\mathrm{FFN}(u)=\sigma(uW_1+b_1)W_2+b_2$，隐藏维通常取 $4d$。现代 LLaMA 等模型改为 Pre-Norm + RMSNorm + SwiGLU，详见 4.7.1。</p>
+  </div>
+
+  <p><strong>位置编码（positional encoding）</strong>：自注意力本身是“集合运算”——把输入顺序打乱，输出只是跟着打乱，模型无法感知词序。因此必须把位置信息注入。原始 Transformer 用正弦/余弦函数：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ PE_{(pos,2i)}=\sin\!\left(\frac{pos}{10000^{2i/d}}\right),\qquad PE_{(pos,2i+1)}=\cos\!\left(\frac{pos}{10000^{2i/d}}\right) $$</p>
+    <p>同一位置的不同维度对应不同频率的波；模型可以通过不同频率的相位差判断相对距离。BERT 用可学习的绝对位置嵌入，而现代 LLM 几乎都用旋转位置编码 RoPE（见 4.7.2），因为它能自然表达相对位置并支持长度外推。</p>
+  </div>
+
+  <h3>4.1.3 三类架构：Encoder-Decoder、Encoder-Only、Decoder-Only</h3>
+
+  <p>讲义 p15–p21 把 Transformer 家族的用法分成三类。理解这张分类图，是回答“为什么 BERT 不能生成、GPT 不能做双向理解”这类选择题的关键。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_three_arch.png" alt="三类 Transformer 架构对比">
+    <figcaption><b>图 4-3</b>：三类架构对比（自制示意图）。Encoder-Decoder 用 cross-attention 把编码器的 $K,V$ 交给解码器；Encoder-Only 双向可见；Decoder-Only 因果可见，用 next-token 预测统一所有任务。</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>架构</th><th>注意力可见性</th><th>预训练目标</th><th>代表模型</th><th>擅长任务</th></tr></thead>
+      <tbody>
+        <tr><td>Encoder-Decoder</td><td>编码器双向；解码器因果 + 对编码器做 cross-attention</td><td>去噪/翻译（seq2seq）</td><td>原始 Transformer、T5、BART</td><td>机器翻译、摘要、文本到文本的转换</td></tr>
+        <tr><td>Encoder-Only</td><td>全双向</td><td>掩码语言模型（MLM，完形填空）</td><td>BERT、RoBERTa</td><td>分类、序列标注、情感分析、检索（理解类）</td></tr>
+        <tr><td>Decoder-Only</td><td>因果（只看左侧）</td><td>next-token 预测（自回归语言建模）</td><td>GPT 系列、LLaMA、Qwen、DeepSeek</td><td>文本生成、多轮对话、代码、推理</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义 p16 对 Encoder-Only 的评语是“能理解文本，但不能生成”：这是因为 BERT 训练时看到的是双向上下文，如果直接拿来做自回归生成，模型会“偷看”未来 token，训练与推理不一致。反过来，decoder-only 的因果掩码让它天然适合“给定前缀续写”，但也因此不能像 BERT 那样同时利用左右两侧信息做理解（除非用 prompt 把任务改写成续写）。</p>
+
+  <h3>4.1.4 为什么 decoder-only 最终胜出</h3>
+
+  <p>讲义 p18 先让课堂讨论“LLM 时代应该优先哪种架构”，p19–p20 给出答案：<strong>Scaling，Scaling，Scaling</strong>——decoder-only 在规模上没有瓶颈，而且有清晰的 scaling laws。展开成可以答题的四条理由：</p>
+
+  <div class="kv-grid">
+    <div class="kv-card"><h4>① 目标函数无瓶颈</h4><p>next-token 预测对<em>任何</em>文本都能产生监督信号：一段 $L$ 个 token 的文本提供 $L-1$ 个预测任务；而 MLM 只对 15% 被 mask 的位置算 loss。数据利用率与训练信号的密度更高，模型容量增加时更容易“吃下”更多数据。</p></div>
+    <div class="kv-card"><h4>② 结构简单、易扩展</h4><p>单一堆叠、无 cross-attention 的异构结构，张量并行/流水线并行/序列并行都更容易实现；推理时只需 KV cache 逐 token 追加。工程上的简洁性直接转化为更大的可训练规模。</p></div>
+    <div class="kv-card"><h4>③ 一个接口统一所有任务</h4><p>分类、翻译、摘要、问答、代码都可以表述为“给定前缀续写”。不需要为每个任务改结构或加任务头，任务切换只需换 prompt。</p></div>
+    <div class="kv-card"><h4>④ 涌现出 in-context learning</h4><p>规模足够大后，decoder-only 模型可以在上下文里“看几个例子就会做新任务”（few-shot ICL），无需更新权重。这是 encoder-only 架构难以自然获得的能力，也是 GPT-3 之后“基础模型”范式的核心。</p></div>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>“no bottleneck”还有一层含义：encoder-decoder 若想扩大规模，需要同时扩大编码器和解码器，但很多下游任务（对话、推理）并没有独立的“源序列”，编码器的容量可能被浪费；encoder-only 则受限于“理解”目标与生成目标的不一致。decoder-only 把全部参数都用在“预测下一个 token”这一件事上，容量利用最直接。代价是它必须用 prompt 表达任务，且推理是逐 token 串行的（用 KV cache 与投机解码缓解，见 4.7.5）。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必背公式：</strong>$\mathrm{Attention}(Q,K,V)=\mathrm{softmax}(QK^\top/\sqrt{d_k})V$，包括 $Q,K,V$ 的来历与形状；为什么除 $\sqrt{d_k}$（方差 $d_k$ → 缩放后方差 1，避免 softmax 饱和）。</li>
+      <li><strong>计算题常见：</strong>给定 $n,d$ 求自注意力 FLOPs（约 $2n^2d$ 乘加，即 $4n^2d$ FLOPs 量级）与注意力矩阵显存（$n^2$ 个数 × 精度字节数）；多头注意力参数量 $4d^2$。</li>
+      <li><strong>简答：</strong>“为什么 decoder-only 成为 LLM 主流？”——按上面四条展开（scaling、训练信号、统一接口、ICL），并结合讲义 p19–p20 的 scaling laws。</li>
+      <li><strong>易错：</strong>① 多头不增加总计算量，只是把 $d$ 维切成 $H$ 份；② 因果掩码必须在 softmax 前加 $-\infty$；③ 位置编码不是“额外输入向量”，而是加/乘到词嵌入或注意力分数上。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 4.2 Scaling Laws ============ -->
+  <h2>4.2 Scaling Laws：把“大模型”变成一门可预测的工程</h2>
+
+  <p>讲义 p19–p20 用“Scaling Scaling Scaling”回答了“为什么 decoder-only 胜出”，并把 scaling laws 作为核心理由。这一节把两条最重要的 scaling law 讲清楚：<strong>Kaplan et al. 2020</strong>（OpenAI）与 <strong>Chinchilla 2022</strong>（DeepMind），再讨论“涌现能力”的争议——这是本章最容易被出成“计算 + 论述”综合题的地方。</p>
+
+  <h3>4.2.1 Kaplan 2020：损失随规模平滑地幂律下降</h3>
+
+  <p>Kaplan 等人的核心发现是：当模型参数量 $N$、训练数据量 $D$、训练算力 $C$ 增大时，测试损失（交叉熵）不是随机波动，而是沿着非常平滑的<strong>幂律（power law）</strong>下降。讲义 p20 直接给出了三条拟合曲线与公式：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ L(N)=\left(\frac{N}{8.8\times 10^{13}}\right)^{-0.076},\qquad L(D)=\left(\frac{D}{5.4\times 10^{13}}\right)^{-0.095},\qquad L(C_{\min})=\left(\frac{C_{\min}}{2.3\times 10^{8}}\right)^{-0.050} $$</p>
+    <p>其中 $N$ 为<strong>非嵌入</strong>参数量，$D$ 为训练 token 数，$C_{\min}$ 为（扣掉嵌入层后的）训练算力，常以 PF-days 计。三个指数告诉我们规模收益的“陡峭程度”：数据翻 10 倍，损失乘以 $10^{-0.095}\approx 0.80$；参数翻 10 倍，损失乘以 $10^{-0.076}\approx 0.84$；算力翻 10 倍，损失只乘以 $10^{-0.050}\approx 0.89$。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p020.jpg" alt="Kaplan scaling laws：损失随算力、数据、参数量的幂律下降">
+    <figcaption><b>图 4-4</b>：Kaplan et al. (2020) 的三条 scaling law 曲线与拟合公式（原讲义第 20 页，引自 Scaling Laws for Neural Language Models）。左图为算力—损失，中图为数据量—损失，右图为参数量—损失，均为 log-log 坐标下的直线。</figcaption>
+  </figure>
+
+  <p>为什么“直线”如此重要？因为它把“模型该做多大”从玄学变成了外推：在小模型上拟合出幂律后，可以直接预测大模型的 loss，从而在训练前估算“花多少 GPU、买多少数据能得到什么效果”。这也是大厂敢于投入上亿美元训练单个模型的依据。</p>
+
+  <p><strong>Kaplan 的分配建议</strong>是“参数优先”：在固定算力下，大部分算力应该给参数，数据量相对少一些。按 Kaplan 的拟合，计算最优分配为 $N\propto C^{0.73}$、$D\propto C^{0.27}$。GPT-3（175B 参数、300B token，比例约 1.7 token/参数）正是这一思路的产物。</p>
+
+  <h3>4.2.2 Chinchilla 2022：模型和数据应当同比放大</h3>
+
+  <p>Chinchilla（Hoffmann et al., 2022）重新做了更严格的实验（更多模型规模、更多数据量、固定算力对比），得到两个修正结论：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>Chinchilla 的损失拟合式：</p>
+    <p>$$ L(N,D)=E+\frac{A}{N^{\alpha}}+\frac{B}{D^{\beta}},\qquad E=1.69,\ A=406.4,\ B=410.7,\ \alpha=0.34,\ \beta=0.28 $$</p>
+    <p>在 $C\approx 6ND$ 的约束下求最优，得到<strong>计算最优（compute-optimal）</strong>分配：</p>
+    <p>$$ N_{\mathrm{opt}}\propto C^{0.5},\qquad D_{\mathrm{opt}}\propto C^{0.5} $$</p>
+    <p>即参数量与训练 token 数应当<strong>同等比例</strong>增长；经验上约 <strong>20 个 token / 参数</strong>。$E$ 是不可约损失（数据本身的熵），后两项分别是“模型不够大”和“数据不够多”带来的惩罚。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_scaling.png" alt="Chinchilla 损失地形与各模型 token/参数配比">
+    <figcaption><b>图 4-5</b>：左图按 Chinchilla 公开拟合式画出损失地形 $L(N,D)$，橙色虚线为等算力线 $C=6ND$，青色直线为 20 token/参数的配置；右图是真实模型的（参数量，训练 token）分布，虚线为 1.7 / 20 / 100 token/参数三档（自制示意图，数据点取自各模型技术报告）。</figcaption>
+  </figure>
+
+  <p>Chinchilla 用 70B 参数、1.4T token 训练，在相同算力预算下全面超过 280B 的 Gopher 与 175B 的 GPT-3。由此得到的推论极其重要：<strong>2022 年之前的大模型普遍“训练不足”</strong>——参数堆得很大，但看到的数据太少。这也解释了为什么后来 LLaMA 系列用相对小的参数配海量数据，就能在推理成本更低的情况下达到甚至超过更大模型的效果。</p>
+
+  <h3>4.2.3 计算最优之后：过度训练（over-training）与数据墙</h3>
+
+  <p>Chinchilla 回答的是“给定<em>训练</em>算力，怎么分配最省”，但真实部署还要考虑<em>推理</em>成本。如果一个模型要被调用几十亿次，那么用更多数据训练一个更小的模型（token/参数远超 20）反而更划算——这叫<strong>过度训练</strong>或“推理最优”。右图 4-5 中 LLaMA-3 8B（约 15T token，近 2000 token/参数）与 LLaMA-3.1 405B（约 15.6T token）都远在 20 token/参数线之上，正是这个逻辑。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>当“数据不够”成为瓶颈时，行业转向三件事：① <strong>数据质量与去重</strong>（FineWeb、DCLM 等经过过滤/去重的语料，用更少 token 达到更好效果）；② <strong>数据合成与蒸馏</strong>（用强模型生成教科书式数据，如 Phi 系列、Cosmopedia）；③ <strong>重复训练与多 epoch</strong>（在高质量子集上重复多个 epoch，收益递减但仍有价值）。讲义只写了“clear scaling laws”，考试若问“scaling laws 是否意味着只要堆参数”，标准答法是：Chinchilla 修正了配比，且真实系统还要在训练/推理成本、数据质量之间权衡。</p>
+  </div>
+
+  <h3>4.2.4 涌现能力（emergent abilities）与它的争议</h3>
+
+  <p>Scaling laws 说的是“损失平滑下降”，但下游任务的表现并不总是平滑：有些能力在小模型上几乎为 0，规模跨过某个阈值后突然出现，这被称为<strong>涌现能力（emergent abilities）</strong>。常被引用的例子：多步算术、思维链（chain-of-thought）推理、指令遵循、跨语言迁移。讲义 p20 用“clear scaling laws”支持 decoder-only，而涌现现象则被用来解释“为什么值得把模型继续做大”。</p>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>“涌现”是否真实存在有争议。Schaeffer et al. (2023) 在 <em>Are Emergent Abilities of Large Language Models a Mirage?</em> 中指出：很多“突然出现”可能只是<strong>评价指标不连续</strong>造成的假象——比如精确匹配（exact match）在小模型上几乎不可能得分，一旦部分正确就跳到高分；若改用连续指标（如 token 级准确率、编辑距离），曲线其实很平滑。<strong>考试如果问“谈谈 scaling law 与涌现”，要同时给出两种观点，并说明度量方式会影响结论</strong>，而不是把“涌现”当成铁律。</p>
+  </div>
+
+  <p>下面这段代码用 Chinchilla 的经验配比做一次“计算最优估算”，并对比 GPT-3 的实际配比，直观看到“同样算力下更小的模型 + 更多数据”能更优。</p>
+
+  <div class="code-block"><pre><code class="language-python">def chinchilla_optimal(compute_flops, tokens_per_param=20.0):
+    """用 C ≈ 6ND 与 D = k N 反解：N = sqrt(C / (6k))，D = k N。"""
+    N = np.sqrt(compute_flops / (6 * tokens_per_param))
+    return N, tokens_per_param * N
+
+
+# GPT-3 训练算力：6 * 175e9 参数 * 300e9 token
+for C, name in [(6 * 175e9 * 300e9, 'GPT-3 (175B 参数 / 300B token)'),
+                (6 * 70e9 * 1.4e12, 'Chinchilla (70B / 1.4T)')]:
+    N, D = chinchilla_optimal(C)
+    print('%s: C = %.2e FLOPs' % (name, C))
+    print('   同样算力下 Chinchilla 计算最优: N ≈ %.0fB, D ≈ %.2fT tokens' % (N / 1e9, D / 1e12))
+    print('   该模型实际的 token/参数比: %.1f' % (D / N))</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 4.2 节</span></p>
+    <p><b>这段在做什么：</b>用 Chinchilla 的 20 token/参数配方，从参数量反推训练 token 数，再用 $C\approx6PD$ 估算预训练算力。</p>
+    <p><b>输入 / 输出形状：</b>输入是算力数字 <code>compute_flops</code>，输出 <code>(N, D)</code> 两个数字（都是标量）；全程没有矩阵。</p>
+    <ul>
+      <li><b>关键行①：</b><code>N = np.sqrt(compute_flops / (6 * tokens_per_param))</code>——由 $C=6ND$ 与 $D=kN$ 联立解出 $N=\sqrt{C/(6k)}$。</li>
+      <li><b>关键行②：</b><code>return N, tokens_per_param * N</code>——$D=kN$；Python 里 <code>return a, b</code> 会把两个值打包成 tuple。</li>
+      <li><b>关键行③：</b>主循环把 GPT-3 与 Chinchilla 的真实算力分别代入，对比“同样算力下的最优模型”和“实际模型”。</li>
+    </ul>
+    <p><b>预期输出：</b>GPT-3：<code>C = 3.15e+23</code> → 计算最优 <code>N≈51B, D≈1.02T</code>；Chinchilla：<code>C = 5.88e+23</code> → <code>N≈70B, D≈1.40T</code>；最后一行打印的 token/参数比恒为 20.0（因为 <code>D</code> 就是按 $20\times N$ 算出来的）。</p>
+    <p><b>看不懂的语法：</b><code>np.sqrt</code> 见 <a href="python-basics.html#numpy">§NumPy 速成</a>；函数定义与 <code>return</code> 见 <a href="python-basics.html#read-code">§怎么读代码</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>一个 7B（$P=7\times10^{9}$）稠密模型按 Chinchilla 的“约 20 token/参数”配比训练。（1）需要多少训练 token？（2）预训练总算力 $C\approx6PD$ 是多少？（3）GPT-3（175B 参数、300B token）的算力是它的多少倍？</p>
+    <ol class="steps">
+      <li>训练数据量：$D=20P=20\times7\times10^{9}=1.4\times10^{11}$，即 <b>140B token</b>。</li>
+      <li>预训练算力：$C\approx6PD=6\times7\times10^{9}\times1.4\times10^{11}\approx5.88\times10^{21}$ FLOPs，约 <b>5.88 ZFLOPs</b>（$1\ \mathrm{ZFLOPs}=10^{21}$ FLOPs）。</li>
+      <li>GPT-3 的算力：$C_{\mathrm{GPT3}}=6\times175\times10^{9}\times300\times10^{9}=3.15\times10^{23}$ FLOPs；倍数 $=3.15\times10^{23}/5.88\times10^{21}\approx53.6$。</li>
+    </ol>
+    <p class="answer">答案：约 140B token；约 $5.88\times10^{21}$ FLOPs（5.88 ZFLOPs）；GPT-3 的算力约为它的 53.6 倍。</p>
+    <p>易错：① $C\approx6PD$ 中的 6 是“前向 2 FLOPs/参数/token + 反向 4 FLOPs/参数/token”的常用估算；② 20 token/参数是计算最优的<em>经验</em>配比，不是物理定律；③ 算力是参数与 token 的乘积，比倍数时别忘了两个 $10$ 的幂要相除。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>计算题：</strong>给定 $L(N)\propto N^{-0.076}$，问参数增大 10 倍损失降多少（答：乘以 $10^{-0.076}\approx0.84$，相对下降约 16%）；用 $C=6ND$ + 20 token/参数估算某算力下的最优 $N,D$。</li>
+      <li><strong>对比题：</strong>Kaplan vs Chinchilla 的结论差异——Kaplan 参数优先（$N\propto C^{0.73}$），Chinchilla 同比放大（$N\propto C^{0.5}$，20 token/参数）；Chinchilla 用 70B/1.4T 击败更大的 Gopher/GPT-3。</li>
+      <li><strong>论述题：</strong>“Scaling laws 对 LLM 发展有什么影响？有什么局限？”——影响：可预测、指导算力分配、支撑大模型投资；局限：只预测 loss 不保证下游能力、忽略数据质量/推理成本、涌现与度量方式有争议。</li>
+      <li><strong>易错：</strong>Chinchilla 的 20 token/参数是“计算最优”，不是“永远最优”；LLaMA-3 等实际模型故意“过度训练”以降低推理成本。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 4.3 SFT 与高效微调 ============ -->
+  <h2>4.3 SFT 与参数高效微调：把“会说话”变成“会干活”</h2>
+
+  <p>讲义 p22–p35 进入 LLM 的训练流程与高效微调。这一节回答三个问题：预训练、SFT、RLHF 各自在做什么？全参数 SFT 为什么普通人做不起？LoRA 为什么能用 0.1% 的参数达到接近全参数微调的效果？</p>
+
+  <h3>4.3.1 三阶段训练循环：预训练 → SFT → RLHF</h3>
+
+  <p>讲义 p23 给出 LLM 训练的三个主要阶段，每个阶段的目标、数据与产物都不同：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>阶段</th><th>目标</th><th>数据</th><th>典型损失 / 方法</th><th>产物</th></tr></thead>
+      <tbody>
+        <tr><td>① 预训练（pre-training）</td><td>学会通用语言理解与世界知识</td><td>互联网、书籍、代码等海量无标注文本（万亿 token 级）</td><td>next-token 交叉熵（自监督）</td><td>基座模型（base model）</td></tr>
+        <tr><td>② 监督微调（SFT）</td><td>让模型“有用”、会遵循指令</td><td>（指令, 期望输出）对，可能带上下文；多轮对话</td><td>只在回答 token 上算交叉熵</td><td>指令模型（instruct model）</td></tr>
+        <tr><td>③ RLHF / 偏好优化</td><td>让输出更符合人类偏好、更安全</td><td>成对比较（chosen / rejected），或奖励信号</td><td>PPO / DPO / GRPO 等（见 4.4）</td><td>对齐后的模型（chat model）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>关键理解：<strong>预训练给“知识”，SFT 给“格式与意图”，RLHF 给“偏好与边界”</strong>。预训练模型只是一个超强的“接龙机器”：你输入“法国的首都是”，它补“巴黎”；但你输入“请帮我写一首关于秋天的俳句”，它未必会“执行指令”，而可能续写出更多类似的问题。SFT 就是用人工示范把“续写”行为改造成“回答”行为。</p>
+
+  <h3>4.3.2 全参数 SFT、灾难性遗忘与显存账本</h3>
+
+  <p>讲义 p24–p25 的示例很典型：对一个 10B 模型做问答任务微调后，它的回答会以 “Sure…” 开头，而不是像预训练时那样直接给出答案。这是因为 SFT 数据里人类示范的回答通常带有礼貌的起始语，模型学会了这种“对话格式”。讲义特别强调：<strong>这是与预训练（next word prediction）不同的行为</strong>——在预训练目标下，答案应该直接是那首俳句。</p>
+
+  <p>SFT 的第二个问题是<strong>灾难性遗忘（catastrophic forgetting）</strong>（讲义 p26）：在某个窄任务上继续训练，模型会丢失之前学到的通用能力。缓解办法是多任务混合微调（multi-task fine-tuning）——把通用指令数据、目标任务数据、甚至少量预训练数据混在一起，但这需要大量数据与算力。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p027.jpg" alt="10B 模型全参数微调的显存构成">
+    <figcaption><b>图 4-6</b>：10B 模型全参数微调的显存账本（原讲义第 27 页）：FP16 参数 20GB + FP16 梯度 20GB + Adam 优化器状态 120GB，合计约 160GB（讲义 p28 结论：“full parameter fine-tuning 对普通人不可及”）。</figcaption>
+  </figure>
+
+  <p>讲义 p27 的账本值得逐项算清楚，因为这是必考计算题的模板。设参数量 $P=10^{10}$：</p>
+
+  <ul>
+    <li><strong>权重：</strong>FP16 每参数 2 字节 → $2P=20$ GB；</li>
+    <li><strong>梯度：</strong>每个参数一份，FP16 → 20 GB；</li>
+    <li><strong>Adam 状态：</strong>一阶动量 $m$ 与二阶动量 $v$ 各用 FP32（4 字节）→ $2\times4P=80$ GB；</li>
+    <li><strong>FP32 主权重（master weights）：</strong>混合精度训练要保留一份 FP32 参数用于更新 → $4P=40$ GB；</li>
+    <li>合计约 $20+20+80+40=160$ GB（讲义把 80+40 合并写成 Adam 状态 120GB），这还不含激活值、临时张量与通信缓冲。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_sft_memory.png" alt="全参数 SFT、LoRA、QLoRA 的显存对比">
+    <figcaption><b>图 4-7</b>：10B 模型三种微调方式的显存估算对比（自制示意图，按讲义 p27 的逐项数据估算）：全参数约 161GB，LoRA 约 21GB，QLoRA（4-bit 基座）约 6GB。</figcaption>
+  </figure>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>工程上还会用 ZeRO / DeepSpeed、FSDP（把优化器状态、梯度、参数切分到多卡）、梯度检查点（gradient checkpointing，用重算换激活显存）把“理论显存”摊到多卡上。但即使如此，全参数微调 70B 级模型仍需数百 GB 显存与多卡通信，且每个下游任务都要存一份完整权重——“一个任务一份模型”的成本无法接受。这就是参数高效微调（PEFT）的动机。</p>
+  </div>
+
+  <h3>4.3.3 LoRA 深入：低秩更新矩阵</h3>
+
+  <p>讲义 p29–p35 是 LoRA 的完整推导。核心思想一句话：<strong>微调时真正有用的权重变化 $\Delta W$ 是低秩的</strong>，所以不必更新整个 $d\times d$ 的 $W_0$，只需学习两个小矩阵的乘积。</p>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p>参数高效微调（Parameter-Efficient Fine-Tuning, PEFT）指冻结绝大部分预训练权重、只训练极少量新增参数的微调方法。LoRA（Low-Rank Adaptation）把权重更新分解为低秩乘积：</p>
+    <p>$$ W=W_0+\Delta W=W_0+\frac{\alpha}{r}BA,\qquad B\in\mathbb{R}^{d_{\text{out}}\times r},\ A\in\mathbb{R}^{r\times d_{\text{in}}},\ r\ll\min(d_{\text{in}},d_{\text{out}}) $$</p>
+    <p>其中 $W_0$ 冻结（不接收梯度），只训练 $A,B$；$\alpha$ 是缩放超参数，$r$ 是秩。$\alpha/r$ 的作用是让不同 $r$ 下的有效学习率保持一致（常见做法是固定 $\alpha$、调 $r$，或让 $\alpha=2r$）。</p>
+  </div>
+
+  <figure class="fig-row">
+    <figure class="fig">
+      <img src="assets/slides/ch04/p029.jpg" alt="LoRA 把大矩阵分解为两个小矩阵的乘积">
+      <figcaption><b>图 4-8</b>：LoRA 的低秩分解直觉：$W\in\mathbb{R}^{m\times n}$ 可写成 $B\in\mathbb{R}^{m\times r}$ 与 $A\in\mathbb{R}^{r\times n}$ 的乘积；$5\times5=25$ 个元素 vs $5\times1+1\times5=10$ 个元素（原讲义第 29 页）。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch04/fig_lora.png" alt="LoRA 结构：冻结 W0、训练 A 与 B、推理合并">
+      <figcaption><b>图 4-9</b>：LoRA 的前向、反向与推理融合（自制示意图）：$h=W_0x+\frac{\alpha}{r}BAx$；反向只更新 $A,B$；推理时把 $\frac{\alpha}{r}BA$ 加回 $W_0$，无额外延迟。</figcaption>
+    </figure>
+  </figure>
+
+  <p>讲义 p31–p33 讲了三个关键实现细节，每一个都是考点：</p>
+
+  <ol class="steps">
+    <li><strong>初始化：$B=0$，$A\sim\mathcal N(0,\sigma^2)$。</strong>这样训练开始时 $\Delta W=BA=0$，模型输出与预训练模型完全一致——微调是“从原模型出发的连续改进”，不会一上来就破坏已有能力。</li>
+    <li><strong>反向传播：梯度只流过 $A,B$。</strong>因为 $W_0$ 被冻结（requires_grad=False），$\partial\mathcal L/\partial W_0=0$，优化器状态也只针对 $A,B$，显存大幅下降。</li>
+    <li><strong>推理合并：$W\leftarrow W_0+\frac{\alpha}{r}BA$。</strong>把更新矩阵加回原权重后，推理与普通线性层完全一样，没有额外计算/延迟。反过来，如果不合并（多适配器热切换场景），会多一次低秩乘法，略有延迟。</li>
+  </ol>
+
+  <p><strong>参数量收益。</strong>全参数更新一个 $d_{\text{in}}\times d_{\text{out}}$ 矩阵需要 $d_{\text{in}}d_{\text{out}}$ 个参数，LoRA 只需 $r(d_{\text{in}}+d_{\text{out}})$。当 $d=4096$、$r=8$ 时，比例约为 $8\times(4096+4096)/(4096\times4096)\approx 0.39\%$。讲义 p34 给出了一张实测规模的表：7B/13B/70B/180B 模型在不同秩下可训练参数从 167K（r=1, 7B）到 7B（r=8192, 180B）不等——即使秩开到 512，7B 模型也只有 86M 参数（约 1.2%），而效果可接近全参数微调。讲义 p35 强调：<strong>LoRA 最重要的优势不是省显存，而是在省显存的同时达到与全参数微调相当的性能</strong>。</p>
+
+  <p><strong>四个关键超参数（实践选择）：</strong></p>
+  <div class="kv-grid">
+    <div class="kv-card"><h4>秩 $r$</h4><p>常用 8/16/32/64。任务越“新”、与预训练分布差得越远，越需要更大的 $r$；简单风格/格式适配用 $r=4\sim8$ 即可。秩过大退化为全参数微调，失去 PEFT 意义。</p></div>
+    <div class="kv-card"><h4>缩放 $\alpha$</h4><p>控制更新幅度，常用 $\alpha=r$ 或 $\alpha=2r$。调 $r$ 时应同步调 $\alpha$，否则相当于改了学习率。</p></div>
+    <div class="kv-card"><h4>作用层</h4><p>至少覆盖注意力的 $W_Q,W_K,W_V,W_O$；实践中同时加在 FFN 的 gate/up/down 上效果更好（LLaMA 系常见配置）。只加在 $W_Q,W_V$ 是原论文的省参数版本。</p></div>
+    <div class="kv-card"><h4>dropout</h4><p>在 LoRA 分支上加 dropout（常用 0.05）可缓解小数据过拟合；数据量足够时可不加。</p></div>
+  </div>
+
+  <p>LoRA 的局限：低秩假设对某些任务不够（需要更高秩或全参数）；合并后无法同时保留多个任务适配器（需按任务切换或合并权重）；训练时的激活显存并未减少（因为前向仍要过整个基座），所以 LoRA 主要省的是<strong>优化器状态与梯度</strong>，长序列训练还需梯度检查点配合。</p>
+
+  <h4>代码：从零实现 LoRA 线性层</h4>
+  <div class="code-block"><pre><code class="language-python">class LoRALinear:
+    """y = x W0^T + (alpha/r) * x A^T B^T；W0 冻结，只训练 A、B。"""
+
+    def __init__(self, d_in, d_out, r=8, alpha=16, seed=0):
+        rg = np.random.default_rng(seed)
+        self.W0 = rg.normal(scale=0.02, size=(d_out, d_in))   # 预训练权重（冻结）
+        self.A = rg.normal(scale=0.01, size=(r, d_in))        # A ~ N(0, sigma^2)
+        self.B = np.zeros((d_out, r))                         # B 初始化为 0
+        self.r, self.alpha = r, alpha
+        self.scale = alpha / r
+
+    def forward(self, x):                        # x: (batch, d_in)
+        base = x @ self.W0.T
+        delta = (x @ self.A.T) @ self.B.T * self.scale
+        self.cache = x
+        return base + delta
+
+    def backward(self, grad_y):                  # 只回传 A、B 的梯度
+        x = self.cache
+        grad_B = self.scale * (x @ self.A.T).T @ grad_y       # (d_out, r)
+        grad_A = self.scale * (grad_y @ self.B).T @ x         # (r, d_in)
+        return grad_A, grad_B
+
+    def merged_weight(self):                     # 推理时可合并：W = W0 + scale * B A
+        return self.W0 + self.scale * self.B @ self.A
+
+
+layer = LoRALinear(d_in=512, d_out=512, r=8)       # 以 512x512 的线性层为例
+x = np.random.default_rng(1).normal(size=(4, 512))
+y = layer.forward(x)
+gA, gB = layer.backward(np.ones_like(y))
+n_full = 512 * 512
+n_lora = 8 * 512 + 512 * 8
+print('输出形状:', y.shape)
+print('全参数更新矩阵参数量:', n_full, '| LoRA 参数量:', n_lora,
+      '| 占比 %.1f%%' % (100 * n_lora / n_full))
+print('梯度形状:', gA.shape, gB.shape, '| 合并权重形状:', layer.merged_weight().shape)</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应第 4.3.3 节</span></p>
+    <p><b>这段在做什么：</b>用 <code>class</code> 实现一个 LoRA 线性层：冻结 $W_0$、只训练低秩 $A,B$，包含前向、反向与推理合并三个方法。</p>
+    <p><b>输入 / 输出形状：</b><code>x</code> (4,512)；<code>A</code> (8,512)、<code>B</code> (512,8)；<code>W0</code> (512,512)；输出 <code>y</code> (4,512)；反向得到 <code>gA</code> (8,512)、<code>gB</code> (8,512)（本例令 $d_{in}=d_{out}=512$，两个梯度形状恰好相同）。</p>
+    <ul>
+      <li><b>关键行①（LoRA 的核心）：</b><code>self.B = np.zeros((d_out, r))</code>——$B$ 初始化为 0 ⇒ 训练开始时 $\Delta W=0$，输出与预训练模型完全一致；$A$ 用随机初始化。</li>
+      <li><b>关键行②：</b><code>delta = (x @ self.A.T) @ self.B.T * self.scale</code>——先乘 $A$ 再乘 $B$，等价于 $\frac{\alpha}{r}xA^\top B^\top$；<code>scale=alpha/r=2</code> 只缩放更新幅度，不改变参数量。</li>
+      <li><b>关键行③：</b><code>backward()</code> 里只算 <code>grad_A</code>、<code>grad_B</code>，<code>W0</code> 完全不参与——这正是“冻结基座、只更新适配器”。（小提醒：示例为突出链式法则，梯度写法在 $d_{in}=d_{out}$ 时才不报错；实际要对齐 $B$ 的 $(d_{out},r)$ 形状，PyTorch autograd 会自动处理转置。）</li>
+      <li><b>关键行④：</b><code>merged_weight()</code> 返回 $W_0+\frac{\alpha}{r}BA$，对应推理时把 LoRA 合回原权重、零额外延迟。</li>
+    </ul>
+    <p><b>预期输出：</b><code>输出形状: (4, 512)</code>；<code>全参数更新矩阵参数量: 262144 | LoRA 参数量: 8192 | 占比 3.1%</code>；<code>梯度形状: (8, 512) (8, 512)</code>；<code>合并权重形状: (512, 512)</code>。</p>
+    <p><b>看不懂的语法：</b><code>class</code>/<code>__init__</code>/<code>self</code> 见 <a href="python-basics.html#read-code">§怎么读代码</a>；矩阵乘与转置见 <a href="python-basics.html#numpy">§NumPy 速成</a>；<a href="python-basics.html#walk-lora"><b>§5.3 LoRA 逐行拆解</b></a> 有更慢的版本。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>某 LLM 的 $d=4096$，对一个 $W_Q$ 与一个 $W_V$（各 $4096\times4096$）加 LoRA，取 $r=8$、$\alpha=16$。（1）每个 $\Delta W$ 的可训练参数量与占原矩阵比例？（2）一层（$W_Q+W_V$）的可训练参数量？（3）32 层（只加在 $q,v$ 上）的总 LoRA 参数与 FP16 显存？（4）占 7B 全参数模型的比例？</p>
+    <ol class="steps">
+      <li>原矩阵：$4096\times4096=16{,}777{,}216$。LoRA 每个矩阵只需 $r(d_{\mathrm{in}}+d_{\mathrm{out}})=8\times(4096+4096)=65{,}536$ 个参数，占比 $65{,}536/16{,}777{,}216=0.3906\%$。</li>
+      <li>一层两个矩阵：$2\times65{,}536=131{,}072$。</li>
+      <li>32 层：$32\times131{,}072=4{,}194{,}304\approx4.19$M 个参数；FP16 每参数 2 字节 → $4{,}194{,}304\times2=8{,}388{,}608$ B $=8$ MiB $\approx8.39$ MB。</li>
+      <li>占 7B 模型：$4.19\times10^{6}/7\times10^{9}\approx0.0599\%\approx0.06\%$。作为对比，7B 模型 FP16 权重本身约 14 GB，而 LoRA 参数只有 8 MiB。</li>
+    </ol>
+    <p class="answer">答案：每个矩阵 65,536 个参数（0.3906%）；每层 131,072；32 层共 4,194,304（≈4.19M）个参数、FP16 约 8 MiB；占 7B 模型约 0.06%。</p>
+    <p>易错：① 参数量是 $r(d_{\mathrm{in}}+d_{\mathrm{out}})$，<em>不是</em> $r\times d_{\mathrm{in}}\times d_{\mathrm{out}}$；② $\alpha/r=16/8=2$ 只缩放更新幅度，不改变参数量；③ 若 $q,k,v,o$ 四个矩阵都加，参数量与显存翻倍（8.39M / 16 MiB，约 0.12%）；④ $8{,}388{,}608$ B 恰好是 8 MiB，不要与十进制 8.39 MB 混用。</p>
+  </div>
+
+  <h3>4.3.4 QLoRA、DoRA 与其它 PEFT 方法对比</h3>
+
+  <p><strong>QLoRA</strong>（Dettmers et al., 2023）把“基座模型”量化到 4-bit，再用 16-bit 的 LoRA 分支做微调，提出三项技术：</p>
+
+  <ul>
+    <li><strong>NF4（4-bit NormalFloat）：</strong>假设权重近似正态分布，取标准正态的 16 个分位点作为量化码值，使每个码值被用到的概率尽量相等（信息论上对正态权重近似最优）。</li>
+    <li><strong>双重量化（double quantization）：</strong>分块量化需要为每个块存一个缩放常数 $s$；QLoRA 再把这些 $s$ 量化到 8-bit，平均每参数从 4 bit 降到约 4.127 bit。</li>
+    <li><strong>分页优化器（paged optimizers）：</strong>用 NVIDIA 统一内存把优化器状态在显存/内存间换页，避免长序列时的 OOM 尖峰。</li>
+  </ul>
+
+  <p>论文报告的结论是：在单张 48GB GPU 上可以微调 65B 模型，且效果与 16-bit 的 LoRA 相当。QLoRA 的意义在于把“微调大模型”的门槛从多卡集群降到单卡。</p>
+
+  <p><strong>DoRA</strong>（Liu et al., 2024）观察到 LoRA 同时学“方向”和“幅度”可能不均衡，于是把预训练权重的<strong>幅度（magnitude）与方向（direction）分解</strong>：$W'=m\cdot\frac{V}{\|V\|_c}$，其中 $m$ 是逐列幅度（单独训练），$V=W_0+\frac{\alpha}{r}BA$ 负责方向。这样 LoRA 分支专注学方向，幅度用小参数量单独学，在低秩下通常比 LoRA 更接近全参数微调。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>方法</th><th>改动位置</th><th>可训练参数</th><th>推理开销</th><th>特点 / 缺点</th></tr></thead>
+      <tbody>
+        <tr><td>Full SFT</td><td>全部权重</td><td>100%</td><td>无</td><td>效果上限最高；显存/存储成本最高，易灾难性遗忘</td></tr>
+        <tr><td>Adapter</td><td>层间插入瓶颈 MLP（降维-升维）</td><td>1–5%</td><td>有（串行插入，增加深度）</td><td>早期 PEFT；不能合并，推理变慢</td></tr>
+        <tr><td>Prefix / Prompt Tuning</td><td>输入前拼接可学习向量（或每层加 prefix）</td><td>极少（&lt;0.1%）</td><td>占上下文长度</td><td>参数最少；效果对任务/规模敏感，长 prompt 挤压输入</td></tr>
+        <tr><td><strong>LoRA</strong></td><td>旁路低秩矩阵加到权重</td><td>0.1–1%</td><td>合并后为 0</td><td>效果好、可合并、生态成熟；低秩假设限制表达能力</td></tr>
+        <tr><td>QLoRA</td><td>LoRA + 4-bit 基座</td><td>同 LoRA</td><td>反量化开销</td><td>单卡可微调 65B；4-bit 反量化略慢</td></tr>
+        <tr><td>DoRA</td><td>LoRA + 幅度/方向分解</td><td>略多于 LoRA</td><td>合并后为 0</td><td>低秩下更接近全参；实现稍复杂</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p class="paper-meta">LoRA: Low-Rank Adaptation of Large Language Models · 2021 · arXiv:2106.09685</p>
+    <p>提出把权重更新约束为低秩乘积、冻结原权重；在 GPT-3 175B 上把可训练参数减少 1 万倍、GPU 显存减少 3 倍，性能与全参数微调相当。核心实验结论：<strong>低秩更新足以适配下游任务</strong>，且不同秩/作用层的组合存在“性价比最优点”。</p>
+    <p class="paper-meta">QLoRA: Efficient Finetuning of Quantized LLMs · 2023 · arXiv:2305.14314</p>
+    <p>提出 NF4、双重量化、分页优化器，首次在单张 48GB GPU 上微调 65B 模型；论文的 Guanaco 模型在 Vicuna 基准上达到当时开源模型的领先水平。</p>
+    <p class="paper-meta">DoRA: Weight-Decomposed Low-Rank Adaptation · 2024 · arXiv:2402.09353</p>
+    <p>把权重分解为幅度与方向，LoRA 只学方向、幅度单独学；在多个常识推理基准上以更少参数超过 LoRA，训练动态也更接近全参数微调。</p>
+  </div>
+
+  <h3>4.3.5 指令数据（instruction data）怎么构造</h3>
+
+  <p>SFT 的效果很大程度上取决于数据质量。工业界与开源社区常用的构造流程：</p>
+
+  <ol class="steps">
+    <li><strong>种子任务 + 自举生成：</strong>Self-Instruct 用少量人工种子指令让强模型生成更多指令与回答，再用规则/模型过滤（长度、格式、重复、与种子相似度）。</li>
+    <li><strong>进化式扩写：</strong>Evol-Instruct 对指令做“加深、加宽、具体化、增加约束”等变换，提升难度与多样性。</li>
+    <li><strong>人工标注与校验：</strong>InstructGPT 用约 1.3 万条人工示范做 SFT；高质量场景常用专家标注 + 多轮审核。</li>
+    <li><strong>混合与配比：</strong>通用对话、数学、代码、多语言、安全拒答等按比例混合；加入少量预训练数据缓解遗忘。</li>
+    <li><strong>去污染与评测隔离：</strong>把测试集题目从训练数据中剔除（decontamination），否则评测分数虚高。</li>
+  </ol>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>讲义 p74 提到 LLaVA 只需“超过 10 万条包含图像、指令与输出文本的样本”就能得到合理性能；LLaVA 原论文的实际配方是约 59.5 万条图文对做投影层预训练 + 约 15.8 万条 GPT-4 生成的视觉指令做端到端微调。这说明多模态 SFT 的数据规模远小于预训练，但<strong>指令的多样性、格式一致性、答案质量</strong>比数量更关键——“quality over quantity”在 SFT 阶段尤其明显。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必考计算：</strong>全参数微调的显存（$2P$ 权重 + $2P$ 梯度 + $12P$ Adam 状态 ≈ $16P$ 字节，10B 模型约 160GB）；LoRA 可训练参数量 $r(d_{\text{in}}+d_{\text{out}})$ 与占比。</li>
+      <li><strong>必背细节：</strong>LoRA 的 $B=0$ 初始化、$\frac{\alpha}{r}$ 缩放、反向只更新 $A,B$、推理可合并；QLoRA 的 NF4 + 双重量化 + 分页优化器。</li>
+      <li><strong>简答：</strong>LoRA 相比 Adapter / Prefix Tuning 的优点（可合并无推理延迟、参数少、效果好）；灾难性遗忘的成因与缓解（多任务混合、PEFT 冻结原权重）。</li>
+      <li><strong>易错：</strong>① LoRA 省的是梯度与优化器状态，<em>不省</em>前向激活；② 合并后的权重是 $W_0+\frac{\alpha}{r}BA$，不是 $W_0+BA$；③ $A$ 初始化用随机、$B$ 用零，顺序不能反（否则初始输出不为 0）。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 4.4 对齐 ============ -->
+  <h2>4.4 对齐：RLHF、PPO、DPO 与 GRPO</h2>
+
+  <p>这是本章最“硬”的部分。讲义 p36–p47 用 12 页从“成对比较数据”一路推到 DPO，并用一句话概括了 PPO 的三个演进尝试（策略梯度 → TRPO → PPO）。我们把它整理成一条清晰的链：<strong>偏好数据 → 奖励模型 → 策略优化（PPO/TRPO） → 能否绕开 RL（DPO 的推导）</strong>，最后补充讲义之外但 2024–2025 年最重要的 GRPO（DeepSeek-R1 的推理训练算法）。</p>
+
+  <h3>4.4.1 偏好数据与 Bradley–Terry 奖励模型</h3>
+
+  <p>RLHF 的监督信号不是“标准答案”，而是<strong>成对比较（pairwise comparison）</strong>：给同一个 prompt，模型生成两个回答，人类标注员选出更好的那个（讲义 p36 的标注界面）。相比“让标注员写标准答案”，比较的优点是：（1）人类判断“哪个更好”比“写出完美答案”容易得多；（2）能表达风格、安全、有用性等难以用损失函数写出的偏好。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p036.jpg" alt="RLHF 的成对比较数据与标注界面">
+    <figcaption><b>图 4-10</b>：RLHF 的数据类型是成对比较：模型池（UltraChat、ShareGPT、FLAN 等）生成候选，人类标注员在网页界面里对同一指令的多个回答排序（原讲义第 36 页）。</figcaption>
+  </figure>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><strong>Bradley–Terry（BT）模型</strong>把“人类偏好”建模为两个回答的潜在奖励之差：</p>
+    <p>$$ P(y_w\succ y_l\mid x)=\sigma\big(r(x,y_w)-r(x,y_l)\big),\qquad \sigma(z)=\frac{1}{1+e^{-z}} $$</p>
+    <p>其中 $y_w$ 是更受偏好的回答（winner），$y_l$ 是较差的回答（loser），$r(x,y)$ 是奖励模型（reward model, RM）输出的标量分数。对 $m$ 个候选做排序时，BT 模型等价于“奖励差的 sigmoid”，奖励越大越可能被选中。</p>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>用最大似然训练奖励模型（等价于二分类交叉熵）：</p>
+    <p>$$ \mathcal L_{\mathrm{RM}}(\phi)=-\mathbb E_{(x,y_w,y_l)\sim\mathcal D}\Big[\log\sigma\big(r_\phi(x,y_w)-r_\phi(x,y_l)\big)\Big] $$</p>
+    <p>直觉：当 $r(y_w)$ 已经远大于 $r(y_l)$ 时，$\sigma$ 接近 1，loss 接近 0；当排序错误（$r(y_w)&lt;r(y_l)$）时，loss 很大，梯度把两者的分数拉开。实现上，奖励模型通常以 SFT 模型为骨干，把最后的词表头换成一个输出标量的线性头。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+
+def bt_loss_and_grad(r_w, r_l):
+    """Bradley-Terry：loss = -log sigma(r_w - r_l)，返回 loss 与 d loss / d(r_w - r_l)。"""
+    diff = r_w - r_l
+    loss = -np.log(sigmoid(diff) + 1e-12)
+    d_diff = -(1 - sigmoid(diff))              # = -sigma(-diff)
+    return loss, d_diff
+
+
+rg = np.random.default_rng(0)
+phi_w, phi_l = rg.normal(size=8), rg.normal(size=8)   # 两个回答的特征向量
+w = np.zeros(8)                                        # 奖励模型的线性头
+lr = 0.5
+for step in range(200):
+    r_w, r_l = w @ phi_w, w @ phi_l                    # 奖励 = w^T phi
+    loss, d_diff = bt_loss_and_grad(r_w, r_l)
+    w -= lr * d_diff * (phi_w - phi_l)                 # 链式法则：d r / d w = phi
+print('训练后 loss:', round(float(loss), 4))
+print('reward 差 r_w - r_l:', round(float(r_w - r_l), 3), '（越大表示越偏好 chosen）')</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 4.4.1 节</span></p>
+    <p><b>这段在做什么：</b>用线性奖励 $r=w^\top\phi$ 演示 Bradley–Terry 损失的梯度下降——每看到一对（chosen, rejected）就把两者分数拉开。</p>
+    <p><b>输入 / 输出形状：</b>两个 8 维特征向量 <code>phi_w</code>、<code>phi_l</code> 与目标偏好；输出训练后的 <code>loss</code>（标量）与 <code>r_w - r_l</code>（标量）。</p>
+    <ul>
+      <li><b>关键行①：</b><code>diff = r_w - r_l</code>——BT 只看两个回答的<strong>奖励差</strong>，整体加常数不改变结果。</li>
+      <li><b>关键行②：</b><code>loss = -np.log(sigmoid(diff) + 1e-12)</code>——$-\log\sigma(\Delta)$；加 <code>1e-12</code> 防止 $\log(0)$。</li>
+      <li><b>关键行③：</b><code>d_diff = -(1 - sigmoid(diff))</code>——loss 对 <code>diff</code> 的导数，负号不能丢。</li>
+      <li><b>关键行④：</b><code>w -= lr * d_diff * (phi_w - phi_l)</code>——链式法则：$\partial\Delta/\partial w=\phi_w-\phi_l$。</li>
+    </ul>
+    <p><b>预期输出：</b><code>训练后 loss: 0.0006</code>；<code>reward 差 r_w - r_l: 7.437</code>（越大越偏好 chosen）。</p>
+    <p><b>看不懂的语法：</b>指数与 <code>np.log</code> 见 <a href="python-basics.html#numpy">§NumPy 速成</a>；函数与 <code>for</code> 循环见 <a href="python-basics.html#read-code">§怎么读代码</a>。</p>
+  </div>
+
+  <h3>4.4.2 从策略梯度到 PPO：为什么需要“信任域”和“裁剪”</h3>
+
+  <p>有了奖励模型，就可以把“生成回答”看成一个强化学习问题：状态 $s_t$ 是已生成的 token 序列，动作 $a_t$ 是下一个 token，策略 $\pi_\theta(a_t\mid s_t)$ 就是语言模型，奖励 $r_\phi(x,y)$ 在整段回答结束时给出。讲义 p37–p38 用三个“尝试”讲清楚了 PPO 的来历：</p>
+
+  <ol class="steps">
+    <li><strong>尝试 1：策略梯度（policy gradient）。</strong>目标是最大化期望奖励 $J(\theta)=\mathbb E_{p_\theta}[R(z)]$，其梯度为 $\nabla_\theta J=\mathbb E_{p_\theta}\big[R(z)\nabla_\theta\log p_\theta(z)\big]$。问题：<strong>方差太大</strong>——同一个 prompt 采样出的回答质量差异巨大，用单条样本的奖励当梯度信号，噪声极强；而且一旦策略更新，旧样本的分布就过时了。</li>
+    <li><strong>尝试 2：TRPO（Trust Region Policy Optimization）。</strong>用重要性采样（importance sampling）复用旧策略采的样本：$\mathbb E_{t}\Big[\frac{\pi_\theta(a_t|s_t)}{\pi_{\theta_{\mathrm{old}}}(a_t|s_t)}\hat A_t\Big]$，其中 $\hat A_t$ 是优势（advantage，表示这个动作比平均水平好多少）。但策略一旦变化太大，概率比会爆炸、方差失控，于是 TRPO 加一个<strong>信任域约束</strong>：$\mathbb E_t\big[\mathrm{KL}(\pi_{\theta_{\mathrm{old}}},\pi_\theta)\big]\le\delta$，只允许策略在旧策略附近小步移动。TRPO 的缺点是实现复杂（需要共轭梯度、二阶近似）。</li>
+    <li><strong>尝试 3：PPO（Proximal Policy Optimization）。</strong>用一个更简单的方式近似信任域——把概率比<strong>裁剪（clip）</strong>在 $[1-\epsilon,1+\epsilon]$，得到目标 $\min\big(r_t\hat A_t,\ \mathrm{clip}(r_t,1-\epsilon,1+\epsilon)\hat A_t\big)$。当策略想往“太远”的方向更新时，裁剪项让梯度变为 0，从而自动限制步长。$r_t=\pi_\theta(a_t|s_t)/\pi_{\theta_{\mathrm{old}}}(a_t|s_t)$ 是<strong>概率比</strong>，$\hat A_t$ 是优势估计。</li>
+  </ol>
+
+  <div class="callout intuition">
+    <div class="callout-label">直觉：网球教练与“动作改动幅度”</div>
+    <p>把 RLHF 想象成网球训练：$\pi_{\theta_{\mathrm{old}}}$ 是学员<strong>当前</strong>的动作习惯，$\pi_\theta$ 是<strong>这一轮训练后</strong>的新动作，$\hat A_t$ 是教练对某个动作的评价（正=好球，负=坏球）。</p>
+    <ul>
+      <li><strong>策略梯度</strong>像“打完一局后凭印象改动作”：信号噪声大，时好时坏。</li>
+      <li><strong>TRPO</strong> 像教练规定“这一周动作只能小改”（KL 约束在旧动作附近），保证不会一次改废。</li>
+      <li><strong>PPO</strong> 给动作改动装了“安全带”：好球（$\hat A&gt;0$）时，若新动作概率已提高到旧动作的 $1+\epsilon$ 倍以上就不再奖励它继续加码；坏球（$\hat A&lt;0$）时，若已把概率压到 $1-\epsilon$ 倍以下也不再继续压。超出安全带的更新梯度为 0，等价于“这一步最多只能改这么多”。</li>
+      <li><strong>DPO</strong>（4.4.4）则相当于<strong>不请教练、不用反复试打</strong>：直接从“哪一球更好”的比较记录里反推出一个奖励函数，再用监督学习一步到位地优化策略。</li>
+    </ul>
+  </div>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>PPO-Clip 的目标函数（讲义 p38，逐 token 形式）：</p>
+    <p>$$ L(s,a,\theta_k,\theta)=\min\!\left(\frac{\pi_\theta(a|s)}{\pi_{\theta_k}(a|s)}A^{\pi_{\theta_k}}(s,a),\ \ \mathrm{clip}\!\left(\frac{\pi_\theta(a|s)}{\pi_{\theta_k}(a|s)},1-\epsilon,1+\epsilon\right)A^{\pi_{\theta_k}}(s,a)\right) $$</p>
+    <p>其中 $\theta_k$ 是第 $k$ 轮更新前的旧参数（采样本时的策略），$\epsilon$ 通常取 0.1–0.2。取 $\min$ 的含义：无论优势正负，都选择“更保守”的那一项——优势为正时防止过度提高概率，优势为负时防止过度降低概率。实践中还会加价值网络（critic）估计优势、用 GAE（generalized advantage estimation）降低方差，并对策略熵做正则以维持探索。</p>
+  </div>
+
+  <figure class="fig-row">
+    <figure class="fig">
+      <img src="assets/img/ch04/fig_rlhf.png" alt="RLHF 完整三阶段管线">
+      <figcaption><b>图 4-11</b>：RLHF 完整管线（自制示意图）：预训练 → SFT → 训练奖励模型 → PPO 用 RM 打分并用 KL 约束防止偏离 SFT 模型。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch04/fig_ppo_clip.png" alt="PPO-Clip 目标函数随概率比的变化">
+      <figcaption><b>图 4-12</b>：PPO-Clip 目标（自制示意图，$\epsilon=0.2$）：左图 $\hat A&gt;0$ 时超过 $1+\epsilon$ 后目标变平（梯度 0）；右图 $\hat A&lt;0$ 时低于 $1-\epsilon$ 后同样变平。</figcaption>
+    </figure>
+  </figure>
+
+  <div class="code-block"><pre><code class="language-python">def ppo_clip_objective(logp_new, logp_old, adv, eps=0.2):
+    """逐 token 的 PPO-Clip 目标；对 batch 取平均即总目标。"""
+    ratio = np.exp(logp_new - logp_old)              # r_t = pi_theta / pi_old
+    unclipped = ratio * adv
+    clipped = np.clip(ratio, 1 - eps, 1 + eps) * adv
+    return np.minimum(unclipped, clipped), ratio
+
+
+logp_old = np.log(np.array([0.20, 0.50, 0.10, 0.40]))
+logp_new = np.log(np.array([0.40, 0.30, 0.05, 0.45]))
+adv = np.array([1.0, 1.0, -1.0, -1.0])
+obj, ratio = ppo_clip_objective(logp_new, logp_old, adv)
+print('概率比 ratio:', np.round(ratio, 3))
+print('逐 token 目标:', np.round(obj, 3))
+print('总目标:', round(float(obj.mean()), 4))</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 4.4.2 节</span></p>
+    <p><b>这段在做什么：</b>逐 token 计算 PPO-Clip 目标，用 4 个 token 的小例子看清 <code>clip</code> 与 <code>min</code> 如何限制策略更新幅度。</p>
+    <p><b>输入 / 输出形状：</b><code>logp_old</code>、<code>logp_new</code>、<code>adv</code> 都是形状 (4,) 的一维数组 → <code>ratio</code> (4,) 与逐 token 目标 (4,)。</p>
+    <ul>
+      <li><b>关键行①：</b><code>ratio = np.exp(logp_new - logp_old)</code>——log 概率相减再 exp 就是概率比 $r_t$（不是 log 概率之差本身）。</li>
+      <li><b>关键行②：</b><code>clipped = np.clip(ratio, 1 - eps, 1 + eps) * adv</code>——先把 $r_t$ 裁到 [0.8,1.2]，再乘优势。</li>
+      <li><b>关键行③（min 在这一行）：</b><code>np.minimum(unclipped, clipped)</code>——对每个 token 取更保守的一项；超出裁剪区间后该项变平、梯度为 0。</li>
+      <li><b>关键行④：</b>第 1 个 token 的 ratio=2 但目标被压到 1.2；第 3 个 token 是负优势，被压到 −0.8——这就是“好动作最多加码到 1.2 倍、坏动作最多压到 0.8 倍”。</li>
+    </ul>
+    <p><b>预期输出：</b><code>概率比 ratio: [2. 0.6 0.5 1.125]</code>；<code>逐 token 目标: [1.2 0.6 -0.8 -1.125]</code>；<code>总目标: -0.0313</code>。</p>
+    <p><b>看不懂的语法：</b><code>np.exp</code>/<code>np.clip</code>/<code>np.minimum</code> 见 <a href="python-basics.html#numpy">§NumPy 速成</a>；函数默认参数 <code>eps=0.2</code> 见 <a href="python-basics.html#read-code">§怎么读代码</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>取 $\epsilon=0.2$。（1）$r_t=1.3$、$\hat A_t=+0.8$：分别算未裁剪项、裁剪项与最终目标 $L^{\mathrm{CLIP}}$。（2）$r_t=0.7$、$\hat A_t=-0.8$：再算一次，并说明 $\min$ 为什么这样取。</p>
+    <ol class="steps">
+      <li>情形（1）：未裁剪项 $r_t\hat A_t=1.3\times0.8=1.04$；$\mathrm{clip}(1.3,0.8,1.2)=1.2$，裁剪项 $=1.2\times0.8=0.96$；$L=\min(1.04,0.96)=0.96$。因为 $r_t$ 已超过 $1+\epsilon$，目标进入平台区，对 $r_t$ 的梯度为 0。</li>
+      <li>情形（2）：未裁剪项 $0.7\times(-0.8)=-0.56$；$\mathrm{clip}(0.7,0.8,1.2)=0.8$，裁剪项 $=0.8\times(-0.8)=-0.64$；$L=\min(-0.56,-0.64)=-0.64$。此时 $r_t$ 低于 $1-\epsilon$，目标同样进入平台区。</li>
+    </ol>
+    <p class="answer">答案：情形（1）$L^{\mathrm{CLIP}}=0.96$（而非未裁剪的 1.04）；情形（2）$L^{\mathrm{CLIP}}=-0.64$（而非 -0.56）。</p>
+    <p>易错：① 裁剪的是<em>概率比</em> $r_t$，不是 advantage；② 对 $\hat A_t&gt;0$，$\min$ 阻止把概率比推得过高；对 $\hat A_t&lt;0$，$\min$ 取更悲观（更负）的一项，使 $r_t&lt;1-\epsilon$ 之后目标不再改善、更新被“踩刹车”；③ 两种情形都说明：超出 $[1-\epsilon,1+\epsilon]$ 后该项梯度为 0，这正是 PPO 用裁剪替代 TRPO 硬 KL 约束的方式。</p>
+  </div>
+
+  <h3>4.4.3 用 PPO 做 RLHF：完整流程与三大陷阱</h3>
+
+  <p>把 PPO 用到语言模型上，一个训练 step 的流程是：</p>
+
+  <ol class="steps">
+    <li>从 prompt 数据集采样一批 $x$，用当前策略 $\pi_\theta$ 生成回答 $y$（rollout）；</li>
+    <li>奖励模型给 $r_\phi(x,y)$；同时用参考模型 $\pi_{\mathrm{ref}}$（通常是 SFT 模型）计算每个 token 的 KL 惩罚，得到逐 token 奖励 $r_t=r_\phi(x,y)\cdot\mathbb 1[t=T]-\beta\log\frac{\pi_\theta(y_t|x,y_{&lt;t})}{\pi_{\mathrm{ref}}(y_t|x,y_{&lt;t})}$；</li>
+    <li>用 critic（价值网络）估计 baseline 与优势 $\hat A_t$（通常用 GAE）；</li>
+    <li>用 PPO-Clip 目标更新策略、用回归损失更新 critic，重复多轮 epoch。</li>
+  </ol>
+
+  <p>其中 <strong>KL 正则</strong>（讲义 p41 的目标函数里 $\beta\mathbb D_{\mathrm{KL}}[\pi_\theta(y|x)\,\|\,\pi_{\mathrm{ref}}(y|x)]$）是必须理解的：它惩罚“新策略偏离参考策略太远”。原因有两层：① 奖励模型只在 SFT 模型附近的数据分布上可靠，策略跑远后 RM 的打分不再可信；② 没有 KL 约束，模型会为了刷高分而输出怪异、重复或投机取巧的文本。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p045.jpg" alt="RLHF 的过优化与模式坍缩">
+    <figcaption><b>图 4-13</b>：RLHF 要警惕的两个现象（原讲义第 45 页）：左图“过优化/过拟合奖励模型”——随 KL 距离增大，代理奖励（proxy）继续上升，但真实奖励（gold）先升后降；右图“模式坍缩/熵下降”——RLHF 后模型输出分布变尖，校准也发生变化。</figcaption>
+  </figure>
+
+  <p>三个高频陷阱（讲义 p45 的“Things to watch out in RLHF”）：</p>
+
+  <ul>
+    <li><strong>奖励过优化（reward over-optimization）：</strong>奖励模型只是人类偏好的<em>代理</em>，策略在它上面优化到极致时会“钻空子”（reward hacking）。经典缓解：KL 惩罚、奖励模型集成（ensemble）、定期用新数据重训 RM、对长度/格式做约束。</li>
+    <li><strong>模式坍缩（mode collapse）：</strong>策略会集中到少数高分回答上，多样性下降、熵降低；表现为“什么问题都用同一种句式回答”。缓解：熵正则、温度采样、KL 约束。</li>
+    <li><strong>校准漂移：</strong>RLHF 后模型给出的置信度与实际正确率可能失配（讲义 p45 右图用 T=1 与 T=2.5 的曲线说明温度会改变校准）。这一点与 4.6 的 Jev/RLCD 直接相关。</li>
+  </ul>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>讲义 p39–p40 还列出了一串“不想做 RL”的替代方案：用控制 token（[GOOD]/[BAD]）做 SFT、只用偏好回答做 SFT、训好奖励模型后对 1024 个候选取最高分（best-of-n）、以及对好样本正梯度/坏样本负梯度加权。这些方案的共同问题是：要么浪费了“被拒绝样本”的信息，要么只能离线优化、不能探索。DPO 正是把这些想法“做对”的版本：它不需要在线 RL，却用到了成对比较中的全部信息。</p>
+  </div>
+
+  <h3>4.4.4 DPO：从 KL 约束下的最优策略推出一个监督损失</h3>
+
+  <p>DPO（Direct Preference Optimization，Rafailov et al., 2023）的动机来自讲义 p39–p40 的追问：“<strong>能不能不做 RL？</strong>”PPO 需要四个模型（策略、参考、奖励、critic）、需要在线采样、训练不稳定；而人类的偏好数据本身已经包含了“什么是好回答”的全部信息。DPO 的惊人之处在于：它证明了<strong>带 KL 约束的 RLHF 目标存在闭式最优解</strong>，把这个解反代回 Bradley–Terry 模型后，奖励模型和 RL 循环都可以消掉，只剩一个类似分类的损失。下面按讲义 p41–p42 的推导逐步展开。</p>
+
+  <p><strong>第 0 步：写出要优化的目标。</strong>RLHF 的目标是最大化奖励，同时不让策略离参考策略太远：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ \max_{\pi_\theta}\ \mathbb E_{x\sim\mathcal D,\ y\sim\pi_\theta(y|x)}\Big[r_\phi(x,y)\Big]-\beta\,\mathbb D_{\mathrm{KL}}\Big[\pi_\theta(y|x)\,\Big\|\,\pi_{\mathrm{ref}}(y|x)\Big] $$</p>
+    <p>符号：$x$ 是 prompt，$y$ 是回答，$r_\phi$ 是奖励模型，$\pi_{\mathrm{ref}}$ 是参考策略（SFT 模型），$\beta$ 控制“贴近参考策略”的强度。$\mathbb D_{\mathrm{KL}}[\pi_\theta\|\pi_{\mathrm{ref}}]=\mathbb E_{y\sim\pi_\theta}\big[\log\frac{\pi_\theta(y|x)}{\pi_{\mathrm{ref}}(y|x)}\big]$。</p>
+  </div>
+
+  <p><strong>第 1 步：非参数假设，求闭式最优策略。</strong>DPO 假设策略可以取<em>任意</em>分布（不只是某个参数族里的分布），于是对每个固定的 $x$，上面的问题就是一个带归一化约束的变分问题。写出拉格朗日函数并对 $\pi(y|x)$ 求导，可得（讲义 p41）：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ \pi_r(y|x)=\frac{1}{Z(x)}\,\pi_{\mathrm{ref}}(y|x)\,\exp\!\left(\frac{1}{\beta}r(x,y)\right),\qquad Z(x)=\sum_{y}\pi_{\mathrm{ref}}(y|x)\exp\!\left(\frac{1}{\beta}r(x,y)\right) $$</p>
+    <p>直觉：最优策略是在参考策略的基础上，按“奖励的指数”重新加权——奖励越高的回答，概率被放大得越多；$Z(x)$ 是归一化常数（配分函数），保证对所有 $y$ 求和为 1。</p>
+  </div>
+
+  <p><strong>第 2 步：反解“隐式奖励”。</strong>把上式两边取对数再整理，可以把奖励用策略表示出来（讲义 p41 最后一行）：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ r(x,y)=\beta\log\frac{\pi_r(y|x)}{\pi_{\mathrm{ref}}(y|x)}+\beta\log Z(x) $$</p>
+    <p>这一步是 DPO 的灵魂：<strong>任何策略都隐含地定义了一个奖励函数</strong>。我们不需要单独训练奖励模型——只要把 $r$ 用策略 $\pi_\theta$ 写出来，奖励就“参数化”在策略里了。</p>
+  </div>
+
+  <p><strong>第 3 步：代入 Bradley–Terry，$Z(x)$ 自动抵消。</strong>把隐式奖励代回 BT 模型：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ P(y_w\succ y_l\mid x)=\sigma\big(r(x,y_w)-r(x,y_l)\big)=\sigma\!\left(\beta\log\frac{\pi_\theta(y_w|x)}{\pi_{\mathrm{ref}}(y_w|x)}-\beta\log\frac{\pi_\theta(y_l|x)}{\pi_{\mathrm{ref}}(y_l|x)}\right) $$</p>
+    <p>因为两个回答共享同一个 prompt $x$，$\beta\log Z(x)$ 在相减时<strong>完全抵消</strong>——这就是 DPO 不需要计算配分函数的原因。对成对数据取负对数似然，得到 DPO 损失（讲义 p42）：</p>
+    <p>$$ \mathcal L_{\mathrm{DPO}}(\pi_\theta;\pi_{\mathrm{ref}})=-\mathbb E_{(x,y_w,y_l)\sim\mathcal D}\left[\log\sigma\!\left(\beta\log\frac{\pi_\theta(y_w|x)}{\pi_{\mathrm{ref}}(y_w|x)}-\beta\log\frac{\pi_\theta(y_l|x)}{\pi_{\mathrm{ref}}(y_l|x)}\right)\right] $$</p>
+  </div>
+
+  <figure class="fig-row">
+    <figure class="fig">
+      <img src="assets/slides/ch04/p041.jpg" alt="DPO 推导第一步：KL 约束目标与最优策略的闭式解">
+      <figcaption><b>图 4-14</b>：DPO 推导（原讲义第 41 页）：KL 约束下的目标 → 非参数假设下的闭式最优策略 → 反解隐式奖励。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/slides/ch04/p042.jpg" alt="DPO 损失：把隐式奖励代入 Bradley-Terry">
+      <figcaption><b>图 4-15</b>：DPO 使用 Stiennon 等人的 Bradley–Terry 目标，把隐式奖励代入后得到只含策略与参考策略的损失（原讲义第 42 页）。</figcaption>
+    </figure>
+  </figure>
+
+  <p><strong>第 4 步：看梯度，理解 DPO 到底在做什么。</strong>讲义 p43 引用了 DPO 论文对梯度的分析：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ \nabla_\theta\mathcal L_{\mathrm{DPO}}=-\beta\,\mathbb E_{(x,y_w,y_l)}\Big[\underbrace{\sigma\big(\hat r_\theta(x,y_l)-\hat r_\theta(x,y_w)\big)}_{\text{奖励估计错得越多，权重越大}}\ \underbrace{\big(\nabla_\theta\log\pi(y_w|x)-\nabla_\theta\log\pi(y_l|x)\big)}_{\text{提高 chosen / 降低 rejected}}\Big] $$</p>
+    <p>其中 $\hat r_\theta(x,y)=\beta\log\frac{\pi_\theta(y|x)}{\pi_{\mathrm{ref}}(y|x)}$ 是隐式奖励。两个要点：（1）括号里是“<strong>对好回答正梯度、对坏回答负梯度</strong>”；（2）前面的 sigmoid 权重在“模型当前认为 rejected 反而更好”（即估计错误）时接近 1，在已经分对时接近 0——所以 DPO 会把注意力集中在<strong>还没学会的困难样本</strong>上。</p>
+  </div>
+
+  <figure class="fig-row">
+    <figure class="fig">
+      <img src="assets/slides/ch04/p043.jpg" alt="DPO 梯度的机制解释">
+      <figcaption><b>图 4-16</b>：DPO 梯度的机制解释（原讲义第 43 页，引自 DPO 论文 arXiv:2305.18290）：权重项在奖励估计错误时更大，方括号内分别提高 $y_w$、降低 $y_l$ 的似然。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch04/fig_dpo_flow.png" alt="PPO 路线与 DPO 推导路线对比">
+      <figcaption><b>图 4-17</b>：PPO/RLHF 路线与 DPO 推导路线对比（自制示意图）：DPO 用“非参数假设 → 闭式策略 → 隐式奖励 → BT 损失”四步吃掉奖励模型与在线 RL。</figcaption>
+    </figure>
+  </figure>
+
+  <p>DPO 的优缺点可以总结成一句考试用的话：<strong>它把“训练奖励模型 + PPO”压缩成“在偏好对上做一个类似二分类的监督学习”，只需策略与参考两个模型、无需在线采样，实现简单且稳定；但它是离线方法，无法探索策略未采样到的回答，对偏好数据的覆盖与质量高度敏感，且容易在长度/风格上过拟合</strong>（例如模型学会“更长就是更好”）。</p>
+
+  <div class="code-block"><pre><code class="language-python">def dpo_loss(logp_w, logp_l, logp_ref_w, logp_ref_l, beta=0.1):
+    """logp_* 为序列级 log 概率；返回 loss 与对 (logp_w, logp_l) 的梯度。"""
+    margin = beta * ((logp_w - logp_ref_w) - (logp_l - logp_ref_l))
+    loss = -np.log(sigmoid(margin) + 1e-12)
+    g = -(1 - sigmoid(margin)) * beta            # d loss / d margin
+    return loss, np.array([g, -g])
+
+
+rg = np.random.default_rng(0)
+logp_w, logp_l = rg.uniform(-3, -1, size=2)      # 策略对 chosen / rejected 的 logp
+logp_ref_w, logp_ref_l = rg.uniform(-3, -1, size=2)
+loss, grad = dpo_loss(logp_w, logp_l, logp_ref_w, logp_ref_l)
+print('DPO loss:', round(float(loss), 4))
+print('对 logp_w / logp_l 的梯度:', np.round(grad, 4))
+print('隐式奖励相等时 loss = log 2 =', round(float(np.log(2)), 4))</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 4.4.4 节</span></p>
+    <p><b>这段在做什么：</b>用 4 个“序列级 log 概率”实现 DPO loss 与梯度，验证“提高 chosen、降低 rejected”的机制。</p>
+    <p><b>输入 / 输出形状：</b><code>logp_w</code>、<code>logp_l</code>、<code>logp_ref_w</code>、<code>logp_ref_l</code> 是 4 个标量（代码里随机生成）→ <code>loss</code> 标量、梯度是形状 (2,) 的数组。</p>
+    <ul>
+      <li><b>关键行①（四个 logp 怎么来）：</b><code>logp_w</code>/<code>logp_l</code> 是当前策略对 chosen、rejected 两个回答的<strong>序列 log 概率</strong>（把回答部分每个 token 的 log 概率相加，prompt 部分 mask 掉）；<code>*_ref</code> 是参考模型（冻结的 SFT 模型）的同名量。</li>
+      <li><b>关键行②：</b><code>margin = beta * ((logp_w - logp_ref_w) - (logp_l - logp_ref_l))</code>——$\beta\times$[(chosen 的 log 比) − (rejected 的 log 比)]，这就是隐式奖励之差。</li>
+      <li><b>关键行③：</b><code>loss = -np.log(sigmoid(margin) + 1e-12)</code>——$-\log\sigma(\text{margin})$；margin=0 时 loss=$\ln2\approx0.6931$。</li>
+      <li><b>关键行④：</b><code>g = -(1 - sigmoid(margin)) * beta</code>，返回 <code>np.array([g, -g])</code>——对 <code>logp_w</code> 的梯度为负（所以更新会<strong>提高</strong> chosen 概率），对 <code>logp_l</code> 为正（<strong>降低</strong> rejected 概率）。</li>
+    </ul>
+    <p><b>预期输出：</b><code>DPO loss: 0.6595</code>；<code>对 logp_w / logp_l 的梯度: [-0.0483 0.0483]</code>；<code>隐式奖励相等时 loss = log 2 = 0.6931</code>。</p>
+    <p><b>看不懂的语法：</b>四个 logp 的角色见 <a href="python-basics.html#walk-dpo"><b>§5.4 DPO 逐行拆解</b></a>；<code>np.array</code>/<code>np.round</code> 见 <a href="python-basics.html#numpy">§NumPy 速成</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>取 $\beta=0.1$，某偏好对满足 $\log\pi_\theta(y_w|x)=-2.0$、$\log\pi_{\mathrm{ref}}(y_w|x)=-2.5$，$\log\pi_\theta(y_l|x)=-3.0$、$\log\pi_{\mathrm{ref}}(y_l|x)=-2.2$。（1）两个隐式奖励 $\hat r_w,\hat r_l$？（2）margin 与 $\sigma(\text{margin})$？（3）DPO loss？（4）梯度权重 $\sigma(-\text{margin})$ 说明什么？</p>
+    <ol class="steps">
+      <li>对数比：$y_w$ 为 $-2.0-(-2.5)=0.5$；$y_l$ 为 $-3.0-(-2.2)=-0.8$。</li>
+      <li>隐式奖励：$\hat r_w=\beta\times0.5=0.05$；$\hat r_l=\beta\times(-0.8)=-0.08$。</li>
+      <li>margin $=\hat r_w-\hat r_l=0.13$；$\sigma(0.13)=1/(1+e^{-0.13})\approx0.5325$。</li>
+      <li>loss $=-\ln\sigma(0.13)\approx-\ln0.5325\approx0.6303$；梯度权重 $\sigma(-\text{margin})=\sigma(-0.13)\approx0.4675$（估计越错、权重越大；对 $\log\pi_\theta(y_w)$ 的梯度为 $-\beta\times0.4675\approx-0.0468$，即提高 chosen 概率）。</li>
+    </ol>
+    <p class="answer">答案：$\hat r_w=0.05$、$\hat r_l=-0.08$；margin $=0.13$；loss $\approx0.6303$。注意 $0.6303&lt;\ln2\approx0.6931$，说明模型当前已偏好 chosen；若把 $y_w,y_l$ 交换，margin 变为 $-0.13$、loss 约 $0.7603$（超过 $\ln2$）。</p>
+    <p>易错：① $\beta$ 乘在 log 比值上，不是乘在整个 loss 外面；② margin 为正只表示“相对偏好”，不代表回答正确；③ 参考模型的 log 概率必须冻结，且与策略使用同一分词器与对话模板；④ DPO 损失本质上就是以 margin 为 logit 的二分类交叉熵，margin=0 时 loss=$\ln2$。</p>
+  </div>
+
+  <h3>4.4.5 DPO 的变体：IPO、KTO、ORPO、SimPO</h3>
+
+  <p>DPO 之后出现了大量改进，核心动机集中在三点：DPO 对“确定性偏好”会过拟合（把 chosen/rejected 推到极端）、只支持成对数据、以及仍需要参考模型占用显存。考试中通常只要求“知道名字 + 一句话区别”，下面按这个标准整理：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>方法</th><th>核心改动（一句话）</th><th>解决的问题</th><th>arXiv</th></tr></thead>
+      <tbody>
+        <tr><td>IPO</td><td>把 log-sigmoid 换成平方损失，把“偏好概率”当作回归目标，要求 margin 趋近 $1/(2\beta)$</td><td>偏好数据是确定性的，DPO 会把概率推到 1 而过拟合</td><td>2310.12036</td></tr>
+        <tr><td>KTO</td><td>不需要成对数据，只需“这个回答好/坏”的二元反馈，用前景理论的效用函数</td><td>成对比较昂贵，二元反馈更便宜</td><td>2402.01306</td></tr>
+        <tr><td>ORPO</td><td>把 SFT 与偏好对齐合成一步：SFT 损失 + odds ratio 惩罚，<strong>不需要参考模型</strong></td><td>省掉参考模型显存，单阶段训练</td><td>2403.07691</td></tr>
+        <tr><td>SimPO</td><td>用序列<strong>平均</strong> log 概率作为隐式奖励，加 target reward margin $\gamma$，<strong>不需要参考模型</strong></td><td>DPO 的长度偏置（长回答 log 概率天然更低/梯度不同）+ 省参考模型</td><td>2405.14734</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>这些变体大多可以归纳为“<strong>换一个把偏好转成损失的函数</strong>”或“<strong>换一种隐式奖励的定义</strong>”。例如 SimPO 的隐式奖励是 $\frac{\beta}{|y|}\log\pi_\theta(y|x)$（平均 log 概率，而不是相对参考模型的比值），并加入间隔项 $\gamma$：损失变成 $-\log\sigma\big(\frac{\beta}{|y_w|}\log\pi(y_w)-\frac{\beta}{|y_l|}\log\pi(y_l)-\gamma\big)$。理解这一层，就能自己看懂新论文的公式。</p>
+  </div>
+
+  <h3>4.4.6 GRPO 与 DeepSeek-R1：可验证奖励下的推理强化学习</h3>
+
+  <p>DPO 解决了“对齐要简单”，但推理能力（数学、代码、逻辑）的提升主要来自<strong>RL 训练</strong>——因为推理任务的答案可以被<strong>验证</strong>，不需要人类偏好。2024–2025 年最关键的两项进展是 GRPO 算法与 DeepSeek-R1 的训练配方。</p>
+
+  <p><strong>GRPO（Group Relative Policy Optimization）</strong>由 DeepSeekMath 提出（arXiv:2402.03300），动机很直接：PPO 需要一个与策略同规模的价值网络（critic）来估计 baseline，显存和算力几乎翻倍；而对同一道数学题，我们可以<strong>采样一组 $G$ 个回答</strong>，用组内平均奖励当 baseline、组内标准差当尺度——省掉 critic。具体地：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>对每个 prompt $q$，采样 $G$ 个回答 $\{o_1,\dots,o_G\}$，用奖励模型或规则得到奖励 $r_i$，定义组相对优势：</p>
+    <p>$$ \hat A_{i,t}=\frac{r_i-\mathrm{mean}(\{r_1,\dots,r_G\})}{\mathrm{std}(\{r_1,\dots,r_G\})} $$</p>
+    <p>优化目标（PPO-Clip 形式 + KL）：</p>
+    <p>$$ \mathcal J_{\mathrm{GRPO}}(\theta)=\mathbb E_{q,\{o_i\}}\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}\Big(\min\big(r_{i,t}\hat A_{i,t},\ \mathrm{clip}(r_{i,t},1-\epsilon,1+\epsilon)\hat A_{i,t}\big)-\beta\,\mathbb D_{\mathrm{KL}}[\pi_\theta\|\pi_{\mathrm{ref}}]\Big)\right] $$</p>
+    <p>其中 $r_{i,t}=\frac{\pi_\theta(o_{i,t}|q,o_{i,&lt;t})}{\pi_{\theta_{\mathrm{old}}}(o_{i,t}|q,o_{i,&lt;t})}$，KL 项用低方差的 $k_3$ 估计量（$\frac{\pi_{\mathrm{ref}}}{\pi_\theta}-\log\frac{\pi_{\mathrm{ref}}}{\pi_\theta}-1$）近似。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_grpo.png" alt="GRPO 组采样与组内归一化优势">
+    <figcaption><b>图 4-18</b>：GRPO 的核心（自制示意图）：同一 prompt 采样一组回答，组内均值当 baseline、标准差当尺度；右图为 8 个回答的奖励与归一化优势（$\hat A=(r-\mu)/\sigma$）。</figcaption>
+  </figure>
+
+  <p>GRPO 与 <strong>RLVR（Reinforcement Learning with Verifiable Rewards）</strong>是天生一对：奖励来自<strong>可验证的规则</strong>而非人类偏好模型——数学题用答案精确匹配，代码题用单元测试通过率，格式用正则表达式检查。好处是奖励信号客观、便宜、抗 reward hacking（不需要训练奖励模型，也就没有“RM 被刷分”的问题）；风险是模型可能学会“只写格式对的答案”“碰巧猜中选项”，因此需要同时加格式奖励与语言一致性奖励、并做严格评测。</p>
+
+  <p><strong>DeepSeek-R1</strong>（arXiv:2501.12948）是把这套方法推到极致的代表。它的训练配方可以概括为“一个惊喜 + 四个阶段”：</p>
+
+  <ol class="steps">
+    <li><strong>R1-Zero：纯 RL 的“顿悟时刻”。</strong>直接在基座模型上做 GRPO + 规则奖励（正确性 + 格式），<em>不做 SFT</em>。结果模型在 RL 过程中自发学会生成很长的思维链、自我检查、回溯（论文称之为 “aha moment”）。但输出可读性差、中英混杂、格式不稳定。</li>
+    <li><strong>冷启动（cold start）：</strong>用少量高质量的长链式推理（long CoT）数据做 SFT，给模型一个“像样的起点”，再进入 RL。</li>
+    <li><strong>推理 RL：</strong>用 GRPO + 规则奖励（答案正确 + 格式）+ 语言一致性奖励训练推理能力；训练中期加入拒绝采样（只保留答案正确的轨迹）以稳定训练。</li>
+    <li><strong>拒绝采样 SFT + 全场景 RL：</strong>用训练好的推理模型生成约 80 万条高质量样本，混合通用对话/写作数据做 SFT，再做一轮兼顾有用性、安全性的 RL，得到最终 R1。</li>
+  </ol>
+
+  <p><strong>推理蒸馏（distillation）：</strong>R1 论文的另一半贡献是——把 R1 生成的推理数据蒸馏到 Qwen2.5 与 Llama-3 系列的小模型（1.5B–70B）上做 SFT，发现小模型“跟强模型学推理”比“自己用 RL 探索”更有效。这给出了一条重要工程结论：<strong>RL 负责把天花板抬高，蒸馏负责把能力下放</strong>。论文摘要报告 R1 在数学、代码、推理等基准上与 OpenAI o1 处于同一水平（具体数值见论文表格；本课程只要求知道这一结论的定位，不要求背数字）。</p>
+
+  <div class="code-block"><pre><code class="language-python">def grpo_loss(logp_new, logp_old, logp_ref, rewards, eps=0.2, beta=0.01):
+    """logp_*: (G, T) 组内每个回答每步的 log 概率；rewards: (G,) 规则/验证器奖励。"""
+    mean, std = rewards.mean(), rewards.std() + 1e-8
+    adv = (rewards - mean) / std                   # 组相对优势：无需 critic
+    ratio = np.exp(logp_new - logp_old)            # (G, T)
+    adv_t = adv[:, None]
+    surrogate = np.minimum(ratio * adv_t,
+                           np.clip(ratio, 1 - eps, 1 + eps) * adv_t)
+    logr = logp_ref - logp_new                     # 与参考策略的 KL 估计
+    kl = np.exp(logr) - logr - 1
+    per_answer = (surrogate - beta * kl).sum(axis=1) / logp_new.shape[1]
+    return -per_answer.mean(), adv, ratio
+
+
+rg = np.random.default_rng(0)
+G, T = 8, 6
+rewards = np.array([1.0, 0.0, 1.0, 0.5, 1.0, 0.0, 1.0, 0.5])
+logp_old = np.log(rg.uniform(0.1, 0.5, size=(G, T)))
+logp_new = logp_old + rg.normal(scale=0.1, size=(G, T))
+logp_ref = logp_old.copy()
+loss, adv, ratio = grpo_loss(logp_new, logp_old, logp_ref, rewards)
+print('组相对优势:', np.round(adv, 2))
+print('GRPO loss:', round(float(loss), 4))
+print('ratio 形状:', ratio.shape)</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应第 4.4.6 节</span></p>
+    <p><b>这段在做什么：</b>实现 GRPO 的组内优势 + 带 KL 的 PPO-Clip 目标；核心思想是“用同一 prompt 的 $G$ 个回答互相比较”代替 critic。</p>
+    <p><b>输入 / 输出形状：</b><code>logp_new/logp_old/logp_ref</code> 是 (8,6)（8 个回答、每个 6 个 token）；<code>rewards</code> (8,)；输出 <code>loss</code> 标量、<code>adv</code> (8,)、<code>ratio</code> (8,6)。</p>
+    <ul>
+      <li><b>关键行①（组内均值/标准差）：</b><code>adv = (rewards - mean) / (std + 1e-8)</code>——组均值当 baseline、组标准差当尺度，省掉与策略同规模的 critic；<code>+1e-8</code> 防除零。</li>
+      <li><b>关键行②：</b><code>adv_t = adv[:, None]</code>——把 (8,) 变成 (8,1)，靠广播乘到每个 token 上（长度为 1 的那一维会被复制到每个 token）。</li>
+      <li><b>关键行③：</b><code>np.minimum(ratio * adv_t, np.clip(ratio, 1-eps, 1+eps) * adv_t)</code>——就是 PPO-Clip 的两项取 min。</li>
+      <li><b>关键行④：</b><code>kl = np.exp(logr) - logr - 1</code>（<code>logr = logp_ref - logp_new</code>）——KL 的 $k_3$ 估计量，越接近 0 越好。</li>
+    </ul>
+    <p><b>预期输出：</b><code>组相对优势: [0.9 -1.51 0.9 -0.3 0.9 -1.51 0.9 -0.3]</code>；<code>GRPO loss: -0.0142</code>；<code>ratio 形状: (8, 6)</code>。</p>
+    <p><b>看不懂的语法：</b><code>adv[:, None]</code> 与广播见 <a href="python-basics.html#broadcast">§broadcasting</a>；<code>.mean()/.std()</code> 见 <a href="python-basics.html#axis">§axis</a>。</p>
+  </div>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>同一个 prompt 采样 5 个回答，规则奖励分别为 $r=[1.0,\ 0.0,\ 0.6,\ 0.2,\ 0.7]$。求组均值、标准差与每个回答的组相对优势 $\hat A_i=(r_i-\mu)/\sigma$。</p>
+    <ol class="steps">
+      <li>组均值：$(1.0+0.0+0.6+0.2+0.7)/5=2.5/5=0.5$。</li>
+      <li>偏差 $[0.5,\ -0.5,\ 0.1,\ -0.3,\ 0.2]$；平方和 $0.25+0.25+0.01+0.09+0.04=0.64$；方差 $0.64/5=0.128$；标准差 $\sqrt{0.128}\approx0.3578$。</li>
+      <li>归一化优势：$[0.5,\ -0.5,\ 0.1,\ -0.3,\ 0.2]/0.3578\approx[+1.398,\ -1.398,\ +0.279,\ -0.839,\ +0.559]$。</li>
+    </ol>
+    <p class="answer">答案：$\mu=0.5$，$\sigma\approx0.3578$，$\hat A\approx[+1.398,\ -1.398,\ +0.279,\ -0.839,\ +0.559]$。</p>
+    <p>易错：① 这里用总体标准差（除以 $G=5$）；若用样本标准差（除以 $G-1=4$）则 $\sigma=0.4$、$\hat A=[1.25,-1.25,0.25,-0.75,0.5]$，符号与排序不变、数值不同——考试写清假设即可；② 若 5 个奖励全相同，标准差约 0、优势全为 0，这一组不产生学习信号（训练时要保证采样多样性）；③ 优势按回答共享给该回答的每个 token，逐 token 再乘概率比。</p>
+  </div>
+
+  <h3>4.4.7 PPO、DPO、GRPO 怎么选</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>维度</th><th>PPO（RLHF）</th><th>DPO</th><th>GRPO</th></tr></thead>
+      <tbody>
+        <tr><td>需要的模型</td><td>策略、参考、奖励、critic（4 个）</td><td>策略、参考（2 个）</td><td>策略、参考、规则/验证器（无 critic）</td></tr>
+        <tr><td>训练方式</td><td>在线采样（on-policy）</td><td>离线偏好数据（off-policy 形式）</td><td>在线采样（每个 prompt 采一组）</td></tr>
+        <tr><td>奖励来源</td><td>学习到的奖励模型</td><td>无显式奖励模型（隐式）</td><td>可验证规则（数学/代码/格式）</td></tr>
+        <tr><td>优点</td><td>可探索、可优化任意奖励、上限高</td><td>实现简单、稳定、便宜、无需 RM</td><td>省 critic、方差低、抗 RM 被刷</td></tr>
+        <tr><td>缺点 / 风险</td><td>不稳定、调参多、reward hacking、模式坍缩</td><td>离线、对数据敏感、长度/风格偏置</td><td>只适用可验证任务、可能“刷格式”、组全对/全错时无信号</td></tr>
+        <tr><td>典型场景</td><td>通用对话对齐、安全对齐</td><td>开源模型偏好对齐、快速迭代</td><td>数学/代码/推理模型的 RL 训练</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必会推导：</strong>DPO 四步（KL 目标 → 闭式最优策略 → 反解隐式奖励 → 代入 BT 得损失），并解释为什么 $Z(x)$ 会抵消、为什么不需要奖励模型与在线采样。</li>
+      <li><strong>必背公式：</strong>Bradley–Terry 概率与 RM 损失；PPO-Clip 目标；GRPO 的组相对优势 $\hat A=(r-\mu)/\sigma$ 及其目标。</li>
+      <li><strong>对比题（讲义 p46 的课堂讨论）：</strong>“实践中 PPO 与 DPO 优先用哪个？”——参考答法：资源/数据有限、偏好数据已有时用 DPO（简单稳定）；需要探索、在线优化复杂奖励、追求上限时用 PPO；推理任务用 GRPO/RLVR。</li>
+      <li><strong>陷阱题：</strong>① KL 正则的作用（限制策略偏离参考模型，降低 reward hacking 与分布漂移）；② reward over-optimization 的曲线（代理奖励升、真实奖励先升后降）；③ DPO 的 $\beta$ 与 PPO 的 $\beta$ 都是 KL 系数，但作用方式不同（DPO 在损失里隐式约束，PPO 在奖励里显式惩罚）。</li>
+      <li><strong>易错：</strong>RLHF 优化的是“人类偏好代理”，不是“真理”；GRPO 不是 DPO 的变体，而是 PPO 的变体（去掉 critic、用组 baseline）。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 4.5 视觉-语言基础模型 ============ -->
+  <h2>4.5 视觉-语言基础模型：CLIP、LLaVA、Flamingo、Molmo、SAM</h2>
+
+  <p>讲义 p48–p95 把“基础模型”的思路从语言搬到视觉。主线是：先理解“基础模型”的定义与分类，再看图像-文本对齐（CLIP）如何带来 zero-shot 分类，然后把视觉编码器接到 LLM 上（LLaVA、Flamingo），接着讨论开放数据（Molmo/PixMo）与可提示分割（SAM），最后是“模型链”（chaining / 视觉编程）。这一节和 Chapter 3 的 CLIP/SAM 内容有重叠，但讲义的视角是<strong>“基础模型如何组合成具身智能的感知-推理系统”</strong>，复习时可以互相参照。</p>
+
+  <h3>4.5.1 什么是基础模型</h3>
+
+  <p>讲义 p49–p53 先对比两种范式：传统做法是“每个任务训一个专用模型”（检测、分割、分类各一个）；基础模型则“<strong>预训练一个模型，作为许多不同任务的底座</strong>”。判断一个模型是不是“基础模型”，核心看它是否<strong>对大量不同任务通用且鲁棒</strong>；通常还伴随三个特征：参数量大、训练数据量大、使用自监督预训练目标。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p052.jpg" alt="基础模型的分类：语言、分类、语言+视觉、其它、链接">
+    <figcaption><b>图 4-19</b>：基础模型的五大类（原讲义第 52 页）：语言（ELMo/BERT/GPT/T5）、分类（CLIP/CoCa）、语言+视觉（LLaVA/Flamingo/GPT-4V/Gemini/Molmo）、其它（SAM/Whisper/DALL·E/Stable Diffusion/Imagen）、以及 Chaining（LMs+CLIP、视觉编程）。</figcaption>
+  </figure>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>“基础模型”一词由 Stanford 的 Foundation Models 报告（Bommasani et al., 2021）推广，强调“<strong>一个模型 + 适配（adaptation）</strong>”替代“一个任务 + 一个模型”。它的风险也来自同一处：预训练数据中的偏差会被所有下游任务继承（Responsible AI 章节会展开）。</p>
+  </div>
+
+  <h3>4.5.2 CLIP：用对比学习把图像与文本对齐</h3>
+
+  <p>CLIP（Radford et al., 2021）回答的问题是：能否把“分类”也变成“图文匹配”，从而不再需要标注数据？做法是收集约 4 亿个互联网图文对（图像 + alt-text），用两个编码器（图像 ViT/ResNet、文本 Transformer）把图像和文本映射到同一个嵌入空间，用<strong>对比学习</strong>让匹配的图文对相似、不匹配的远离。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>对一个 batch 的 $n$ 个图文对，图像嵌入 $u_i$、文本嵌入 $v_i$（均已归一化），对称 InfoNCE 损失为（讲义 p57 给出图像→文本方向，文本→图像方向对称）：</p>
+    <p>$$ \mathcal L_{\mathrm{CLIP}}=-\frac{1}{n}\sum_{i=1}^{n}\log\frac{\exp(u_i^\top v_i/\tau)}{\sum_{j=1}^{n}\exp(u_i^\top v_j/\tau)}+\Big(\text{文本}\to\text{图像方向的对称项}\Big) $$</p>
+    <p>其中 $\tau$ 是可学习的温度系数。分母对 batch 内<strong>所有</strong>文本求和——其他 $n-1$ 个文本自动成为负样本（in-batch negatives）。这正是 CLIP 高效的原因：一次前向就得到 $n^2$ 个“图-文”组合的信号，只有 $n$ 个是正样本。</p>
+  </div>
+
+  <figure class="fig-row">
+    <figure class="fig">
+      <img src="assets/slides/ch04/p059.jpg" alt="CLIP 训练目标：图文相似度矩阵">
+      <figcaption><b>图 4-20</b>：CLIP 训练目标（原讲义第 59 页）：一个 batch 内的图文相似度矩阵，训练使对角线（正样本）相似度升高、非对角线（负样本）降低；训练完成后模型可输出任意图文对的相似度分数。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch04/fig_clip.png" alt="CLIP 对比学习与 zero-shot 分类流程">
+      <figcaption><b>图 4-21</b>：CLIP 对比学习与 zero-shot 分类（自制示意图）：4 亿图文对训练后，把“A photo of a [CLASS]”编码成文本嵌入，与图像嵌入取最大相似度即可分类。</figcaption>
+    </figure>
+  </figure>
+
+  <p><strong>zero-shot 分类怎么用</strong>（讲义 p60–p63）：① 冻结预训练好的 CLIP；② 把每个类别名写进模板 “A photo of a [category]”，得到一组文本嵌入；③ 对输入图像算嵌入，取相似度最高的类别。由于训练时见过大量“句子描述图像”的语料，CLIP 学到的不是“分类边界”，而是“图文是否匹配”的通用判断，所以能迁移到训练时没见过的数据集（ImageNet 上 zero-shot 也超过此前有监督的 ResNet-50）。</p>
+
+  <p><strong>为什么无标注的 CLIP 能打有标注的模型？</strong>讲义 p64 的答案是“Scale”：数据规模（4 亿对）、batch 内负样本数量、模型规模共同把对比学习推到足够好。后来的 OpenCLIP、SigLIP 等工作进一步把规模推到数十亿对，并改用 sigmoid 损失（不需全局 softmax）。</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p class="paper-meta">Learning Transferable Visual Models From Natural Language Supervision（CLIP）· 2021 · arXiv:2103.00020</p>
+    <p>用图像-文本对比学习替代“固定类别集的监督分类”，在 30+ 个视觉数据集上验证 zero-shot 迁移；提出 prompt engineering（模板）与 prompt ensemble 对 zero-shot 性能的影响。方法是 Chapter 3 与本章的共同基础：后面 LLaVA 的视觉编码器就是 CLIP ViT。</p>
+  </div>
+
+  <h3>4.5.3 LLaVA：把视觉 token 接进 LLM</h3>
+
+  <p>讲义 p65–p74 的主线是：“语言模型能通过 next-token 预测做数学、情感分析、符号推理——那能不能让它<strong>接受图像输入</strong>、输出文本？”这就是视觉-语言模型（VLM）。历史背景（p66–p67）：2019 年的 ViLBERT 已经能做图文理解，但每个下游任务都要单独微调、还要任务特定的后处理（如 RefCOCO 的 Mask-RCNN 候选框重排）。LLaVA 的关键洞察是：<strong>用 LLM 的自回归能力，把所有任务统一成“给定图文输入，生成文本回答”</strong>。</p>
+
+  <p>那么问题来了：<strong>用哪些图像 token 喂给 LLM？</strong>讲义 p70–p73 给了答案：用 CLIP 编码器，但<strong>不用最后用于对比学习的 CLS token，而用倒数第二层（penultimate layer）的 patch 特征</strong>。原因：CLS 特征是为“整图-整句相似度”训练的，丢失了空间与局部信息；而倒数第二层的 patch 表示仍保留区域细节，更适合需要“看图指物/数数”的生成任务。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p074.jpg" alt="LLaVA 总体架构与训练配方">
+    <figcaption><b>图 4-22</b>：LLaVA 总体架构与训练配方（原讲义第 74 页，引自 Visual Instruction Tuning, arXiv:2304.08485）：预训练 LLM 解码器 + CLIP 视觉编码器 + 一个把视觉特征映射到词嵌入空间的线性层；约 10 万条（图像, 指令, 输出）样本即可得到合理性能。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_llava.png" alt="LLaVA 架构与两阶段训练">
+    <figcaption><b>图 4-23</b>：LLaVA 架构与两阶段训练（自制示意图）：线性投影器把 CLIP patch 特征变成视觉 token，与文本 token 拼成同一序列输入 LLM；阶段一冻结两端只训投影层，阶段二联合微调 LLM 与投影层。</figcaption>
+  </figure>
+
+  <ol class="steps">
+    <li><strong>阶段一：特征对齐（预训练投影层）。</strong>冻结视觉编码器与 LLM，只训练线性投影 $W$，数据是约 59.5 万条图文对（来自 CC3M 过滤后的子集）。目标：把 CLIP 的视觉特征“翻译”成 LLM 词嵌入空间里能被理解的前缀。</li>
+    <li><strong>阶段二：视觉指令微调（端到端）。</strong>解冻 LLM（+投影层），用 GPT-4 生成的约 15.8 万条视觉指令数据（对话、详细描述、复杂推理）训练，让模型学会“看图对话”。</li>
+  </ol>
+
+  <p>LLaVA 的贡献不只是结构，更是<strong>数据与任务形式</strong>：把 VQA、描述、指代、OCR 等任务全部转成“指令-回答”，并证明用强模型（GPT-4 看图像 + 文本）生成指令数据可以规模化。后续 LLaVA-1.5 把线性投影换成两层 MLP、加入学术 VQA 数据与更大分辨率，进一步刷新开源 VLM 的性能。</p>
+
+  <h3>4.5.4 Flamingo：交叉注意力 + Perceiver Resampler</h3>
+
+  <p>Flamingo（Alayrac et al., 2022）走的是另一条融合路线：<strong>不改 LLM 的输入序列，而是在 LLM 的层间插入“门控交叉注意力”</strong>，让文本 token 主动去“看”视觉特征。完整结构见讲义 p76：</p>
+
+  <ul>
+    <li><strong>视觉编码器</strong>（NFNet，冻结）把每张图编码成一组 patch 特征；</li>
+    <li><strong>Perceiver Resampler</strong>把<em>任意数量</em>的 patch 特征压缩成<strong>固定 64 个</strong>视觉 token——这样无论输入 1 张还是 8 张图，后续计算量都不变；</li>
+    <li><strong>GATED XATTN-DENSE</strong>插在冻结 LM 的每层之间：用 $\\tanh(\\alpha)$ 门控的交叉注意力把视觉 token 注入文本表示，$\\alpha$ 初始化为 0，因此训练初期不破坏预训练 LM；</li>
+    <li>视觉编码器与 LM 都<strong>冻结</strong>，只训练 Resampler 与门控交叉注意力（约 80B 模型中的一小部分）。</li>
+  </ul>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>门控交叉注意力的输出（讲义 p75–p77 的结构，公式为本文补充）：</p>
+    <p>$$ \mathrm{xattn}(h)=\tanh(\alpha)\cdot\mathrm{CrossAttn}\big(h,\ \mathrm{Resampler}(V)\big) $$</p>
+    <p>其中 $h$ 是 LM 的隐状态（query 来自文本），$\mathrm{Resampler}(V)$ 是固定的视觉 token（key/value 来自图像），$\alpha$ 是可学习的逐层门控标量（初始 0）。$\tanh$ 保证门控有界，训练稳定。</p>
+  </div>
+
+  <figure class="fig-row">
+    <figure class="fig">
+      <img src="assets/slides/ch04/p076.jpg" alt="Flamingo 完整架构">
+      <figcaption><b>图 4-24</b>：Flamingo 完整架构（原讲义第 76 页，引自 arXiv:2204.14198）：雪花的组件表示“预训练且冻结”，浅紫色的 Resampler 与 GATED XATTN-DENSE 是 Flamingo 训练时新增的；图文交错输入经处理后输入冻结 LM。</figcaption>
+    </figure>
+    <figure class="fig">
+      <img src="assets/img/ch04/fig_flamingo.png" alt="Flamingo 结构：视觉编码器、Perceiver Resampler、门控交叉注意力">
+      <figcaption><b>图 4-25</b>：Flamingo 结构（自制示意图）：冻结视觉塔 → Perceiver Resampler（变长 → 固定 64 token）→ 冻结 LM 每层的门控交叉注意力；支持交错图文输入与 few-shot in-context learning。</figcaption>
+    </figure>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>对比项</th><th>LLaVA</th><th>Flamingo</th></tr></thead>
+      <tbody>
+        <tr><td>融合方式</td><td>视觉 token 作为前缀拼进输入序列（早期融合）</td><td>层间门控交叉注意力（晚期/多层融合）</td></tr>
+        <tr><td>视觉 token 数</td><td>每个 patch 一个 token（如 576 个）</td><td>固定 64 个（Perceiver Resampler 压缩）</td></tr>
+        <tr><td>LLM 是否微调</td><td>阶段二会解冻 LLM</td><td>LM 全程冻结，只训新增模块</td></tr>
+        <tr><td>多图 / 交错输入</td><td>需要把多图 token 拼接，扩展性一般</td><td>原生支持任意数量图像与图文交错</td></tr>
+        <tr><td>训练成本</td><td>较低（10 万级指令数据即可）</td><td>较高（需要大规模图文交错数据）</td></tr>
+        <tr><td>典型能力</td><td>单图问答、描述、指令跟随</td><td>few-shot in-context learning、多图推理</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>4.5.5 Molmo 与 PixMo：开放权重 + 开放数据</h3>
+
+  <p>Molmo（Deitke et al., 2024，arXiv:2409.17146）要解决的问题是：最好的 VLM 大多来自闭源模型（GPT-4V、Gemini、Claude），开源模型落后，而且大家不知道“数据从哪来”。Molmo 同时开源<strong>权重</strong>与<strong>数据</strong>（PixMo 数据集），并用一套“人类主动标注”的数据管线缩小差距。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p078.jpg" alt="Molmo 在 11 个视觉理解基准上的平均表现">
+    <figcaption><b>图 4-26</b>：Molmo 在 11 个视觉理解基准上的平均表现（原讲义第 78 页，引自 arXiv:2409.17146）：闭源 API 模型（GPT-4o、Gemini 1.5 Pro、Claude 3.5）分数最高，开源权重模型中 PixMo 训练的 Molmo 明显领先，早期的 LLaVA-1.5 系列分数较低。</figcaption>
+  </figure>
+
+  <p>Molmo/PixMo 的数据哲学可以概括为一句话（讲义 p85）：<strong>“互联网数据是偶然的（incidental），人工标注数据是有意的（intentional）”</strong>。网络图文对里的 alt-text 往往简短、含噪、不是为“视觉理解”写的；PixMo 则让标注员针对图像<strong>有目的地</strong>描述、问答、指认。几个关键设计：</p>
+
+  <ul>
+    <li><strong>语音描述（p87）：</strong>“人们不喜欢打字，但喜欢说话”——让标注员对着一张图讲 60–90 秒，再自动转成文本，得到远比 alt-text 丰富、自然的描述。</li>
+    <li><strong>成对比较（p80–p82）：</strong>325k 次成对比较、870 名标注员，用于偏好/质量评估。</li>
+    <li><strong>像素级指认（pointing）：</strong>Molmo 在回答时直接“指”出像素位置（图 4-27 的数船例子），把推理落到图像坐标上，而不是只输出文字——这对具身智能（把语言指令落到物体上）非常关键。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p083.jpg" alt="Molmo 在数数时用手指向图像中的船">
+    <figcaption><b>图 4-27</b>：Molmo 的“像素级 grounding”（原讲义第 83 页，引自 arXiv:2409.17146）：模型在数船时直接在图像上标出每一条船的位置，而不是只给一个数字；讲义用它说明“数据质量 + 指认能力”比单纯堆参数更重要。</figcaption>
+  </figure>
+
+  <h3>4.5.6 SAM：可提示的分割基础模型</h3>
+
+  <p>SAM（Segment Anything Model，Kirillov et al., 2023）把“分割”从“固定类别集的掩码预测”变成<strong>可提示分割（promptable segmentation）</strong>：给任意提示（点、框、粗掩码、文本），模型返回该提示对应的有效掩码。它与 CLIP 一样是“基础模型”：任务在推理时由 prompt 指定，而不是训练时固定。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p090.jpg" alt="SAM 的基本架构：图像编码器、提示编码器、轻量掩码解码器">
+    <figcaption><b>图 4-28</b>：SAM 的基本架构（原讲义第 90 页，引自 arXiv:2304.02643）：重量级图像编码器只跑一次；提示编码器处理点/框/掩码/文本；轻量掩码解码器融合两者输出有效掩码（valid mask）。</figcaption>
+  </figure>
+
+  <p>架构与训练要点（讲义 p90–p91）：</p>
+  <ul>
+    <li><strong>图像编码器：</strong>基于 MAE 预训练的 ViT（SAM 最大版本 ViT-H），每张图只前向一次，得到图像嵌入——这是“重”的部分；</li>
+    <li><strong>提示编码器：</strong>把点、框、掩码等提示编码成向量；</li>
+    <li><strong>掩码解码器：</strong>轻量 Transformer，快速融合图像嵌入与提示嵌入，输出多个候选掩码与每个掩码的置信度（IoU 预测）。推理时用户可在几毫秒内得到结果，支持交互式反复修正。</li>
+    <li><strong>训练：</strong>在 SA-1B 数据集（约 1100 万张图、超过 10 亿个掩码）上训练；损失只对“最优掩码”计算（多个候选里取 loss 最小者回传），并同时训练模型输出每个掩码的 IoU 置信度。</li>
+  </ul>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>SAM 的“基础模型”意义在于<strong>零样本迁移</strong>：不需要为新的分割任务（医学、遥感、机器人抓取）重新训练，只要设计合适的 prompt。后续 SAM 2 把它扩展到视频（带记忆的分割），SAM 3 等加入文本提示与概念分割。它与 4.5.7 的“模型链”结合时特别有用：CLIP 负责“这是什么”，SAM 负责“在哪里”，二者串起来就是“用语言指认并分割任意物体”。</p>
+  </div>
+
+  <h3>4.5.7 Chaining：把多个基础模型组合成系统</h3>
+
+  <p>讲义 p92–p94 用“模型链（chaining）”收尾：单个模型总有能力边界——比如 CLIP 面对训练时没见过的概念（“A photo of a marimba/viaduct/papillon”）可能判断错误；但把多个模型按程序组合起来，就能完成单个模型做不到的推理。代表工作是 <strong>VisProg（visual programming）</strong>：用 LLM 把自然语言问题分解成一段“调用视觉模块的程序”（例如先检测、再分割、再计数、再比较），每个模块可以是 CLIP、SAM、检测器或图像处理算子，最后执行程序得到答案。整个过程<strong>不需要训练</strong>，靠的是 LLM 的代码生成能力与各基础模型的互补能力。</p>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p093.jpg" alt="VisProg 示例：组合视觉模块回答左右两图共几个人、几条船">
+    <figcaption><b>图 4-29</b>：VisProg 示例（原讲义第 93 页，引自 arXiv:2211.11559）：给左右两张图与一句陈述，模型生成程序调用检测/计数/比较等模块，判断“两张图共有 6 个人、2 条船”是否正确。这类组合推理不需要为任务单独训练模型。</figcaption>
+  </figure>
+
+  <p>把这一节与具身智能联系起来：机器人的感知系统通常就是“多个基础模型的链”——CLIP 做开放词汇识别、SAM 做可提示分割、VLM 做场景理解与指令解析、检测/跟踪模型做时序一致，最后由规划器/LLM 组合成动作。理解每个模型的<strong>输入输出接口</strong>与<strong>能力边界</strong>，比记住它们的参数量更重要。</p>
+
+  <div class="callout paper">
+    <div class="callout-label">论文导读</div>
+    <p class="paper-meta">Visual Instruction Tuning（LLaVA）· 2023 · arXiv:2304.08485</p>
+    <p>把视觉-语言任务统一成指令跟随，提出用 GPT-4 生成视觉指令数据；两阶段训练（投影层对齐 + 端到端指令微调）成为开源 VLM 的标准配方。</p>
+    <p class="paper-meta">Flamingo: a Visual Language Model for Few-Shot Learning · 2022 · arXiv:2204.14198</p>
+    <p>提出 Perceiver Resampler + 门控交叉注意力，在冻结 LM 上实现少样本视觉-语言学习；证明了“冻结大模型 + 小量新增模块”的可行性。</p>
+    <p class="paper-meta">Molmo and PixMo: Open Weights and Open Data for State-of-the-Art Vision-Language Models · 2024 · arXiv:2409.17146</p>
+    <p>开源权重 + 开源数据（PixMo），用人类主动标注（语音描述、指认、成对比较）替代网络噪声数据；Molmo 在多个基准上成为最强开源 VLM 之一。</p>
+    <p class="paper-meta">Segment Anything · 2023 · arXiv:2304.02643</p>
+    <p>提出可提示分割任务、SAM 架构与 SA-1B 数据集（11M 图像、1B+ 掩码）；图像编码器 + 提示编码器 + 轻量掩码解码器的设计成为分割基础模型的范本。</p>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>必背：</strong>CLIP 的对称 InfoNCE 公式、in-batch negatives、zero-shot 分类流程（模板 + 文本编码器 + 取最大相似度）。</li>
+      <li><strong>对比：</strong>LLaVA（前缀 token、早期融合、训投影层/LLM）vs Flamingo（Perceiver Resampler + 门控交叉注意力、冻结 LM、支持交错多图与 few-shot）。</li>
+      <li><strong>细节题：</strong>LLaVA 为什么用 CLIP 倒数第二层而不是 CLS？SAM 的三个组件与“损失只对最优掩码计算”？Molmo 的“数据有目的 vs 网络数据偶然”？</li>
+      <li><strong>简答：</strong>“什么是基础模型？CLIP/SAM 为什么算基础模型？”——任务由 prompt/下游适配指定、通用且鲁棒、自监督预训练、大规模数据。</li>
+      <li><strong>易错：</strong>CLIP 不是生成模型（不能生成图像/文本）；SAM 不是“语义分割”（它不输出类别，只输出掩码）；zero-shot 不等于“完全不需要任何文本先验”（类别名与模板仍然是文本输入）。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 4.6 前沿 ============ -->
+  <h2>4.6 前沿：System One 模型（Jev）与递归自我改进（RSI）</h2>
+
+  <p>讲义 p96–p133 是全课最新、也最容易“考场上没见过”的部分：它讨论两件事——<strong>如何让基础模型变成可靠的 agent（用 Jev 这种“System One”模型做快速、类型化的决策）</strong>，以及<strong>AI 能否递归地改进自己（Recursive Self-Improvement, RSI）</strong>。这两部分在考试中通常以“概念辨析 + 批判性分析”的形式出现，重点是理解动机、机制与风险，而不是记数字。</p>
+
+  <h3>4.6.1 从基础模型到可靠 agent</h3>
+
+  <p>讲义 p97 给出 agent 的定义：<strong>agent 使用基础模型来理解输入、决定下一步做什么</strong>，然后执行动作、观察结果、继续循环（引自 Xi et al., “The Rise and Potential of Large Language Model Based Agents”, arXiv:2309.07864）。一个 LLM agent 通常包含四件东西：模型（推理/决策）、工具（搜索、代码执行、API）、记忆（上下文之外的长期信息）、以及控制循环（plan → act → observe → reflect）。</p>
+
+  <p>但把通用 LLM 直接当 agent 的“决策器”有明显问题：它输出的是<em>自由文本</em>，下游程序必须解析；它逐 token 生成，延迟高；它的输出格式不稳定，可能解析失败；而且对于大量<strong>重复、狭窄</strong>的决策（这条消息要不要转人工？这个 bug 多严重？），用几百亿参数的模型“写一段话再解析”既慢又贵。这正是 Jev 要解决的痛点。</p>
+
+  <h3>4.6.2 Jev：输出“类型化概率决策”的 System One 模型</h3>
+
+  <p>讲义借用心理学里“系统 1 / 系统 2”的类比：系统 2 是慢速、审慎、需要推理的思考（当前 LLM 的 chain-of-thought 更像系统 2）；系统 1 是快速、直觉、模式化的判断。Jev 是 TypeSafe AI 提出的 <strong>System One 模型</strong>（讲义 p98，厂商发布，课程引用其报告）：它不生成一段话，而是接收状态与预先限定好的问题，返回<strong>类型化（typed）的答案 + 概率</strong>：</p>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><strong>Jev</strong>：输入是 $\text{state}+\text{question}$，输出是 $\text{typed answer}+\text{probability}$。问题与可选项在部署前就固定（不是任意 prompt），输出是带类型的值（布尔、枚举、有序刻度）与置信度。软件可以直接使用返回值，<strong>无需解析生成的句子</strong>。</p>
+    <p>讲义 p101 给出三种问题类型：<strong>Noul</strong>（是非判断，返回 yes 的概率）、<strong>Choice</strong>（从允许的选项集合中选一个）、<strong>Score</strong>（在有序刻度上打分）。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_jev.png" alt="Jev 类型化决策工作流">
+    <figcaption><b>图 4-30</b>：Jev 的工作流（自制示意图，据讲义 p98–p102）：状态与预定义问题输入 Jev，输出 Noul/Choice/Score 三种类型化结果；下游代码用规则（如 $p(\mathrm{human})&gt;0.8$）决定动作，模型只提供概率，策略由程序执行。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p099.jpg" alt="Jev 与通用 LLM 的对比表">
+    <figcaption><b>图 4-31</b>：Jev 与通用 LLM 的定位对比（原讲义第 99 页）：通用 LLM 擅长开放式生成与推理（逐 token 采样、灵活 prompt），Jev 面向狭窄重复决策（并行输出、预定义问题、类型化值）；讲义同时强调“LLM 也能返回结构化数据，Jev 只是为类型化决策做了优化”。</figcaption>
+  </figure>
+
+  <p>讲义 p102 的工单例子把整条链路串了起来：客户说“我需要人工处理这笔账单”，账户状态与对话一起输入 Jev；Jev 输出 Noul“是否需要人工”$p=0.94$、Choice“负责团队 = Billing”、Score“紧急度 = 4/5”；程序按规则“若 $p&gt;0.8$ 则转人工，并根据 Choice 路由到 Billing 专员”执行。<strong>模型给概率，软件执行策略</strong>——这样决策可审计、可回放、可测试。</p>
+
+  <p>为什么“类型化输出”重要（讲义 p100–p105）？因为<strong>类型安全（type safety）</strong>只是第一层。讲义 p105 给出“可靠决策”的三问：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>检查</th><th>要回答的问题</th><th>失败的样子</th></tr></thead>
+      <tbody>
+        <tr><td>类型安全（type safety）</td><td>输出是否符合允许的格式/选项？</td><td>返回了不存在的枚举值、字段缺失</td></tr>
+        <tr><td>校准（calibration）</td><td>给出的置信度是否与长期正确率一致？</td><td>说 90% 把握，实际只有 60% 是对的</td></tr>
+        <tr><td>正确性（correctness）</td><td>这一次的决策是否真的正确？</td><td>格式全对但答案是错的</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>讲义特别强调一句话：<strong>“零 schema 错误 ≠ 零错误答案”</strong>。一个模型可以 100% 输出合法 JSON，但判断全错；所以评测必须同时看格式、校准与正确性。校准问题在深度学习中很经典：Guo et al.（ICML 2017, “On Calibration of Modern Neural Networks”）发现现代神经网络普遍<strong>过度自信</strong>——置信度 0.9 的样本实际正确率可能只有 0.7（讲义 p103 的可靠性图）。<strong>RLCD（Reinforcement Learning for Calibrated Decisions）</strong>就是为“让置信度匹配正确率”而设计的训练目标。讲义 p104 还展示了厂商报告的“成本-准确率”对比，但这类数字来自厂商自评，只能作为“定位参考”，不能当独立验证的结论（考试若引用请注明“据厂商报告/课程讲义”）。</p>
+
+  <h3>4.6.3 Jev-Mem：用快决策管理记忆，用 LLM 做深度推理</h3>
+
+  <p>长时运行的 agent 需要“超出当前上下文”的记忆。Jev-Mem（讲义 p106–p108，引自 arXiv:2609.23986，2026，据课程讲义）的思路是把记忆管理拆给两类模型：<strong>Jev 负责记忆的路由与打分（快、类型化），LLM 负责复杂推理与最终回答（慢、生成式）</strong>。系统分三块（见图 4-32）：</p>
+
+  <ol class="steps">
+    <li><strong>写入（Write）：</strong>观察 → Jev 打类型标签 → 候选检索 → Jev 判断关系 → 插入记忆；</li>
+    <li><strong>记忆平面（Memory Plane）：</strong>语义、时间、因果、实体四类记忆共享向量 + 关键词索引，并做合并（consolidation）；</li>
+    <li><strong>检索（Retrieve）：</strong>查询 → Jev 路由到锚点 → 证据检查 → 扩展/更新 → Jev 打分 → 交给 System Two（LLM）综合成答案。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p107.jpg" alt="Jev-Mem 的三段式架构：写入、记忆平面、检索">
+    <figcaption><b>图 4-32</b>：Jev-Mem 架构（原讲义第 107 页，引自课程讲义 arXiv:2609.23986）：Jev 负责记忆的写入分类、关系判断、路由与打分，LLM（System Two）负责最终推理与答案生成。讲义报告其在 LoCoMo 长对话记忆基准上取得 0.777 的 judge 分数与平均 0.93 秒/查询的延迟。</figcaption>
+  </figure>
+
+  <p>这个设计的启发是：<strong>并非所有“智能”都需要一个大模型端到端完成</strong>。把“高频、低复杂度、需要可审计”的子决策（记忆该不该写、写到哪类、检索哪个锚点）交给小而快的类型化模型，把“低频、高复杂度、需要生成”的部分交给 LLM，可以在成本/延迟/精度之间取得更好的平衡。当然，讲义也提醒：Jev-Mem 的最终答案仍依赖 LLM 综合，所谓“快”只体现在记忆控制环节。</p>
+
+  <h3>4.6.4 递归自我改进（RSI）：定义、四个目标与评估</h3>
+
+  <p>RSI 的核心问题是：<strong>AI 系统能否改进自己，并且改进后的系统能继续改进下一代？</strong>讲义 p110 先澄清一个常见误解：<strong>Self-Refine 不是 RSI</strong>。Self-Refine（Madaan et al., arXiv:2303.17651）让模型“生成 → 自我批评 → 修改”，但改的只是<em>这一次的答案</em>，任务结束就消失了，系统本身没有变强。RSI 的必要条件是：<strong>改进必须持久化（persist）</strong>——留下可复用的改变，让之后的任务也受益。</p>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><strong>递归自我改进（Recursive Self-Improvement, RSI）</strong>：系统在完成任务的过程中产生修改，修改被评估筛选后<strong>保留下来</strong>（写入权重、代码、工具、记忆或评估器），使改进后的系统在后续任务上更强，并可继续进入下一轮改进。判断 RSI 的关键不是“模型是否反思”，而是“<strong>改了什么能留下来 + 如何证明它真的变强了</strong>”。</p>
+  </div>
+
+  <p>讲义 p112 用两个轴把 RSI 拆成一张二维表：<strong>轴 1“改什么”</strong>——部署行为（deployment-time，如 agent 的提示/技能库）、训练权重（training-time，如 RL/STaR 自训练）、评估器（self-evaluation，如 LLM-as-judge、过程奖励）、科研流程（auto research，如 AI Scientist）；<strong>轴 2“谁来验证”</strong>——人类在环（human-in-the-loop，每次人工审）、人类在环上（human-on-the-loop，自动信号 + 人工审计）、闭环（closed loop，系统自己生成、验证并应用）。越往右下角，越接近“开放式 RSI”，风险也越集中。</p>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_rsi.png" alt="RSI 的生成-评估-更新循环">
+    <figcaption><b>图 4-33</b>：RSI 的基本循环（自制示意图，据讲义 p110–p115）：模型生成候选 → 评估器筛选 → 更新权重/代码/记忆 → 回到模型；与 Self-Refine 的区别在于“改进是否持久”。下方列出四个目标维度与主要风险。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p113.jpg" alt="RSI 的一个循环与五种训练期自我迭代范式">
+    <figcaption><b>图 4-34</b>：RSI 的一个循环、五种训练期自我迭代范式（原讲义第 113 页）：模型生成答案/轨迹/题目 → 用验证器/奖励模型/自我判断评估筛选 → 用 SFT/RL/蒸馏更新权重；不同范式的区别主要在“评估信号由谁提供”。</figcaption>
+  </figure>
+
+  <p>讲义 p113 的图还标注了两种失败模式：<strong>自我确认循环（self-confirming loop）</strong>——模型用与自己共享权重/偏差的评估器打分，越练越自信但没真正变强；<strong>上升-崩溃（rise-and-collapse）</strong>——某一轮偶然提升后迅速退化，因为循环本身不稳定。这解释了为什么“评估器”是 RSI 的关键：<strong>改进的可信度不会超过选择信号的可信度</strong>。</p>
+
+  <p>因此讲义 p115 给出一套“更强的改进声明检验协议”（这张图非常适合出简答题）：</p>
+
+  <ol class="steps">
+    <li><strong>同等预算（same budget）：</strong>基线与候选方案给相同的算力与任务数；</li>
+    <li><strong>只在开发集上选择（select）：</strong>用 dev 任务挑选要保留的修改，不能看测试集；</li>
+    <li><strong>冻结（freeze）：</strong>锁定代码、提示、工具与评估器，防止“边测边改”；</li>
+    <li><strong>测迁移（test transfer）：</strong>在 held-out 任务上测量，检查失败案例，并同时报告提升与回退（包括循环从未见过的任务）。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p115.jpg" alt="RSI 改进声明的四步检验协议">
+    <figcaption><b>图 4-35</b>：检验“改进声明”的四步协议（原讲义第 115 页）：同等预算 → 只在开发任务上选择 → 冻结代码/提示/工具/评估器 → 在留出任务上测迁移，并同时报告增益与回退。</figcaption>
+  </figure>
+
+  <h3>4.6.5 代表工作：AIDE²、DGM、PAST-Bench 与物理 RSI</h3>
+
+  <p>讲义 p116–p132 用四个案例说明“RSI 在受限场景里已有进展，但远未证明开放式自我改进”：</p>
+
+  <div class="kv-grid">
+    <div class="kv-card"><h4>AIDE²（研究 agent 改写自身代码）</h4><p>在 AIDE（AI-driven exploration in the space of code）基础上让 agent 修改自己的 agent 代码，只保留在 held-out 结果上更好的改动。论文报告 8 天自主运行中 7 次修改被接受；改进后的搜索策略从“沿单一谱系探索”变成“并行探索多种策略”，提示长度保持有界（原版会不断变长）；在 4 个 held-out 基准（含分布外任务）上验证迁移，并在三个不同基座模型上都观察到增益（据课程讲义，arXiv:2609.26457, 2026）。</p></div>
+    <div class="kv-card"><h4>DGM（达尔文哥德尔机）</h4><p>把“自修改 + 开放式搜索”结合：编码 agent 修改自己的代码，评测后把变体存入<strong>档案库（archive）</strong>，再从档案中采样“父代”继续演化。论文报告在 SWE-bench 子集上持续提升，而两个消融基线很快进入平台期（arXiv:2505.22954, 2025）。</p></div>
+    <div class="kv-card"><h4>PAST-Bench（经验能否帮到后续任务）</h4><p>比较“保留经验 vs 不保留经验”在后续任务上的表现，覆盖四类持久经验：记忆、流程复用、信息收集、更新。结论很冷静：<strong>记住不等于变强</strong>，收益随能力维度而变，且取决于 agent 是否“正确使用”记忆；任务分数提升也不能证明是记忆带来的（arXiv:2608.04003, 2026，据课程讲义）。</p></div>
+    <div class="kv-card"><h4>物理 RSI：RoboDojo 与 Simate</h4><p>把人形/机器人的研究循环部分自动化：人类设定目标与安全边界，agent 提出并测试改动，评估筛选，经验进入下一轮（“human-guided weak RSI”）。RoboDojo 含 42 个仿真任务（泛化、记忆、精度、长时程、开放词汇指令）与 18 个真机任务；仿真排名与真机表现回答的是不同问题。讲义报告用 Simate 自动研究系统得到的策略在 RoboDojo 上排名第一（据课程讲义，厂商/论文报告）。</p></div>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p130.jpg" alt="Darwin Gödel Machine：自修改与档案式搜索">
+    <figcaption><b>图 4-36</b>：Darwin Gödel Machine（原讲义第 130 页，引自 arXiv:2505.22954）：从档案库中选“父代”编码 agent → 用 self-improve 指令让它修改自身仓库 → 在新编码任务上评测 → 把改进后的子代加入档案库；形成“自修改 + 开放式搜索”的循环。</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="assets/slides/ch04/p132.jpg" alt="各 RSI 研究分别证明了什么、没有证明什么">
+    <figcaption><b>图 4-37</b>：四类 RSI 研究“各自证明了什么 / 没有证明什么”（原讲义第 132 页）：Jev-Mem 证明记忆控制系统的质量与延迟收益，PAST-Bench 证明保留经验对后续任务的影响，DGM 证明编码 agent 代码改进能提升编码基准，AIDE² 证明研究 agent 代码改进能迁移到 held-out R&amp;D 任务——但它们都<strong>不能</strong>证明“自主模型重设计”或“通用智能增长”。</figcaption>
+  </figure>
+
+  <p>讲义 p132 的表格值得作为本章的“批判性思维模板”：每一项 RSI 研究都有明确的<strong>“证明了什么”与“没有证明什么”</strong>。考试若问“AIDE²/DGM 是否意味着 AI 能自我进化”，标准答法是：它们证明了在<strong>受限、可评测</strong>的工程任务上（编码、研究流程），系统能通过自修改获得可迁移的改进；但没有证明开放式、跨领域的智能自增长，也不能排除人类设计的评估器/搜索空间带来的贡献。</p>
+
+  <div class="callout note">
+    <div class="callout-label">补充</div>
+    <p>RSI 的安全讨论与 Chapter 6（Responsible AI）直接相连：如果评估器可以被系统自己影响（self-rewarding），就会出现“奖励 hacking + 目标漂移”；如果改进速度超过人类审计速度，就会出现“控制窗口收窄”。工业界的现实做法是“弱 RSI”：把自动化限制在<strong>可验证、可回滚、预算有限</strong>的子任务上（如自动调参、自动生成测试、自动重构代码），并保留人工门禁。这与 4.4 的对齐问题（代理奖励 vs 真实目标）本质相同。</p>
+  </div>
+
+  <h3>4.6.6 Agentic 方向：ReAct、工具调用、Computer Use 与记忆</h3>
+
+  <p>讲义把 agent 作为“基础模型 → 可靠系统”的落点。除了 Jev 这种“把决策类型化”的路线，主流 agent 范式还包括：</p>
+
+  <ul>
+    <li><strong>ReAct（Reason + Act）：</strong>让 LLM 交替生成“思考（reasoning trace）”与“动作（tool call）”，观察环境返回后继续，形成 think → act → observe 的循环（Yao et al., arXiv:2210.03629）。它把 CoT 的推理能力与工具调用结合起来，是多数 agent 框架的雏形。</li>
+    <li><strong>工具调用 / 函数调用（tool / function calling）：</strong>模型按 schema 输出函数名与参数，由宿主程序执行（搜索、计算器、数据库、代码解释器）。与 Jev 的“类型化输出”思路一致，但工具调用面向开放式任务，需要模型自己决定调用哪个工具。</li>
+    <li><strong>Computer Use：</strong>让模型直接操作图形界面（点击、输入、滚动），把“任意软件”变成可用工具。优点是通用，缺点是延迟高、错误会级联、需要沙箱与权限控制。</li>
+    <li><strong>记忆与 RAG：</strong>把上下文之外的知识/经验存到外部存储（向量库、知识图谱、文件），检索后注入 prompt。RAG（retrieval-augmented generation）缓解幻觉与上下文长度限制；Jev-Mem 则是“用小模型管理记忆”的变体。这部分与 Chapter 8 的检索/工具内容呼应，考试通常只考“RAG 的流程与优缺点”。</li>
+  </ul>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>概念辨析：</strong>System One vs System Two——快/慢、类型化输出 vs 开放式生成、窄任务 vs 通用推理；Jev 的三种问题类型（Noul/Choice/Score）与“模型给概率、代码执行策略”。</li>
+      <li><strong>可靠性三角：</strong>类型安全、校准、正确性；为什么“零 schema 错误 ≠ 零错误答案”；校准曲线与过度自信（Guo et al., 2017）。</li>
+      <li><strong>RSI 定义：</strong>Self-Refine ≠ RSI（改进必须持久化）；四个自我改进目标（部署行为/权重/评估器/科研流程）；评估器决定改进的可信度；四步检验协议（同等预算、只在 dev 选择、冻结、测迁移）。</li>
+      <li><strong>案例结论：</strong>AIDE²（研究 agent 代码自改写，8 天 7 次接受）、DGM（自修改 + 档案搜索）、PAST-Bench（记忆≠变强）、RoboDojo（仿真排名 ≠ 真机能力）；都能证明“受限场景有进展”，不能证明“开放式自我进化”。</li>
+      <li><strong>易错：</strong>① Jev 不是“更小的 GPT”，而是接口与输出形式不同的决策模型；② RSI 的“递归”指改进能进入下一轮，不是“模型自己训练自己”这一句话就够；③ 厂商报告的数字（Jev 成本-准确率、Jev-Mem 的 0.777/0.93s）不可当作独立验证结果。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 4.7 先进架构专题 ============ -->
+  <h2>4.7 先进架构与技术报告专题（课程补充）</h2>
+
+  <p>讲义的 Transformer 回顾停留在 2017 年的原始结构，而 2023–2025 年真正部署的 LLM 已经把它改得“面目全非”：归一化换成 RMSNorm、激活换成 SwiGLU、位置编码换成 RoPE、注意力换成 GQA/MLA、FFN 换成 MoE、训练精度换成 BF16/FP8、解码加上投机采样……本节按“<strong>改哪个组件 → 为什么改 → 公式 → 代表模型 → 代价 </strong>”组织成体系，每个小节末尾都落到“与课程/考试的联系”。请把这一节当成“考纲之外但考试很可能引用”的加分内容：即使题目只问“LLaMA 与 GPT-3 的结构差异”，你也能答出 RMSNorm、SwiGLU、RoPE、GQA 四个点。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>组件</th><th>原始 Transformer（2017）</th><th>现代 LLM（LLaMA / DeepSeek / Qwen 等）</th><th>主要收益</th></tr></thead>
+      <tbody>
+        <tr><td>归一化</td><td>LayerNorm，Post-Norm</td><td>RMSNorm，Pre-Norm</td><td>更省算力、深层训练更稳定</td></tr>
+        <tr><td>激活 / FFN</td><td>ReLU/GELU，两层 MLP（$4d$）</td><td>SwiGLU，三层门控 MLP（$\approx\frac83d$）</td><td>同参数下效果更好</td></tr>
+        <tr><td>位置编码</td><td>正弦/绝对位置嵌入</td><td>RoPE（部分模型用 ALiBi）</td><td>相对位置、长度外推</td></tr>
+        <tr><td>注意力</td><td>MHA</td><td>GQA / MQA / MLA</td><td>KV cache 显存大幅下降</td></tr>
+        <tr><td>FFN 结构</td><td>稠密</td><td>稀疏 MoE（Mixtral、DeepSeek-V3）</td><td>总参数大、激活参数小</td></tr>
+        <tr><td>精度</td><td>FP32</td><td>BF16 / FP16 训练，FP8 训练（V3），INT4 推理</td><td>吞吐与显存</td></tr>
+        <tr><td>解码</td><td>逐 token 自回归</td><td>KV cache + 投机解码 + 连续批处理</td><td>延迟与吞吐</td></tr>
+        <tr><td>序列建模</td><td>注意力（$O(n^2)$）</td><td>Mamba/RWKV/xLSTM/混合架构</td><td>线性复杂度、长上下文</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>4.7.1 热身：BPE 与 tokenizer——所有数字的起点</h3>
+
+  <p>在讨论架构前必须先理解 tokenizer，因为“上下文长度”“训练 token 数”“每 token 成本”全部以 token 为单位。现代 LLM 几乎都用<strong>子词（subword）分词</strong>：把文本切成“常见词整块保留、罕见词拆成子词”的序列，兼顾词表大小与序列长度。最经典的算法是 <strong>BPE（Byte-Pair Encoding）</strong>：从字符（或字节）开始，反复把出现频率最高的相邻符号对合并成新符号，直到达到目标词表大小。</p>
+
+  <div class="callout def">
+    <div class="callout-label">定义</div>
+    <p><strong>BPE</strong>：给定语料与目标合并次数 $k$，初始化词表为所有字符；每轮统计相邻符号对的频次，选最高频的一对 $(a,b)$ 合并为新符号 $ab$，并把语料中所有相邻的 $a,b$ 替换为 $ab$；重复 $k$ 轮。推理时按学到的合并规则顺序切分新文本。</p>
+    <p>GPT 系列、LLaMA、Qwen 等用的都是 BPE 的变体（byte-level BPE，词表约 3.2 万–15 万）。中文/代码/数学符号的切分效率差异，会直接影响“同样字数消耗多少 token”。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">from collections import Counter
+
+
+def train_bpe(text, num_merges=10):
+    """极简 BPE：反复把最高频的相邻符号对合并成新符号。"""
+    tokens = list(text)                          # 字符级初始词表
+    merges = []
+    for _ in range(num_merges):
+        pairs = Counter(zip(tokens[:-1], tokens[1:]))
+        if not pairs:
+            break
+        (a, b), freq = pairs.most_common(1)[0]
+        merges.append((a, b, freq))
+        merged, i = [], 0                        # 把所有相邻 (a, b) 合并为 a+b
+        while i &lt; len(tokens):
+            if i + 1 &lt; len(tokens) and tokens[i] == a and tokens[i + 1] == b:
+                merged.append(a + b)
+                i += 2
+            else:
+                merged.append(tokens[i])
+                i += 1
+        tokens = merged
+    return tokens, merges
+
+
+corpus = 'low lower lowest new newer newest wide wider widest'
+vocab, rules = train_bpe(corpus, num_merges=8)
+print('学到的合并规则:', rules)
+print('最终切分示例:', vocab)</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 4.7.1 节</span></p>
+    <p><b>这段在做什么：</b>用约 20 行实现 BPE 的贪婪合并：反复把最高频的相邻字符对合并成一个新 token。</p>
+    <p><b>输入 / 输出形状：</b>输入一段英文语料（字符串 <code>corpus</code>）→ 输出最终切分后的 token 列表 <code>vocab</code> 与合并规则 <code>rules</code>（列表）。</p>
+    <ul>
+      <li><b>关键行①：</b><code>Counter(zip(tokens[:-1], tokens[1:]))</code>——<code>tokens[:-1]</code> 去掉最后一个、<code>tokens[1:]</code> 去掉第一个，错位配对得到所有相邻对。</li>
+      <li><b>关键行②：</b><code>(a, b), freq = pairs.most_common(1)[0]</code>——取出现次数最多的一对，同时解包出这对和频次。</li>
+      <li><b>关键行③：</b><code>while i &lt; len(tokens): ... i += 2</code>——手工扫描：命中 (a,b) 就合并并跳两步，否则保留当前 token、走一步。</li>
+      <li><b>关键行④：</b><code>tokens = merged</code>——把本轮结果写回，下一轮在<strong>新的</strong> token 序列上重新统计。</li>
+    </ul>
+    <p><b>预期输出：</b>合并规则以 <code>('w', 'e', 4)</code> 开头；最终切分里出现 <code>'lo'</code>、<code>'we'</code>、<code>'wide'</code> 等子词。</p>
+    <p><b>看不懂的语法：</b><code>zip</code>/切片/解包见 <a href="python-basics.html#idioms">§Python 常用惯用法</a>；<code>Counter</code> 与循环见 <a href="python-basics.html#read-code">§怎么读代码</a>。</p>
+  </div>
+
+  <p><strong>与课程/考试的联系：</strong>tokenizer 决定了“上下文长度 / 训练 token 数 / 每 token 成本”这些讲义与论文里到处出现的数字；同一段中文在不同词表下 token 数可能相差 30% 以上。考试若问“为什么不同模型的上下文长度不能直接比较”，答案要从 tokenizer 与 token 定义切入。</p>
+
+  <h3>4.7.2 归一化与激活：Pre-Norm、RMSNorm、SwiGLU</h3>
+
+  <p><strong>动机。</strong>原始 Transformer 的 Post-Norm（残差相加后再 LayerNorm）在深层网络上需要小心 warm-up，否则梯度容易爆炸；而 GPT-2 之后的模型普遍改成 <strong>Pre-Norm</strong>：先归一化再进子层，残差是“干净”的恒等路径，梯度可以从最后一层直接流回输入，几百层也能稳定训练。LLaMA-3 405B 有 126 层，能训起来前提之一就是 Pre-Norm + RMSNorm。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>Post-Norm：$x'=\mathrm{Norm}(x+\mathcal F(x))$；Pre-Norm：$x'=x+\mathcal F(\mathrm{Norm}(x))$。</p>
+    <p><strong>RMSNorm</strong>（Zhang &amp; Sennrich, 2019）只做“均方根缩放”，不减均值、不加 bias：</p>
+    <p>$$ \mathrm{RMSNorm}(x)=\frac{x}{\sqrt{\frac{1}{d}\sum_{i=1}^{d}x_i^2+\epsilon}}\odot g $$</p>
+    <p>其中 $g\in\mathbb R^d$ 是可学习的逐维缩放。相比 LayerNorm 的 $\frac{x-\mu}{\sigma}\odot g+b$，RMSNorm 省掉均值计算与 bias，统计上假设“均值信息不重要、尺度才重要”，在 LLM 中效果相当而更快。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_block_norm.png" alt="Post-Norm 与 Pre-Norm 块结构对比">
+    <figcaption><b>图 4-38</b>：Post-Norm（原始 Transformer）与 Pre-Norm（GPT-2/LLaMA 现代配方，含 RMSNorm + SwiGLU + RoPE）的块结构对比（自制示意图）。</figcaption>
+  </figure>
+
+  <p><strong>SwiGLU</strong>（Shazeer, 2020）来自对 GLU（gated linear unit）的改进。标准 FFN 是 $W_2\sigma(W_1x)$，而 GLU 用一条“门控支路”做逐元素乘法：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ \mathrm{GLU}(x)=\big(xW_1\big)\odot\sigma\big(xW_3\big),\qquad \mathrm{SwiGLU}(x)=\big(xW_1\big)\odot\mathrm{SiLU}\big(xW_3\big) $$</p>
+    <p>完整 FFN：$\mathrm{FFN}(x)=W_2\big(\mathrm{SiLU}(xW_1)\odot(xW_3)\big)$，其中 $\mathrm{SiLU}(z)=z\cdot\sigma(z)$。注意它有<strong>三个</strong>矩阵（$W_1,W_3$ 升维到 $d_{ff}$，$W_2$ 降回 $d$），所以为了保持与 $4d$ 的普通 FFN 相同参数量，通常取 $d_{ff}\approx\frac{8}{3}d$ 再对齐到 128 的倍数（例如 LLaMA-2 7B 的 $d=4096$、$d_{ff}=11008$）。</p>
+  </div>
+
+  <p><strong>与标准 Transformer 的差异</strong>：多了一条门控支路（表达力更强，类似 LSTM 的门），参数量与计算量只增加约 50%（相对两层 MLP 的 8d²，SwiGLU 是 3×d×8/3d=8d²，基本持平）；同时去掉了 FFN 的 bias。代表模型：PaLM、LLaMA 1/2/3、Mistral、Qwen 等全部采用 SwiGLU；GPT-3 仍是 GELU。优劣：效果稳定提升（论文报告同参数下 loss 更低），代价是实现稍复杂、$d_{ff}$ 不再是整数倍关系。</p>
+
+  <div class="code-block"><pre><code class="language-python">def rms_norm(x, g, eps=1e-6):
+    """x: (..., d)；g: (d,) 可学习缩放。不减均值、无 bias。"""
+    rms = np.sqrt((x ** 2).mean(axis=-1, keepdims=True) + eps)
+    return x / rms * g
+
+
+def silu(x):
+    return x / (1 + np.exp(-x))                  # SiLU(x) = x * sigmoid(x)
+
+
+def swiglu_ffn(x, W1, W3, W2):
+    """FFN(x) = W2 ( SiLU(W1 x) ⊙ (W3 x) )，三个矩阵、无 bias。"""
+    return (silu(x @ W1.T) * (x @ W3.T)) @ W2.T
+
+
+rg = np.random.default_rng(0)
+d, d_ff = 32, 86                                 # LLaMA 取 d_ff ≈ (8/3)d 并对齐
+x = rg.normal(size=(4, d))
+g = np.ones(d)
+W1 = rg.normal(scale=0.1, size=(d_ff, d))
+W3 = rg.normal(scale=0.1, size=(d_ff, d))
+W2 = rg.normal(scale=0.1, size=(d, d_ff))
+y = rms_norm(x, g)
+print('RMSNorm 后每行 RMS:', np.round(np.sqrt((y ** 2).mean(-1)), 5))
+print('SwiGLU 输出形状:', swiglu_ffn(x, W1, W3, W2).shape)
+print('三个投影矩阵形状:', W1.shape, W3.shape, W2.shape)</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge easy">难度 ★☆☆</span><span class="cg-badge">对应第 4.7.2 节</span></p>
+    <p><b>这段在做什么：</b>实现现代 LLM 的两个基础件——RMSNorm（只缩放、不居中）与 SwiGLU 门控 FFN。</p>
+    <p><b>输入 / 输出形状：</b><code>x</code> (4,32)；<code>g</code> (32,)；<code>W1</code>/<code>W3</code> (86,32)、<code>W2</code> (32,86) → SwiGLU 输出 (4,32)。</p>
+    <ul>
+      <li><b>关键行①：</b><code>(x ** 2).mean(axis=-1, keepdims=True)</code>——沿最后一维求均方值；<code>keepdims=True</code> 让结果保持 (4,1)，才能与 (4,32) 广播相除。</li>
+      <li><b>关键行②：</b><code>x / rms * g</code>——归一化后乘可学习缩放 <code>g</code>；没有减均值、没有 bias，这就是 RMSNorm 与 LayerNorm 的区别。</li>
+      <li><b>关键行③：</b><code>silu(x) * (x @ W3.T)</code>——两条支路逐元素相乘，实现 SwiGLU 的门控。</li>
+      <li><b>关键行④：</b>最外层 <code>( ... ) @ W2.T</code>——把 86 维压回 32 维。</li>
+    </ul>
+    <p><b>预期输出：</b><code>RMSNorm 后每行 RMS: [1. 1. 1. 1.]</code>；<code>SwiGLU 输出形状: (4, 32)</code>；<code>三个投影矩阵形状: (86, 32) (86, 32) (32, 86)</code>。</p>
+    <p><b>看不懂的语法：</b><code>mean(-1, keepdims=True)</code> 见 <a href="python-basics.html#axis">§axis</a>；逐元素乘法与广播见 <a href="python-basics.html#broadcast">§broadcasting</a>。</p>
+  </div>
+
+  <p><strong>与课程/考试的联系：</strong>讲义 4.3 讲 LoRA 时默认读者知道“Transformer 块”长什么样；把图 4-38 与现代 LLM 的块结构对上（Pre-RMSNorm → Attn → 残差 → Pre-RMSNorm → SwiGLU → 残差），是回答“LLaMA 与原始 Transformer 有何不同”的结构基础。计算题可能问：$d=4096$ 时 SwiGLU 的 $d_{ff}$ 取多少（约为 $\frac83\times4096\approx10923$，实现取 11008）。</p>
+
+  <h3>4.7.3 位置编码：RoPE、ALiBi 与长度外推</h3>
+
+  <p><strong>动机。</strong>第 4.1.2 节的正弦位置编码是“绝对位置 + 加在输入上”，它有两个问题：① 模型难以直接表达“相对距离”，而语言/代码中的关系大多是相对的；② 训练长度之外的位置编码没见过，长度外推（length extrapolation）差。现代 LLM 的解决方案是 <strong>RoPE（旋转位置编码）</strong>（Su et al., 2021，arXiv:2104.09864）：把位置信息编码成对 $q,k$ 的<strong>旋转</strong>，使注意力分数只依赖相对位移。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>把 $q$ 的相邻两维看成复平面上的一对数。位置 $m$ 的旋转矩阵为 $R_{\Theta,m}$（分块对角，每块是角度 $m\theta_i$ 的 2D 旋转，$\theta_i=10000^{-2i/d}$）：</p>
+    <p>$$ q_m'=R_{\Theta,m}\,q_m,\qquad k_n'=R_{\Theta,n}\,k_n\ \Longrightarrow\ (q_m')^\top k_n'=q_m^\top R_{\Theta,n-m}\,k_n $$</p>
+    <p>最后一步利用了旋转矩阵的正交性 $R_m^\top R_n=R_{n-m}$：内积只依赖<strong>相对位移 $n-m$</strong>，且不需要额外参数。实现上就是复数乘法（把 $(q_{2i},q_{2i+1})$ 当复数乘以 $e^{\mathrm im\theta_i}$），计算开销可忽略。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_rope_alibi.png" alt="RoPE 的旋转直觉与 ALiBi 的相对距离偏置矩阵">
+    <figcaption><b>图 4-39</b>：左图 RoPE 的旋转直觉（位置 $m$ 把每对维度旋转 $m\theta_i$，内积只依赖相对位移）；右图 ALiBi 的注意力偏置矩阵（分数减去 $m\cdot|i-j|$，越远惩罚越大）（自制示意图）。</figcaption>
+  </figure>
+
+  <p><strong>ALiBi</strong>（Press et al., 2021，arXiv:2108.12409）走的是另一条路：不编码位置，而是在注意力分数上加一个与距离成正比的负偏置：$\mathrm{score}_{ij}\mathrel{-}=m_h\cdot|i-j|$，每个头有不同斜率 $m_h$（按 $2^{-8h/H}$ 等差）。它没有可学习参数、训练长度外推效果好（BLOOM 等模型采用），但表达相对位置的方式比 RoPE 更“硬”。<strong>对比</strong>：正弦/绝对位置嵌入（原始 Transformer、BERT）不具相对性；RoPE（LLaMA、Qwen、DeepSeek）成为主流，并可通过调整 $\theta$ 基数（LLaMA-3 把 10000 提高到 500000）或插值（位置插值、NTK-aware、YaRN）扩展上下文长度；ALiBi 简单、外推好，但近年新模型使用较少。</p>
+
+  <p><strong>与课程/考试的联系</strong>：讲义没有讲 RoPE，但“LLaMA 如何编码位置”“为什么上下文能从 2K 扩到 128K”是技术报告题的高频点。记住三件事：① RoPE 用旋转实现相对位置、无额外参数；② 扩长上下文通常靠“提高 $\theta$ + 继续训练/插值”，不是改结构；③ RoPE 作用在每一层的 $q,k$ 上，而不是加在输入嵌入上。</p>
+
+  <h3>4.7.4 注意力变体与显存：MQA、GQA、MLA 与 FlashAttention</h3>
+
+  <p><strong>动机。</strong>自回归推理时，每生成一个 token 都要把它的 $q$ 与所有历史 token 的 $k,v$ 做注意力。为了避免重算历史，我们把每层的 $K,V$ 缓存起来，即 <strong>KV cache</strong>。它的显存为：</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>$$ M_{\mathrm{KV}} = 2\times L\times n_{kv}\times d_h\times T\times b\times \text{bytes} $$</p>
+    <p>其中 2 表示 K 和 V 各一份，$L$ 是层数，$n_{kv}$ 是 KV 头数，$d_h$ 是每头维度，$T$ 是上下文长度，$b$ 是 batch，bytes 是精度字节数。以 32 层、$d_h=128$、FP16（2 字节）、MHA（$n_{kv}=32$）为例，每个 token 每层要 16KB，32 层共 512KB/token；32k 上下文就要 <strong>16GB</strong>——比模型权重还大，成为长上下文与高并发的第一瓶颈。</p>
+  </div>
+
+  <p>三种降低 $n_{kv}$ 的方案（见 图 4-40）：</p>
+  <ul>
+    <li><strong>MQA（Multi-Query Attention）</strong>：所有 Q 头共享<strong>一组</strong> K/V（$n_{kv}=1$），KV cache 降到 MHA 的 $1/H$；代价是表达能力下降、训练可能不稳定（Shazeer, 2019, arXiv:1911.02150）。</li>
+    <li><strong>GQA（Grouped-Query Attention）</strong>：把 Q 头分组，每组共享一组 K/V（如 32 个 Q 头分 4 组 → $n_{kv}=8$）。它是 MHA 与 MQA 的折中，LLaMA-2 70B、LLaMA-3、Mistral、Mixtral 都采用（Ainslie et al., 2023, arXiv:2305.13245）。</li>
+    <li><strong>MLA（Multi-head Latent Attention）</strong>：DeepSeek-V2 提出，把每层的 KV 联合压缩成一个低秩<strong>潜在向量</strong> $c_t\in\mathbb R^{d_c}$（$d_c\ll n_h d_h$）缓存起来，使用时再上投影恢复 K/V。论文报告 KV cache 减少约 93%，推理吞吐提升到 5.76 倍，同时效果不降反升（arXiv:2405.04434）。DeepSeek-V3 沿用 MLA。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_gqa.png" alt="MHA、MQA、GQA 的 KV 头共享方式与 KV cache 显存曲线">
+    <figcaption><b>图 4-40</b>：MHA / MQA / GQA 的 KV 头共享方式（左）与 KV cache 随上下文长度的增长（右，自制示意图，按 32 层、$d_h=128$、FP16 估算）。32k token 时 MHA≈16GB、GQA≈4GB、MQA≈0.5GB。</figcaption>
+  </figure>
+
+  <div class="callout example">
+    <div class="callout-label">算例</div>
+    <p><b>题目：</b>LLaMA-2-7B 的结构为：32 层、32 个注意力头、$d_h=128$、FP16（2 字节）、batch=1。（1）每个 token 的 KV cache 字节数（全部层）？（2）2048 与 4096 上下文时 MHA 的 KV cache 显存？（3）若把注意力换成 GQA（$n_{kv}=8$），4096 上下文时是多少？是 MHA 的几分之一？</p>
+    <ol class="steps">
+      <li>每层每 token：$2\times n_{kv}\times d_h\times2\ \mathrm{B}=2\times32\times128\times2=16{,}384$ B $=16$ KiB（开头的 2 表示 K 与 V 各一份）。</li>
+      <li>全部 32 层：$16\ \mathrm{KiB}\times32=512$ KiB/token。</li>
+      <li>MHA：$T=2048$ 时 $512\ \mathrm{KiB}\times2048=1{,}073{,}741{,}824$ B $=1$ GiB；$T=4096$ 时 $=2$ GiB。</li>
+      <li>GQA（8 个 KV 头）：每层每 token $2\times8\times128\times2=4$ KiB，全部层 $=128$ KiB/token；$T=4096$ 时 $128\ \mathrm{KiB}\times4096=512$ MiB。倍数 $=32/8=4$。</li>
+    </ol>
+    <p class="answer">答案：① 512 KiB/token；② 2048 → 1 GiB，4096 → 2 GiB；③ GQA 为 512 MiB，是 MHA 的 1/4。</p>
+    <p>易错：① 公式里的 2 是 K、V 两份，$n_{kv}$ 是 KV 头数（不是 Q 头数）；② 层数要乘进“每 token”，不要只算单层；③ 这里只算 KV cache，不含模型权重与 attention 临时显存；batch 与 beam search 会成倍增加；④ 精度字节数：FP16=2、INT8=1，量化 KV cache 可再省一半。</p>
+  </div>
+
+  <p><strong>FlashAttention</strong>（Dao et al., 2022，arXiv:2205.14135）解决的是另一个瓶颈：标准注意力要把 $n\times n$ 的分数矩阵写进显存（HBM），显存占用 $O(n^2)$、并且大量时间花在 HBM 读写而不是计算上。FlashAttention 的思路是 <strong>IO-aware 分块（tiling）+ 在线 softmax</strong>：</p>
+
+  <ol class="steps">
+    <li>把 $Q$ 分成若干行块，$K,V$ 分成列块；每次只把一个 $Q$ 块和若干 $K,V$ 块搬进片上 SRAM（几十 MB，带宽远高于 HBM）；</li>
+    <li>在 SRAM 里计算该块的分数与局部 softmax，用“running max $m$、running sum $\ell$”的在线 softmax 公式把结果增量合并，<strong>不物化</strong> $n\times n$ 矩阵；</li>
+    <li>反向传播时不存注意力矩阵，而是用保存的 $m,\ell$ 与输出<strong>重算</strong>（recomputation），用少量额外 FLOPs 换大量显存。</li>
+  </ol>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>在线 softmax 的合并公式（分块计算的核心）：设当前块的最大值为 $m_{\mathrm{new}}=\max(m,\ \max_j s_j)$，则旧累积要乘以 $\alpha=e^{m-m_{\mathrm{new}}}$ 重新缩放：</p>
+    <p>$$ \ell\leftarrow \alpha\,\ell+\sum_j e^{s_j-m_{\mathrm{new}}},\qquad O\leftarrow \alpha\,O+\sum_j e^{s_j-m_{\mathrm{new}}}\,v_j,\qquad \text{最终}\ O/\ell $$</p>
+    <p>其中 $O$ 是输出累积。这样每个块的局部结果都能与历史结果“无缝拼接”，最终结果与一次性 softmax 完全一致（数值上等价）。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_flash.png" alt="FlashAttention 的分块与显存对比">
+    <figcaption><b>图 4-41</b>：FlashAttention 的 IO-aware 分块（左）与显存随序列长度的增长（右，自制示意图）：标准 attention 显存 $O(N^2)$，FlashAttention 只需 $O(N)$。</figcaption>
+  </figure>
+
+  <p><strong>代表进展</strong>：FlashAttention-2（arXiv:2307.08691）优化了并行度与工作划分，在 A100 上达到接近理论峰值的速度；FlashAttention-3（arXiv:2407.08608）针对 Hopper 架构用异步 TMA/WGMMA 进一步提速。工程上它已成为训练/推理框架的默认实现，配合 PagedAttention（vLLM）把 KV cache 分页管理以支持高并发。</p>
+
+  <div class="code-block"><pre><code class="language-python">def attention_step(q, K, V):
+    scores = q @ K.T / np.sqrt(q.shape[-1])
+    return softmax(scores) @ V
+
+
+rg = np.random.default_rng(0)
+d = 8
+X = rg.normal(size=(4, d))                       # 4 个 token 的输入表示
+Wq, Wk, Wv = rg.normal(size=(d, d)), rg.normal(size=(d, d)), rg.normal(size=(d, d))
+Q, K, V = X @ Wq, X @ Wk, X @ Wv
+
+# 方式一：每一步都重新计算全部 K/V（训练时的并行做法）
+out_full = [attention_step(Q[t], K[:t + 1], V[:t + 1]) for t in range(4)]
+
+# 方式二：增量解码 + KV cache，每步只算一个新 token 的 q
+cache_K, cache_V, out_cached = [], [], []
+for t in range(4):
+    cache_K.append(K[t])
+    cache_V.append(V[t])                         # O(1) 追加，不重算历史
+    Kc, Vc = np.stack(cache_K), np.stack(cache_V)
+    out_cached.append(attention_step(Q[t], Kc, Vc))
+
+print('cache 与全量重算结果一致:', all(np.allclose(a, b) for a, b in zip(out_full, out_cached)))
+print('缓存 K 形状:', Kc.shape, '| 第 t 步只需新增 1 个 key/value')
+kv_bytes = 2 * 8 * (d // 2) * 2                  # 2(K,V) * n_kv * d_head * 2 字节(FP16)
+print('单层每 token KV cache 字节数（n_kv=8, d_head=4）:', kv_bytes)</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 4.7.4 节</span></p>
+    <p><b>这段在做什么：</b>对比推理时的两种做法——每步重算全部 K/V vs 把历史 K/V 存进 cache、只算新 token；并验证两者结果完全一致。</p>
+    <p><b>输入 / 输出形状：</b>4 个 token 的 <code>X</code> (4,8)，投影出 <code>Q,K,V</code> (4,8)；输出 4 个注意力结果向量，最后用 <code>allclose</code> 比较两套结果。</p>
+    <ul>
+      <li><b>关键行①（KV cache 只拼 K/V 的原因）：</b><code>cache_K.append(K[t]); cache_V.append(V[t])</code>——每个新 token 的 <code>k,v</code> 追加到缓存，历史 token 的 <code>k,v</code> 不再重新计算；query 只用于当前这一步，所以不缓存。</li>
+      <li><b>关键行②：</b><code>attention_step(q_t, Kc, Vc)</code>——当前 <code>q</code> 与缓存里的<strong>全部</strong> K/V 做注意力，等价于重算整个前缀。</li>
+      <li><b>关键行③：</b><code>np.stack(cache_K)</code>——把 Python list 堆成 (t+1,8) 矩阵，模拟 cache 的读取。</li>
+      <li><b>关键行④：</b><code>np.allclose(...)</code>——浮点数不要用 <code>==</code> 比较，<code>allclose</code> 会允许极小误差。</li>
+    </ul>
+    <p><b>预期输出：</b><code>cache 与全量重算结果一致: True</code>；<code>缓存 K 形状: (4, 8)</code>；<code>单层每 token KV cache 字节数(n_kv=8, d_head=4): 128</code>。</p>
+    <p><b>看不懂的语法：</b><code>list.append</code> 与 <code>zip</code> 见 <a href="python-basics.html#idioms">§惯用法</a>；<code>np.stack</code>/<code>np.allclose</code> 见 <a href="python-basics.html#numpy">§NumPy 速成</a>。</p>
+  </div>
+
+  <div class="code-block"><pre><code class="language-python">def attention_full(q, K, V):
+    s = q @ K.T / np.sqrt(q.shape[-1])
+    a = np.exp(s - s.max(-1, keepdims=True))
+    a = a / a.sum(-1, keepdims=True)
+    return a @ V
+
+
+def attention_tiled(q, K, V, block=2):
+    """FlashAttention 的核心：分块 + 在线 softmax 增量合并，显存 O(N) 而非 O(N^2)。"""
+    d = q.shape[-1]
+    out = np.zeros((q.shape[0], V.shape[-1]))
+    m = np.full((q.shape[0], 1), -np.inf)        # running max
+    l = np.zeros((q.shape[0], 1))                # running sum of exp
+    for start in range(0, K.shape[0], block):
+        Kb, Vb = K[start:start + block], V[start:start + block]
+        s = q @ Kb.T / np.sqrt(d)                # (n, block) 只算一个块
+        m_new = np.maximum(m, s.max(-1, keepdims=True))
+        alpha = np.exp(m - m_new)                # 旧结果按新最大值重新缩放
+        p = np.exp(s - m_new)
+        out = out * alpha + p @ Vb
+        l = l * alpha + p.sum(-1, keepdims=True)
+        m = m_new
+    return out / l
+
+
+rg = np.random.default_rng(0)
+q = rg.normal(size=(3, 8))
+K = rg.normal(size=(7, 8))
+V = rg.normal(size=(7, 4))
+print('分块在线 softmax 与全量结果一致:',
+      np.allclose(attention_tiled(q, K, V, block=3), attention_full(q, K, V)))</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge hard">难度 ★★★</span><span class="cg-badge">对应第 4.7.4 节</span></p>
+    <p><b>这段在做什么：</b>用“分块 + 在线 softmax”重写注意力，证明 FlashAttention 是<strong>换计算顺序</strong>而不是近似。</p>
+    <p><b>输入 / 输出形状：</b><code>q</code> (3,8)、<code>K</code> (7,8)、<code>V</code> (7,4) → 输出 (3,4)；最后与全量版本比较。</p>
+    <ul>
+      <li><b>关键行①：</b><code>m = np.maximum(m, s.max(-1, keepdims=True))</code>——running max：记录目前见过的最大分数。</li>
+      <li><b>关键行②：</b><code>alpha = np.exp(m - m_new)</code>——最大值变了，旧累积结果要乘 α 重新缩放，才能与新块合并。</li>
+      <li><b>关键行③：</b><code>out = out * alpha + p @ Vb</code> 与 <code>l = l * alpha + p.sum(-1, keepdims=True)</code>——增量合并输出与分母。</li>
+      <li><b>关键行④：</b><code>return out / l</code>——最后除以 running sum，结果与一次性 softmax 完全等价。</li>
+    </ul>
+    <p><b>预期输出：</b><code>分块在线 softmax 与全量结果一致: True</code>。</p>
+    <p><b>看不懂的语法：</b><code>keepdims</code> 与广播见 <a href="python-basics.html#axis">§axis</a> 与 <a href="python-basics.html#broadcast">§broadcasting</a>；初始 <code>-np.inf</code> 的数值细节见 <a href="python-basics.html#errors">§常见报错与数值坑</a>。</p>
+  </div>
+
+  <p><strong>与课程/考试的联系：</strong>“如何降低长上下文推理成本”是本章最可能出的综合题，标准分层答法：<strong>显存</strong>（GQA/MLA 降 $n_{kv}$、KV cache 分页、量化）× <strong>计算</strong>（FlashAttention 分块 + 重算）× <strong>解码</strong>（投机解码、连续批处理）× <strong>结构</strong>（滑动窗口注意力、Mamba/混合架构）。能写出 KV cache 公式并代入数字（如 32k 上下文 16GB），比背结论更有说服力。</p>
+
+  <h3>4.7.5 精度与量化：BF16、FP8、INT8/INT4 与 NF4</h3>
+
+  <p><strong>动机。</strong>训练与推理的显存/带宽是硬约束。降低数值精度可以近似线性地减少显存与提升吞吐，但会引入数值误差，因此不同环节要用不同精度。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>格式</th><th>位数 / 结构</th><th>特点</th><th>典型用途</th></tr></thead>
+      <tbody>
+        <tr><td>FP32</td><td>32 bit（1+8+23）</td><td>精度高、显存大</td><td>优化器状态、主权重、科学计算</td></tr>
+        <tr><td>FP16</td><td>16 bit（1+5+10）</td><td>精度尚可，动态范围小（易溢出/下溢）</td><td>推理、部分训练（需 loss scaling）</td></tr>
+        <tr><td>BF16</td><td>16 bit（1+8+7）</td><td>动态范围与 FP32 相同，尾数少</td><td>现代 LLM 训练默认（稳定、不易溢出）</td></tr>
+        <tr><td>FP8</td><td>8 bit（E4M3 / E5M2）</td><td>需要逐块缩放（scaling）与混合精度策略</td><td>DeepSeek-V3 训练（论文报告 FP8 训练稳定）</td></tr>
+        <tr><td>INT8</td><td>8 bit 整数 + 缩放</td><td>权重/激活量化，需校准</td><td>推理（LLM.int8()、SmoothQuant）</td></tr>
+        <tr><td>INT4 / NF4</td><td>4 bit</td><td>NF4 专为正态权重设计；需反量化</td><td>QLoRA、GPTQ/AWQ 的 4-bit 推理</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_quant.png" alt="精度与显存关系以及 NF4 分块量化流程">
+    <figcaption><b>图 4-42</b>：左：7B 模型在不同精度下的权重大小（FP16/BF16 约 14GB、INT8 约 7GB、INT4/NF4 约 3.5GB，自制示意）；右：QLoRA 的 NF4 分块量化流程（缩放 → 归一化 → 16 个分位码 → 双重量化）。</figcaption>
+  </figure>
+
+  <p><strong>关键概念区分：</strong>① <strong>混合精度训练</strong>（AMP）——前向/反向用 BF16，优化器状态与主权重保留 FP32；② <strong>训练后量化</strong>（PTQ）——训练完把权重压到 INT8/INT4，推理时反量化；③ <strong>量化感知训练</strong>（QAT）——训练时模拟量化误差，精度更高但成本大；④ <strong>权重量化 vs 激活量化</strong>——LLM 的激活有离群值（outlier），激活量化更难，需要 AWQ/SmoothQuant 之类的技巧。QLoRA 的 NF4 与双重量化已在 4.3.4 详述。</p>
+
+  <p><strong>与课程/考试的联系</strong>：常考“为什么用 BF16 而不是 FP16”（动态范围大、训练更稳）、“QLoRA 为什么能省显存”（4-bit 基座 + LoRA 16-bit 分支 + 双重量化）、“FP8 训练需要什么”（逐块缩放、部分层保持高精度、误差累积控制）。计算题：给 7B 模型与精度，算权重显存。</p>
+
+  <h3>4.7.6 高效解码：投机解码（speculative decoding）</h3>
+
+  <p><strong>动机。</strong>自回归解码每生成一个 token 都要把整个模型跑一遍；在 batch 小、序列短的场景，GPU 的算力大量闲置，瓶颈是<strong>显存带宽</strong>（把权重从显存搬到计算单元）。如果能“一次前向验证多个 token”，就能大幅提升吞吐。</p>
+
+  <p><strong>机制</strong>（Leviathan et al., 2023，arXiv:2211.17192；Chen et al., 2023，arXiv:2302.01318）：</p>
+
+  <ol class="steps">
+    <li>用一个<strong>小的草稿模型</strong>（draft model）自回归生成 $\gamma$ 个候选 token；</li>
+    <li>把“当前前缀 + $\gamma$ 个候选”一次性输入<strong>目标模型</strong>（大模型），并行得到每个位置的分布；</li>
+    <li>从左到右逐个接受/拒绝：若目标模型在该位置的分布与草稿一致（在随机接受规则下），接受并继续；一旦拒绝，就从“修正后的分布”重采样一个 token，并丢弃后面的候选；</li>
+    <li>由于接受/拒绝规则设计成使最终输出分布<strong>严格等于</strong>目标模型自己的分布，投机解码是<strong>无损</strong>的（不改变输出质量，只加速）。</li>
+  </ol>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_specdec.png" alt="投机解码：草稿模型生成候选、目标模型并行验证">
+    <figcaption><b>图 4-43</b>：投机解码流程（自制示意图）：草稿模型生成 4 个候选，目标模型一次前向并行验证；接受一部分、拒绝后的 token 从修正分布重采样，输出分布与目标模型一致。</figcaption>
+  </figure>
+
+  <p><strong>收益与限制</strong>：理想情况下每步期望产出约 $\frac{1-\alpha^{\gamma+1}}{1-\alpha}$ 个 token（$\alpha$ 为接受率、$\gamma$ 为草稿长度），每步成本约为 $1+c\gamma$（$c$ 为草稿模型相对目标模型的单 token 成本），故加速比约为 $\frac{1-\alpha^{\gamma+1}}{(1-\alpha)(1+c\gamma)}$；典型实现提速 2–3 倍。限制：① 需要额外的草稿模型（显存/部署复杂）；② 接受率依赖草稿与目标模型的一致性；③ 在 batch 很大、算力已饱和时收益下降。后续工作用“自投机”（Medusa 加多个解码头、EAGLE 用特征级草稿）避免单独的小模型。工程上还会配合<strong>连续批处理（continuous batching）</strong>与 <strong>PagedAttention</strong> 提升整体吞吐。</p>
+
+  <p><strong>与课程/考试的联系</strong>：这属于“推理优化”类简答题，常与 KV cache、GQA、量化一起问“如何降低推理成本”。答题模板：显存（GQA/MLA/量化/KV cache 分页）+ 计算（FlashAttention）+ 解码（投机解码/连续批处理）+ 服务（并行、批处理）。</p>
+
+  <h3>4.7.7 混合专家（MoE）：Mixtral 与 DeepSeek-V3 的稀疏扩展</h3>
+
+  <p><strong>动机。</strong>Scaling laws 说参数越多越好，但稠密模型每个 token 都要经过全部参数，训练/推理成本随参数线性增长。MoE 的想法是：把 FFN 拆成 $N$ 个“专家”，每个 token 只激活其中 $k$ 个（$k\ll N$），从而<strong>总参数量很大、每 token 计算量很小</strong>。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>设 token 表示为 $x$，路由器（router）输出各专家的门控分数，取 top-$k$ 并归一化：</p>
+    <p>$$ g(x)=\mathrm{softmax}\big(\mathrm{TopK}(xW_g)\big),\qquad y=\sum_{e\in\mathrm{TopK}} g_e(x)\,E_e(x) $$</p>
+    <p>其中 $W_g\in\mathbb R^{N\times d}$ 是路由矩阵，$E_e$ 是第 $e$ 个专家（通常是一个 SwiGLU FFN）。训练时常用<strong>负载均衡辅助损失</strong>（Switch Transformer 形式）$\mathcal L_{\mathrm{aux}}=\alpha N\sum_{i=1}^{N}f_iP_i$：$f_i$ 是分到专家 $i$ 的 token 比例，$P_i$ 是路由器给专家 $i$ 的平均概率；两者都均匀时损失最小，防止“所有 token 都涌向少数专家”（专家坍缩）。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_moe.png" alt="MoE 路由：token 经 router 选择 top-2 专家后加权求和">
+    <figcaption><b>图 4-44</b>：稀疏 MoE 的 top-$k$ 路由（自制示意图）：每个 token 只激活 2 个专家（其余权重为 0）；底部标注了 Mixtral 8×7B、DeepSeek-V2/V3 的“总参数 vs 激活参数”。</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>模型</th><th>专家设置</th><th>总参数</th><th>每 token 激活</th><th>关键点</th></tr></thead>
+      <tbody>
+        <tr><td>Switch Transformer（2021）</td><td>top-1 路由</td><td>最高 1.6T</td><td>—</td><td>首个把 MoE 做到万亿参数的工作；提出负载均衡损失</td></tr>
+        <tr><td>Mixtral 8×7B（2023）</td><td>8 个专家，top-2</td><td>46.7B</td><td>12.9B（≈28%）</td><td>32 层、$d=4096$、GQA（8 个 KV 头）、32k 上下文；性能接近更大稠密模型</td></tr>
+        <tr><td>DeepSeek-V2（2024）</td><td>细粒度专家 + 共享专家</td><td>236B</td><td>21B（≈9%）</td><td>MLA + DeepSeekMoE；8.1T 训练 token；128K 上下文</td></tr>
+        <tr><td>DeepSeek-V3（2024）</td><td>1 个共享专家 + 256 个路由专家，top-8</td><td>671B</td><td>37B（≈5.5%）</td><td>14.8T token、FP8 混合精度训练、多 token 预测（MTP）、无辅助损失的负载均衡（用偏置项调节）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>优劣。</strong>优点：在不线性增加计算量的前提下大幅提升“知识容量”，推理时只激活部分参数，性价比高。缺点：① 显存仍要装下<strong>全部</strong>参数（671B 的 BF16 权重约 1.3TB）；② 路由/通信开销大（专家并行要 All-to-All 通信）；③ 负载不均衡导致部分 GPU 空转；④ 微调与量化更复杂（不同专家使用频率差异大）。</p>
+
+  <div class="code-block"><pre><code class="language-python">def moe_forward(x, W_gate, experts, k=2):
+    """x: (tokens, d)；W_gate: (n_experts, d)；experts: 每个专家是一个函数。"""
+    logits = x @ W_gate.T                                  # (tokens, n_experts)
+    gates = softmax(logits, axis=-1)
+    topk = np.argsort(-gates, axis=-1)[:, :k]              # 每个 token 的 top-k 专家
+    out = np.zeros((x.shape[0], experts[0](x[:1]).shape[-1]))
+    for t in range(x.shape[0]):
+        for e in topk[t]:
+            out[t] += gates[t, e] * experts[e](x[t:t + 1])[0]
+    # 负载均衡辅助损失（Switch Transformer 形式）：各专家被选频率 × 平均门控概率
+    frac = np.bincount(topk.ravel(), minlength=len(experts)) / topk.size
+    prob = gates.mean(axis=0)
+    aux = len(experts) * np.sum(frac * prob)
+    return out, topk, aux
+
+
+rg = np.random.default_rng(0)
+d_in, d_out, n_experts = 16, 8, 4
+x = rg.normal(size=(6, d_in))
+W_gate = rg.normal(scale=0.3, size=(n_experts, d_in))
+params = [rg.normal(scale=0.2, size=(d_out, d_in)) for _ in range(n_experts)]
+experts = [lambda z, W=W: np.tanh(z @ W.T) for W in params]
+out, topk, aux = moe_forward(x, W_gate, experts, k=2)
+print('输出形状:', out.shape)
+print('每个 token 选中的 top-2 专家:\n', topk)
+print('负载均衡辅助损失:', round(float(aux), 4))
+print('每个 token 只用到 %.0f%% 的专家参数' % (100 * 2 / n_experts))</code></pre></div>
+
+  <div class="callout code-guide">
+    <div class="callout-label">代码导读</div>
+    <p class="cg-meta"><span class="cg-badge medium">难度 ★★☆</span><span class="cg-badge">对应第 4.7.7 节</span></p>
+    <p><b>这段在做什么：</b>实现 top-$k$ 路由与负载均衡辅助损失：每个 token 只走 2 个专家，其余专家不参与计算。</p>
+    <p><b>输入 / 输出形状：</b><code>x</code> (6,16)、<code>W_gate</code> (4,16)、4 个专家函数 → 输出 (6,8)、<code>topk</code> 索引 (6,2)、<code>aux</code> 标量。</p>
+    <ul>
+      <li><b>关键行①：</b><code>logits = x @ W_gate.T</code> 后 <code>gates = softmax(logits, axis=-1)</code>——每个 token 对 4 个专家的门控分数，每行和为 1。</li>
+      <li><b>关键行②：</b><code>np.argsort(-gates, axis=-1)[:, :k]</code>——加负号再排序就是“从大到小”，取前 $k$ 列即 top-$k$ 专家索引。</li>
+      <li><b>关键行③：</b><code>out[t] += gates[t, e] * experts[e](x[t:t+1])[0]</code>——只对选中的专家加权求和；<code>x[t:t+1]</code> 保持二维形状。</li>
+      <li><b>关键行④：</b><code>aux = N * np.sum(frac * prob)</code>——负载均衡损失：各专家分到的 token 比例 <code>frac</code> 与平均门控概率 <code>prob</code> 都均匀时最小。</li>
+    </ul>
+    <p><b>预期输出：</b><code>输出形状: (6, 8)</code>；top-2 索引类似 <code>[[0 3] [2 1] ...]</code>；<code>负载均衡辅助损失: 1.191</code>；<code>每个 token 只用到 50% 的专家参数</code>。</p>
+    <p><b>看不懂的语法：</b><code>lambda</code> 与列表推导见 <a href="python-basics.html#idioms">§惯用法</a>；<code>np.argsort</code>/<code>np.bincount</code> 见 <a href="python-basics.html#numpy">§NumPy 速成</a>。</p>
+  </div>
+
+  <p><strong>与课程/考试的联系：</strong>MoE 是“总参数 vs 激活参数”计算题的来源：Mixtral 8×7B 激活 12.9B / 总 46.7B（约 28%），DeepSeek-V3 激活 37B / 总 671B（约 5.5%）。答题时务必区分“显存按总参数、算力按激活参数”；并记住负载均衡损失的作用（防止专家坍缩）。</p>
+
+  <h3>4.7.8 模型族对照：从 GPT-1 到 DeepSeek-R1</h3>
+
+  <p>下表把讲义与本章提到的模型按“结构配置 + 训练数据 + 关键贡献”对齐。表中数字摘自各模型技术报告/模型卡；<strong>闭源模型（GPT-4、Gemini、Claude）未公开架构细节，本表只做定位，不猜测参数</strong>。不同版本/尺寸差异较大，考试请记“趋势与代表值”，不要死记每个数字。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>模型（年份）</th><th>规格</th><th>层数 / $d$ / 头数</th><th>上下文</th><th>训练 token</th><th>结构要点与贡献</th></tr></thead>
+      <tbody>
+        <tr><td>GPT-1（2018）</td><td>117M</td><td>12 / 768 / 12</td><td>512</td><td>—</td><td>decoder-only + 生成式预训练 + 下游微调，验证“预训练-微调”范式</td></tr>
+        <tr><td>GPT-2（2019）</td><td>1.5B</td><td>48 / 1600 / 25</td><td>1024</td><td>WebText（约 40GB）</td><td>zero-shot 多任务；证明规模带来通用性</td></tr>
+        <tr><td>GPT-3（2020）</td><td>175B</td><td>96 / 12288 / 96</td><td>2048</td><td>300B</td><td>in-context learning / few-shot；稀疏注意力变体；scaling 的代表</td></tr>
+        <tr><td>InstructGPT（2022）</td><td>1.3B / 6B / 175B</td><td>同 GPT-3 系列</td><td>2048</td><td>预训练 + SFT + PPO</td><td>RLHF 三阶段范式（SFT → RM → PPO），1.3B 版本人类偏好超过 175B GPT-3</td></tr>
+        <tr><td>GPT-4（2023）</td><td>未公开</td><td>未公开</td><td>—</td><td>未公开</td><td>多模态（图像+文本）、更强的推理与考试表现；技术报告不含架构/参数细节</td></tr>
+        <tr><td>PaLM（2022）</td><td>540B</td><td>118 / 18432 / 48</td><td>2048</td><td>780B</td><td>SwiGLU、RoPE、并行层、MQA、共享输入输出嵌入；6144 块 TPU v4 训练</td></tr>
+        <tr><td>Chinchilla（2022）</td><td>70B</td><td>80 / 8192 / 64</td><td>2048</td><td>1.4T</td><td>计算最优配比（≈20 token/参数），同算力下击败更大模型</td></tr>
+        <tr><td>LLaMA（2023）</td><td>7B / 13B / 33B / 65B</td><td>65B：80 / 8192 / 64</td><td>2048</td><td>1.0–1.4T</td><td>RMSNorm、SwiGLU、RoPE、无 bias；小参数+多数据，开源基座</td></tr>
+        <tr><td>LLaMA-2（2023）</td><td>7B / 13B / 70B</td><td>70B：80 / 8192 / 64 Q、8 KV</td><td>4096</td><td>2T</td><td>GQA（70B）、RLHF 对齐、chat 版本；开源可商用</td></tr>
+        <tr><td>LLaMA-3（2024）</td><td>8B / 70B；3.1 405B</td><td>8B：32 / 4096 / 32 Q、8 KV；405B：126 / 16384 / 128 Q、8 KV</td><td>8K（3.1：128K）</td><td>15T+（3.1：15.6T）</td><td>超大规模“过度训练”；GQA、128K 词表、长上下文扩展</td></tr>
+        <tr><td>Mixtral 8×7B（2023）</td><td>46.7B 总 / 12.9B 激活</td><td>32 / 4096 / 32 Q、8 KV</td><td>32K</td><td>—</td><td>SMoE top-2；验证开源 MoE 的性价比</td></tr>
+        <tr><td>DeepSeek-V2（2024）</td><td>236B 总 / 21B 激活</td><td>60 层（V2）</td><td>128K</td><td>8.1T</td><td>MLA（KV cache 降约 93%）、DeepSeekMoE；推理成本大幅下降</td></tr>
+        <tr><td>DeepSeek-V3（2024）</td><td>671B 总 / 37B 激活</td><td>61 / 7168 / 128 Q、MLA</td><td>128K</td><td>14.8T</td><td>1 共享 + 256 路由专家 top-8、FP8 训练、MTP、无辅助损失负载均衡；约 2.8M H800 GPU 小时</td></tr>
+        <tr><td>DeepSeek-R1（2025）</td><td>671B 总 / 37B 激活（基于 V3-Base）</td><td>同 V3</td><td>128K</td><td>RL 阶段 + 蒸馏</td><td>GRPO + 可验证奖励（RLVR）、冷启动、长 CoT；蒸馏到 1.5B–70B 的 Qwen/Llama 模型</td></tr>
+        <tr><td>Qwen 系列（2024–2025）</td><td>Qwen2.5：0.5B–72B 稠密；Qwen3：0.6B–235B-A22B（MoE）</td><td>Qwen2.5-7B：28 / 3584 / 28 Q、4 KV；Qwen3-235B-A22B：94 / — / 64 Q、4 KV</td><td>32K–128K（可扩展）</td><td>Qwen2.5：18T；Qwen3：36T</td><td>GQA、RoPE、SwiGLU、RMSNorm；Qwen3 引入“混合思考模式”（thinking / non-thinking）与强多语言</td></tr>
+        <tr><td>Gemini / Claude</td><td>未公开</td><td>未公开</td><td>超长（Gemini 支持百万级）</td><td>未公开</td><td>闭源多模态/助手模型：Gemini 主打原生多模态与长上下文，Claude 主打长文本与 Constitutional AI/RLHF 对齐；仅作定位</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout warn">
+    <div class="callout-label">易错点</div>
+    <p>① <strong>MoE 的“7B”不是参数总量</strong>：Mixtral 8×7B 总参数 46.7B，不是 56B（专家只替换 FFN，注意力/嵌入共享）；② LLaMA-2 70B 的 64 是 Q 头数，KV 头只有 8（GQA），不要写成“64 个 KV 头”；③ GPT-4 的参数量、层数<strong>从未官方公开</strong>，任何具体数字都是传闻；④ “训练 token 数”与“上下文长度”是两回事。</p>
+  </div>
+
+  <p><strong>与课程/考试的联系：</strong>这张表是选择题与简答题的素材库：常考“LLaMA-2 70B 的 GQA 头数”“Mixtral 的激活参数”“DeepSeek-V3 的总/激活参数”“Chinchilla 的 token/参数比”。记不住全部数字时，优先记<strong>结构趋势</strong>（Pre-Norm、RoPE、GQA、SwiGLU、MoE、长上下文）与<strong>代表性数值</strong>（GPT-3 175B、LLaMA-2 70B、Mixtral 46.7B/12.9B、DeepSeek-V3 671B/37B）。</p>
+
+  <h3>4.7.9 新范式：Mamba/SSM、RWKV、xLSTM 与混合架构</h3>
+
+  <p><strong>动机。</strong>注意力对序列长度是 $O(L^2)$ 的时间与显存；而 RNN 类模型是 $O(L)$、推理时状态恒定。过去 RNN 因难以并行训练而落败，<strong>状态空间模型（State Space Model, SSM）</strong>用“结构化参数 + 并行扫描”把 RNN 的并行训练问题解决了，同时保留线性复杂度。</p>
+
+  <div class="callout formula">
+    <div class="callout-label">公式</div>
+    <p>连续时间线性 SSM 离散化后：</p>
+    <p>$$ h_t=\bar A\,h_{t-1}+\bar B\,x_t,\qquad y_t=C\,h_t+D\,x_t $$</p>
+    <p>其中 $h_t\in\mathbb R^{N}$ 是隐状态，$\bar A,\bar B$ 由连续参数 $A,B$ 与步长 $\Delta$ 离散化得到（$\bar A=\exp(\Delta A)$，$\bar B=(\Delta A)^{-1}(\exp(\Delta A)-I)\Delta B$）。S4 用 HiPPO 初始化让 $A$ 记住长程历史；<strong>Mamba</strong> 的关键改动是让 $\Delta_t,B_t,C_t$ 成为<strong>输入的函数</strong>（selective），于是模型能“按内容决定记住/遗忘”，并用硬件感知的并行扫描（selective scan）实现 $O(L)$ 训练。</p>
+  </div>
+
+  <figure class="fig">
+    <img src="assets/img/ch04/fig_mamba.png" alt="Mamba 块：线性投影、选择性扫描、门控与残差">
+    <figcaption><b>图 4-45</b>：Mamba 块结构（自制示意图）：输入经线性投影得到随输入变化的 $\Delta_t,B_t,C_t$，做选择性扫描后由 SiLU 门控输出；训练计算量 $O(L)$（并行扫描的深度为 $O(\log L)$），推理每 token $O(1)$、状态恒定。</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>模型族</th><th>核心机制</th><th>复杂度</th><th>代表工作</th><th>特点 / 局限</th></tr></thead>
+      <tbody>
+        <tr><td>Transformer</td><td>全局注意力 + KV cache</td><td>训练 $O(L^2)$，推理每 token $O(L)$（cache）</td><td>GPT/LLaMA/DeepSeek</td><td>表达力强、长上下文贵</td></tr>
+        <tr><td>S4 / SSM</td><td>线性时不变状态空间 + 卷积/扫描</td><td>$O(L\log L)$ 训练，推理 $O(1)$/token</td><td>S4（2021）</td><td>长程建模好；时不变参数不能按内容选择</td></tr>
+        <tr><td>Mamba</td><td>选择性 SSM（输入相关 $\Delta,B,C$）+ 硬件感知扫描</td><td>训练 $O(L)$（扫描实现），推理 $O(1)$/token</td><td>Mamba（2023，arXiv:2312.00752）、Mamba-2（2024，arXiv:2405.21060）</td><td>线性扩展、长上下文高效；上下文检索（in-context retrieval）弱于注意力</td></tr>
+        <tr><td>RWKV</td><td>线性注意力 + RNN 式递推（时间混合/通道混合）</td><td>$O(L)$</td><td>RWKV（2023，arXiv:2305.13048）及后续版本</td><td>训练可并行、推理像 RNN；生态与工具链不如 Transformer</td></tr>
+        <tr><td>xLSTM</td><td>指数门控 + sLSTM（标量记忆）/ mLSTM（矩阵记忆）</td><td>$O(L)$</td><td>xLSTM（2024，arXiv:2405.04517）</td><td>把 LSTM 的门控思想现代化；大规模验证仍在进行</td></tr>
+        <tr><td>混合架构</td><td>注意力层 + SSM/MoE 层交替堆叠</td><td>接近线性</td><td>Jamba（AI21）、Samba、Zamba、Falcon-Mamba 等</td><td>用少量注意力层保住检索能力，其余层用 SSM 降成本——当前工业界主流折中</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>与课程/考试的联系</strong>：常考“注意力复杂度、为什么需要线性模型、Mamba 与 Transformer 的区别”。标准答法：Transformer 的注意力是内容寻址（content-based retrieval）的全局操作，表达力强但 $O(L^2)$；SSM 把历史压进固定状态，$O(L)$ 但“记忆容量”有限；Mamba 用输入相关的选择机制在两者间取平衡；混合架构是当前最务实的路线。考试如果只要求“了解”，记住“线性复杂度 + 选择性 + 混合趋势”即可。</p>
+
+  <h3>4.7.10 Agent 化：ReAct、工具调用、Computer Use 与 Memory/RAG</h3>
+
+  <p>这一小节与 4.6.6 呼应，作为“先进架构如何落到系统”的收尾。主流 agent 架构可以概括为 <strong>“LLM 作为控制器 + 工具 + 记忆 + 循环”</strong>：</p>
+
+  <ul>
+    <li><strong>ReAct：</strong>把“思考（thought）—动作（action）—观察（observation）”交错生成，模型可以边推理边调用工具（Yao et al., 2022，arXiv:2210.03629）。与 Jev 的“类型化决策”相比，ReAct 更通用但更慢、更难保证格式。</li>
+    <li><strong>工具/函数调用：</strong>模型输出结构化的函数名与参数（JSON schema），宿主执行后把结果作为 observation 返回。工程关键是 schema 设计、错误处理、重试与权限控制。</li>
+    <li><strong>Computer Use：</strong>让模型操作 GUI（点击/输入/截图），可覆盖没有 API 的软件；风险是级联错误与安全边界，需要沙箱、人工确认与审计日志。</li>
+    <li><strong>Memory / RAG：</strong>把长期知识放入外部存储（向量库、文档库、知识图谱），检索后拼进上下文。RAG 的流程：切分文档 → 嵌入 → 向量检索（可加关键词/重排）→ 注入 prompt → 生成；优点是知识可更新、可溯源，缺点是检索错误会级联、上下文仍有限。Jev-Mem 的启发是<strong>把“检索/记忆管理”这类高频决策交给小模型</strong>。</li>
+  </ul>
+
+  <p>与具身智能的衔接：一个机器人 agent 通常把 4.5 的视觉基础模型（CLIP/SAM/VLM）作为感知接口、把 4.6 的决策模型作为“快判断”、把 LLM 作为“慢规划”、把 RAG/记忆作为经验库，再由控制层执行（后续 Chapter 5/7 展开）。本课程对 agent 的要求是“理解框架与风险”，不要求实现。</p>
+
+  <div class="callout exam">
+    <div class="callout-label">考点提示</div>
+    <ul>
+      <li><strong>结构对照必背：</strong>现代 LLaMA 块 = Pre-RMSNorm + RoPE 自注意力（GQA）+ 残差 + Pre-RMSNorm + SwiGLU FFN + 残差；与原始 Transformer 的差异（Post-LN、绝对位置、GELU、MHA）。</li>
+      <li><strong>计算题：</strong>KV cache 显存 $2 L n_{kv} d_h T b$ 字节；Mixtral 的激活参数 12.9B / 总 46.7B；LLaMA-2 70B 的 KV 头数 8。</li>
+      <li><strong>解释题：</strong>RoPE 为什么能表达相对位置（$R_m^\top R_n=R_{n-m}$）；GQA 为什么省显存；FlashAttention 为什么是精确的；投机解码为什么无损。</li>
+      <li><strong>对比题：</strong>MoE（总参数 vs 激活参数）、Mamba（线性复杂度 vs 检索能力）、混合架构的折中。</li>
+      <li><strong>易错：</strong>Pre-Norm 是“先归一化再进子层”，残差路径上没有归一化；SwiGLU 的 $d_{ff}$ 约为 $\frac83d$；FP8 训练不是“全部算子在 FP8”；MoE 显存按总参数、算力按激活参数。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 4.8 小结 ============ -->
+  <h2>4.8 本章小结</h2>
+
+  <p>把本章压缩成一张“能背诵”的表。复习时建议先按“掌握”项自测公式与流程，再按“理解”项串因果，最后用“了解”项应对选择题。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>知识点</th><th>核心结论</th><th>考试要求</th></tr></thead>
+      <tbody>
+        <tr><td>自注意力</td><td>$\mathrm{softmax}(QK^\top/\sqrt{d_k})V$；除 $\sqrt{d_k}$ 防 softmax 饱和；因果掩码在 softmax 前加 $-\infty$</td><td>掌握（公式 + 计算）</td></tr>
+        <tr><td>多头 / 位置编码</td><td>多头并行不同子空间、总计算量近似不变；位置编码注入顺序信息，现代 LLM 用 RoPE</td><td>掌握</td></tr>
+        <tr><td>三类架构</td><td>Encoder-Decoder（翻译/摘要）、Encoder-Only（理解）、Decoder-Only（生成，LLM 主流）</td><td>掌握（辨析）</td></tr>
+        <tr><td>为什么 decoder-only 胜出</td><td>目标无瓶颈、结构简单易扩展、接口统一、规模涌现 ICL；有清晰 scaling laws</td><td>掌握（简答）</td></tr>
+        <tr><td>Kaplan scaling</td><td>$L\propto N^{-0.076},D^{-0.095},C^{-0.050}$；参数优先（$N\propto C^{0.73}$）</td><td>理解（计算 + 论述）</td></tr>
+        <tr><td>Chinchilla</td><td>$L=E+A/N^{0.34}+B/D^{0.28}$；计算最优 $N\propto D\propto C^{0.5}$，约 20 token/参数</td><td>掌握（计算）</td></tr>
+        <tr><td>涌现能力</td><td>下游任务可能“突然出现”，但也可能是度量不连续造成的假象（Schaeffer et al.）</td><td>理解（论述）</td></tr>
+        <tr><td>三阶段训练</td><td>预训练（知识）→ SFT（格式/指令）→ RLHF/偏好优化（偏好/安全）</td><td>掌握</td></tr>
+        <tr><td>全参数 SFT 显存</td><td>约 $16P$ 字节（$2P$ 权重 + $2P$ 梯度 + $12P$ 优化器），10B≈160GB</td><td>掌握（计算）</td></tr>
+        <tr><td>LoRA</td><td>$W=W_0+\frac{\alpha}{r}BA$；$B=0,A\sim\mathcal N$；只训 $A,B$；推理可合并；参数 $r(d_{in}+d_{out})$</td><td>掌握（公式 + 细节）</td></tr>
+        <tr><td>QLoRA / DoRA</td><td>NF4 + 双重量化 + 分页优化器（65B 单卡 48GB）；DoRA 分解幅度/方向</td><td>理解</td></tr>
+        <tr><td>RLHF 管线</td><td>成对比较 → BT 奖励模型 → PPO（RM 打分 + KL 约束）</td><td>掌握（流程）</td></tr>
+        <tr><td>Bradley–Terry</td><td>$P(y_w\succ y_l)=\sigma(r_w-r_l)$，RM loss $=-\log\sigma(r_w-r_l)$</td><td>掌握（公式）</td></tr>
+        <tr><td>PPO-Clip</td><td>$\min(r_tA_t,\mathrm{clip}(r_t,1-\epsilon,1+\epsilon)A_t)$；TRPO 用 KL 信任域，PPO 用裁剪近似</td><td>掌握（公式 + 直觉）</td></tr>
+        <tr><td>RLHF 风险</td><td>奖励过优化（代理升、真实降）、模式坍缩、校准漂移、reward hacking</td><td>理解（简答）</td></tr>
+        <tr><td>DPO 推导</td><td>KL 目标 → 闭式 $\pi_r\propto\pi_{ref}e^{r/\beta}$ → 反解隐式奖励 → BT 中 $Z(x)$ 抵消 → 只含策略的损失</td><td>掌握（推导）</td></tr>
+        <tr><td>DPO 变体</td><td>IPO（平方损失）、KTO（二元反馈）、ORPO/SimPO（无需参考模型）、SimPO（长度归一化）</td><td>了解（一句话）</td></tr>
+        <tr><td>GRPO</td><td>组内归一化优势 $\hat A=(r-\mu)/\sigma$ 替代 critic；RLVR 用可验证规则奖励</td><td>掌握（公式 + 动机）</td></tr>
+        <tr><td>DeepSeek-R1</td><td>R1-Zero 纯 RL → 冷启动 → 推理 RL → 拒绝采样 SFT + 全场景 RL；蒸馏小模型</td><td>理解（流程）</td></tr>
+        <tr><td>CLIP</td><td>对称 InfoNCE、in-batch 负样本、zero-shot = 模板 + 文本编码器 + 最大相似度</td><td>掌握（公式 + 流程）</td></tr>
+        <tr><td>LLaVA / Flamingo</td><td>LLaVA：CLIP 倒数第二层 + 线性投影 + LLM 两阶段；Flamingo：Perceiver Resampler + 门控交叉注意力、冻结 LM</td><td>掌握（对比）</td></tr>
+        <tr><td>Molmo / SAM</td><td>Molmo 开源权重+数据（PixMo，语音描述/指认/成对比较）；SAM = 图像编码器 + 提示编码器 + 掩码解码器，SA-1B</td><td>理解</td></tr>
+        <tr><td>Jev</td><td>System One、typed answer + probability；Noul/Choice/Score；类型安全/校准/正确性</td><td>掌握（概念）</td></tr>
+        <tr><td>RSI</td><td>Self-Refine ≠ RSI（必须持久化）；四个目标；评估器决定可信度；四步检验协议</td><td>掌握（概念 + 论述）</td></tr>
+        <tr><td>先进架构</td><td>Pre-RMSNorm + SwiGLU + RoPE + GQA/MLA + FlashAttention + 量化 + MoE + Mamba</td><td>掌握（结构与收益）</td></tr>
+        <tr><td>模型族数据</td><td>GPT-3 175B/96 层；LLaMA-2 70B/80 层/8 KV；Mixtral 46.7B/12.9B；DeepSeek-V3 671B/37B</td><td>理解（代表值）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout exam">
+    <div class="callout-label">考前自测清单</div>
+    <ul class="checklist">
+      <li>能不看书写出自注意力公式、解释 $\sqrt{d_k}$ 与因果掩码。</li>
+      <li>能用 $C=6ND$ 与 20 token/参数估算计算最优模型；能说出 Kaplan 与 Chinchilla 的分歧。</li>
+      <li>能算全参数 SFT 显存、LoRA 参数量与占比；能写出 LoRA 前向/合并公式并解释 $B=0$ 初始化。</li>
+      <li>能完整推导 DPO（四步），并解释为什么不需要奖励模型与在线采样。</li>
+      <li>能写出 BT 奖励模型损失、PPO-Clip 目标、GRPO 组相对优势。</li>
+      <li>能对比 PPO / DPO / GRPO 的模型数、数据、优缺点与适用场景。</li>
+      <li>能画 CLIP 对比学习框图与 zero-shot 流程；能对比 LLaVA 与 Flamingo 的融合方式。</li>
+      <li>能说清 Jev 的输入输出、三种问题类型、可靠性三角；能解释 RSI 与 Self-Refine 的区别及四步评估协议。</li>
+      <li>能列出至少 6 个现代 LLM 结构改进（RMSNorm/SwiGLU/RoPE/GQA/MLA/FlashAttention/MoE/量化）及其收益。</li>
+    </ul>
+  </div>
+
+  <!-- ============ 4.9 延伸阅读 ============ -->
+  <h2>4.9 延伸阅读与论文清单</h2>
+
+  <p>下面按主题列出本章涉及的核心论文与技术报告。讲义原文给出的引用可直接作为考试引用；带 arXiv 编号的可在 arXiv 摘要页核对事实。<strong>标“据课程讲义”的条目（2026 年的 Jev/RSI 系列）以课程幻灯片为准</strong>，属厂商或最新预印本报告，阅读时注意区分“报告结论”与“独立验证”。</p>
+
+  <h3>4.9.1 基础与 Scaling</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>论文 / 报告</th><th>主题</th><th>编号 / 年份</th></tr></thead>
+      <tbody>
+        <tr><td>Attention Is All You Need</td><td>Transformer 原始论文</td><td>arXiv:1706.03762（2017）</td></tr>
+        <tr><td>BERT</td><td>Encoder-only 预训练</td><td>arXiv:1810.04805（2018）</td></tr>
+        <tr><td>Language Models are Unsupervised Multitask Learners（GPT-2）</td><td>zero-shot 多任务</td><td>OpenAI 报告（2019）</td></tr>
+        <tr><td>Language Models are Few-Shot Learners（GPT-3）</td><td>in-context learning、scaling</td><td>arXiv:2005.14165（2020）</td></tr>
+        <tr><td>Scaling Laws for Neural Language Models（Kaplan）</td><td>幂律 scaling law（讲义 p20）</td><td>arXiv:2001.08361（2020）</td></tr>
+        <tr><td>Training Compute-Optimal Large Language Models（Chinchilla）</td><td>计算最优配比（20 token/参数）</td><td>arXiv:2203.15556（2022）</td></tr>
+        <tr><td>PaLM</td><td>540B 稠密模型、SwiGLU/RoPE/并行层</td><td>arXiv:2204.02311（2022）</td></tr>
+        <tr><td>GPT-4 Technical Report</td><td>多模态、能力评估（无架构细节）</td><td>arXiv:2303.08774（2023）</td></tr>
+        <tr><td>Are Emergent Abilities of Large Language Models a Mirage?</td><td>涌现能力的度量争议</td><td>arXiv:2304.15004（2023）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>4.9.2 微调与对齐</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>论文 / 报告</th><th>主题</th><th>编号 / 年份</th></tr></thead>
+      <tbody>
+        <tr><td>InstructGPT（Training language models to follow instructions with human feedback）</td><td>RLHF 三阶段范式（讲义 p23–p47 主线）</td><td>arXiv:2203.02155（2022）</td></tr>
+        <tr><td>LoRA: Low-Rank Adaptation of Large Language Models</td><td>低秩适配（讲义 p29–p35）</td><td>arXiv:2106.09685（2021）</td></tr>
+        <tr><td>QLoRA: Efficient Finetuning of Quantized LLMs</td><td>NF4 + 双重量化 + 分页优化器</td><td>arXiv:2305.14314（2023）</td></tr>
+        <tr><td>DoRA: Weight-Decomposed Low-Rank Adaptation</td><td>幅度/方向分解</td><td>arXiv:2402.09353（2024）</td></tr>
+        <tr><td>Proximal Policy Optimization Algorithms（PPO）</td><td>Clip 目标（讲义 p38）</td><td>arXiv:1707.06347（2017）</td></tr>
+        <tr><td>Training language models to follow instructions with human feedback</td><td>RM + PPO 的完整流程</td><td>arXiv:2203.02155（2022）</td></tr>
+        <tr><td>Direct Preference Optimization（DPO）</td><td>隐式奖励与 DPO 损失（讲义 p41–p43）</td><td>arXiv:2305.18290（2023）</td></tr>
+        <tr><td>IPO / KTO / ORPO / SimPO</td><td>DPO 的四个代表变体</td><td>2310.12036 / 2402.01306 / 2403.07691 / 2405.14734</td></tr>
+        <tr><td>DeepSeekMath</td><td>GRPO 的提出</td><td>arXiv:2402.03300（2024）</td></tr>
+        <tr><td>DeepSeek-R1</td><td>GRPO + RLVR + 冷启动 + 蒸馏</td><td>arXiv:2501.12948（2025）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>4.9.3 视觉-语言与基础模型</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>论文 / 报告</th><th>主题</th><th>编号 / 年份</th></tr></thead>
+      <tbody>
+        <tr><td>CLIP（Learning Transferable Visual Models From Natural Language Supervision）</td><td>图像-文本对比学习（讲义 p56–p64）</td><td>arXiv:2103.00020（2021）</td></tr>
+        <tr><td>ViLBERT</td><td>早期视觉-语言预训练（讲义 p66–p67）</td><td>arXiv:1908.02265（2019）</td></tr>
+        <tr><td>LLaVA（Visual Instruction Tuning）</td><td>视觉指令微调（讲义 p68–p74）</td><td>arXiv:2304.08485（2023）</td></tr>
+        <tr><td>Flamingo: a Visual Language Model for Few-Shot Learning</td><td>Perceiver Resampler + 门控交叉注意力（讲义 p75–p77）</td><td>arXiv:2204.14198（2022）</td></tr>
+        <tr><td>Molmo and PixMo</td><td>开放权重 + 开放数据 VLM（讲义 p78–p87）</td><td>arXiv:2409.17146（2024）</td></tr>
+        <tr><td>Segment Anything（SAM）</td><td>可提示分割（讲义 p88–p91）</td><td>arXiv:2304.02643（2023）</td></tr>
+        <tr><td>VisProg（Visual Programming: Compositional visual reasoning without training）</td><td>模型链/视觉编程（讲义 p93）</td><td>arXiv:2211.11559（2022）</td></tr>
+        <tr><td>On Calibration of Modern Neural Networks</td><td>置信度校准（讲义 p103 的可靠性图）</td><td>ICML 2017（arXiv:1706.04599）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>4.9.4 前沿（Jev / RSI，据课程讲义）</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>报告 / 论文</th><th>主题</th><th>备注</th></tr></thead>
+      <tbody>
+        <tr><td>TypeSafe AI, “Introducing System One Models &amp; Jev”（2026）</td><td>Jev 的 System One 决策模型、类型化输出、RLCD</td><td>厂商报告（vendor-reported）；讲义 p98–p105</td></tr>
+        <tr><td>Jiang, Li &amp; Li, “Jev-Mem”（arXiv:2609.23986, 2026）</td><td>Jev 控制记忆路由/打分 + LLM 推理</td><td>据课程讲义；LoCoMo 0.777 / 0.93s 为报告值</td></tr>
+        <tr><td>Chen, Wang &amp; Qu, “Recursive Self-Improvement in AI”（arXiv:2607.07663, 2026）</td><td>RSI 综述与文献计量</td><td>据课程讲义；讲义 p109 的引用</td></tr>
+        <tr><td>Srikanth et al., “Recursive self-improvement of AI research agents”（arXiv:2609.26457, 2026）</td><td>AIDE²：研究 agent 自改写代码</td><td>据课程讲义；8 天 7 次接受的修改、held-out 迁移</td></tr>
+        <tr><td>Xue et al., “PAST-Bench”（arXiv:2608.04003, 2026）</td><td>持久经验对后续任务的作用</td><td>据课程讲义；记忆≠变强</td></tr>
+        <tr><td>Zhang et al., “Darwin Gödel Machine”（arXiv:2505.22954, 2025）</td><td>编码 agent 自修改 + 档案搜索</td><td>SWE-bench 子集上持续提升，消融基线进入平台期</td></tr>
+        <tr><td>Madaan et al., “Self-Refine”（arXiv:2303.17651, 2023）</td><td>自我批评-修改；用于对比“不是 RSI”</td><td>讲义 p110</td></tr>
+        <tr><td>Chen et al., “Agent0 / Agentic RL”等（课程提及的 agentic 工作）</td><td>agent 自训练、工具使用</td><td>讲义表格中作为“代表系统”列出，未给单篇引用时以课程为准</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>4.9.5 架构与技术报告</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>论文 / 报告</th><th>主题</th><th>编号 / 年份</th></tr></thead>
+      <tbody>
+        <tr><td>Root Mean Square Layer Normalization（RMSNorm）</td><td>只做均方根缩放的归一化</td><td>arXiv:1910.07467（2019）</td></tr>
+        <tr><td>GLU Variants Improve Transformer（SwiGLU）</td><td>门控 FFN</td><td>arXiv:2002.05202（2020）</td></tr>
+        <tr><td>RoFormer（RoPE）</td><td>旋转位置编码</td><td>arXiv:2104.09864（2021）</td></tr>
+        <tr><td>Train Short, Test Long（ALiBi）</td><td>线性距离偏置</td><td>arXiv:2108.12409（2021）</td></tr>
+        <tr><td>Fast Transformer Decoding: One Write-Head is All You Need（MQA）</td><td>多查询注意力</td><td>arXiv:1911.02150（2019）</td></tr>
+        <tr><td>GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints</td><td>分组查询注意力</td><td>arXiv:2305.13245（2023）</td></tr>
+        <tr><td>FlashAttention / FlashAttention-2 / FlashAttention-3</td><td>IO-aware 精确注意力</td><td>2205.14135 / 2307.08691 / 2407.08608</td></tr>
+        <tr><td>Switch Transformers</td><td>top-1 MoE 与负载均衡损失</td><td>arXiv:2101.03961（2021）</td></tr>
+        <tr><td>Mixtral of Experts</td><td>8×7B、top-2 SMoE</td><td>arXiv:2401.04088（2023）</td></tr>
+        <tr><td>DeepSeek-V2</td><td>MLA + DeepSeekMoE</td><td>arXiv:2405.04434（2024）</td></tr>
+        <tr><td>DeepSeek-V3</td><td>671B/37B、FP8、MTP、无辅助损失负载均衡</td><td>arXiv:2412.19437（2024）</td></tr>
+        <tr><td>LLaMA / LLaMA-2 / LLaMA-3</td><td>开源基座与结构配方</td><td>2302.13971 / 2307.09288 / 2407.21783</td></tr>
+        <tr><td>Mamba / Mamba-2 / RWKV / xLSTM</td><td>线性时间序列模型</td><td>2312.00752 / 2405.21060 / 2305.13048 / 2405.04517</td></tr>
+        <tr><td>Fast Inference from Transformers via Speculative Decoding</td><td>投机解码</td><td>arXiv:2211.17192（2023）</td></tr>
+        <tr><td>ReAct: Synergizing Reasoning and Acting in Language Models</td><td>agent 的 think-act 循环</td><td>arXiv:2210.03629（2022）</td></tr>
+        <tr><td>The Rise and Potential of Large Language Model Based Agents（综述）</td><td>LLM agent 框架（讲义 p97）</td><td>arXiv:2309.07864（2023）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout paper">
+    <div class="callout-label">阅读建议</div>
+    <p>时间有限时，按“考试相关性”排序读摘要与关键图：① DPO（2305.18290）+ PPO（讲解即可）→ 对齐推导；② Chinchilla（2203.15556）第 3 节 → scaling 计算；③ LoRA（2106.09685）第 4 节 → 微调机制；④ LLaMA-2（2307.09288）第 2 节 + DeepSeek-V3（2412.19437）第 1–2 节 → 现代架构；⑤ InstructGPT（2203.02155）第 3 节 → RLHF 流程；⑥ CLIP（2103.00020）第 2–3 节、LLaVA（2304.08485）第 3 节 → VLM。Jev/RSI 系列以课程讲义与课堂讨论为准，读原文时先看“报告了什么、没有证明什么”两栏。</p>
+  </div>
+
+  <p>更多逐步计算示例见 <a href="calc-examples.html">计算题算例专项</a>。</p>
+
+</main>
+
+<footer class="site-foot">
+  <p>DASC7606C Deep Learning · 期末复习站 · 内容基于课程讲义整理并扩充 · 仅供个人复习使用</p>
+</footer>
+
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/auto-render.min.js"></script>
+<script src="assets/vendor/highlight/highlight.min.js"></script>
+<script src="assets/vendor/highlight/python.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>
