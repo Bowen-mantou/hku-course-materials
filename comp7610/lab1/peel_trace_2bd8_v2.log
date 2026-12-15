@@ -1,0 +1,10 @@
+hop 00 tx=2bd8a68e78a33da1890c blk=869117 2024-11-06 13:12 in=5.96239019 n_in=1 big_out=5.82765171->bc1q2j39u08ruz7f393zlsxlvuxyk7tfh59xals2n7 peels=[(0.134733, 'bc1qw3n353fnan')]
+  created_by=ab1be16dc613ef2793df val=5.96239019 scanned=2
+hop 01 tx=ab1be16dc613ef2793df blk=867593 2024-10-27 14:06 in=5.99201637 n_in=1 big_out=5.96239019->bc1qmlq6247dvavumnm2pe9476x4acnrl0hfppra8u peels=[(0.029622, 'bc1qvyzrg0uyv7')]
+  created_by=253f0a3c408a6e7a9a72 val=5.99201637 scanned=2
+hop 02 tx=253f0a3c408a6e7a9a72 blk=867249 2024-10-25 06:24 in=6.00690259 n_in=1 big_out=5.99201637->bc1qvqzwqr75zsjdstqzlepm6gqq5jvxqdhzpvllks peels=[(0.014839, 'bc1q82d452amkq')]
+  created_by=dfd9fb73c12f75252614 val=6.00690259 scanned=2
+hop 03 tx=dfd9fb73c12f75252614 blk=867039 2024-10-23 19:04 in=4.20024586 n_in=2 big_out=6.00690259->bc1qagukvwp7xcvtydfh5fzhtaqe6nm6elt9lcmank peels=[]
+  NOTE: 2 inputs ¡ª not a pure peel!
+  created_by=8d4a4ae71d65fdfe9459 val=4.20024586 scanned=2
+hop 04 tx=8d4a4ae71d65fdfe9459 blk=833318 2024-03-05 21:20 in=5.67611781 n_in=1 big_out=4.20024586->bc1qf2p8wlmllvftg97zwns32nnzr40k0z7au82rj3 peels=[(0.01586, '13rS4ZucJ73rQF'), (0.00095, '1MGAZsMjVuLEVD'), (0.000101, 'bc1qahzspzk2ja'), (0.1, '3MLPURmKGVH4Hv'), (0.001586, 'bc1qvx4t8sxv2c'), (0.008225, 'bc1q5yr9qjc7uk'), (0.001142, '1MXfesQzMK9V8V'), (0.001584, 'bc1qrezme40aqy'), (0.001416, '3Q4uGri8y2r46S'), (0.005181, '1BcKwfjnsLJutN'), (0.008743, 'bc1qadhsm9aazy'), (0.107874, 'bc1q395r74zc2s'), (0.001511, 'bc1q4armgw8yfz'), (0.599942, 'bc1qefqchk96v0'), (0.002277, 'bc1qnejxnkklpl'), (0.000849, 'bc1qtyngcwwtfu'), (0.003549, '1N21boKDeQEbRr'), (0.001298, '1BUKsy7p7UTSZd'), (0.014804, 'bc1qmcwf75lcvh'), (0.007918, 'bc1qnawk8mjcxg'), (0.001991, 'bc1qmddxsr5hnz'), (0.001724, '3HUZNrh5SXiMxj'), (0.001082, 'bc1qv72weuxskh'), (0.00036, 'bc1qhvwsze8xdh'), (0.003784, '3H1d98hnM9cBdX'), (0.039167, '31psxAb5xrCqZP'), (0.235881, '13NdGkCs4pN8x9'), (0.000617, '1PupGyv8p6ebwi'), (0.002549, 'bc1qynz85c2e6s'), (0.074068, 'bc1qtfaj22sae6'), (0.001189, 'bc1q0ee47czr2k'), (0.003884, 'bc1qta08wjlrv3'), (0.158319, 'bc1qcarpd79a84'), (0.000317, 'bc1qng5e5k0ms8'), (0.064978, 'bc1qp32tw2qj7r')]

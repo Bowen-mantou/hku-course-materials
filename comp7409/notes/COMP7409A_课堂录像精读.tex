@@ -1,0 +1,410 @@
+\documentclass[a4paper]{article}
+
+\usepackage[fontset=windows]{ctex}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage[most]{tcolorbox}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!60!black}
+
+\definecolor{kbBack}{HTML}{F2F6FA}\definecolor{kbFrame}{HTML}{9DB4CC}\definecolor{kbTitle}{HTML}{52708F}
+\definecolor{ibBack}{HTML}{FBF5E7}\definecolor{ibFrame}{HTML}{C9A961}\definecolor{ibTitle}{HTML}{7D5F1E}
+\definecolor{wbBack}{HTML}{FCF2F0}\definecolor{wbFrame}{HTML}{D6A096}\definecolor{wbTitle}{HTML}{9E4F43}
+
+\tcbset{softbox/.style={
+    enhanced, boxrule=0.8pt, arc=2pt, left=3mm, right=3mm, top=2mm, bottom=2mm,
+    coltitle=white, fonttitle=\bfseries, toptitle=0.6mm, bottomtitle=0.6mm
+}}
+\newtcolorbox{knowledgebox}[1]{softbox, colback=kbBack, colframe=kbFrame, colbacktitle=kbTitle, title=#1}
+\newtcolorbox{importantbox}[1]{softbox, colback=ibBack, colframe=ibFrame, colbacktitle=ibTitle, title=#1}
+\newtcolorbox{warningbox}[1]{softbox, colback=wbBack, colframe=wbFrame, colbacktitle=wbTitle, title=#1}
+
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{2em}
+
+\newcommand{\notetitle}{COMP7409A 课堂录像精读}
+\newcommand{\notesubtitle}{从回放到考点：六场 Zoom 讲座的图文笔记}
+\newcommand{\noteauthors}{课程学习整理}
+\newcommand{\notedate}{2026 年 11 月}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\vspace{0.35cm}
+{\Large \notesubtitle\par}
+\vspace{0.5cm}
+{\large \noteauthors\quad|\quad \notedate\par}
+\vspace{0.9cm}
+
+\includegraphics[width=0.9\textwidth,height=0.42\textheight,keepaspectratio]{figs/cover.png}\par
+\vspace{0.3cm}
+{\small 封面为课程幻灯片首页拼图（Zoom 回放没有官方封面）。\par}
+
+\vfill
+\begin{tcolorbox}[width=0.92\textwidth, colback=black!2!white, colframe=black!55, sharp corners]
+\small
+\textbf{课程}：COMP7409 / COMP7409A Machine Learning in Trading and Finance\par
+\textbf{授课}：Zhiyi Huang；Tutorial：Link Chen；Guest Lecture：Zixuan Zhu\par
+\textbf{素材}：6 个 Zoom 回放（约 13 小时）+ 1 份 67 分钟课堂录音 + 老师 PPT/Notebook\par
+\textbf{方法}：Zoom 自动转录 → 关键词定位时间戳 → 下载 6 秒视频段 → ffmpeg 抽帧 → 人工视觉筛选 → 与 PPT 对照\par
+\textbf{配套}：完整推导与自测题见《COMP7409A 课程讲义》（135 页）\par
+\textbf{说明}：本文为个人学习整理，不是官方讲义；自动字幕有噪声，关键数字以 PPT 为准。\par
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{导言：怎样把回放变成可复习的笔记}
+
+这门课的回放是线性的：两小时里老师会讲 slides、写例子、回答提问、临时插入提醒。直接看视频的问题是“看完就忘、找不到重点”；直接看自动字幕的问题是“术语错、数字错、没有画面”。这本小册子的做法是：\textbf{用字幕定位，用画面确认，用 PPT 校正，用考点收束}。
+
+具体流程分六步：
+
+\begin{enumerate}[leftmargin=1.6em]
+  \item 用 \texttt{yt-dlp} 抓 Zoom 的 \texttt{transcript.vtt}，保留时间戳；
+  \item 在字幕里搜索关键词（如 \texttt{leakage}、\texttt{drawdown}、\texttt{LSTM}），找到老师真正讲到的位置；
+  \item 只下载该时间点前后约 6 秒的视频段，避免下载两小时的正片；
+  \item 用 ffmpeg 抽帧，先看多张候选，再选“幻灯片完整、字能看清”的那一帧；
+  \item 把画面与老师 PPT 对照：如果画面是过渡态、被遮挡或只有老师头像，就回到 PPT 取图；
+  \item 写笔记时把“老师当场强调的”和“PPT 上的定义”分开，避免把口语当结论。
+\end{enumerate}
+
+这本小册子不是主讲义的替代品。主讲义负责完整推导、代码和自测题；本册负责三件事：把老师现场强调的考点标出来、把关键画面留在纸上、把“视频里到底讲了什么”压缩成可回看的索引。
+
+\begin{knowledgebox}{阅读顺序建议}
+先读主讲义对应章节的“本讲速览”和“公式与推导”，再读本册的“视频精读”，最后回到主讲义做自测题。时间紧时，可以直接看每章的“考点框”和“本章小结”。
+\end{knowledgebox}
+
+\section{第2讲 分类：概率如何变成审查决定}
+
+本讲回放 2 小时 19 分 40 秒，是六个链接里唯一只有摄像头流的（没有屏幕共享），所以画面本身对复习帮助有限；视觉材料取自 PPT，老师口头强调的部分用字幕定位。本讲的主线是：把一笔支付写成特征向量，用逻辑回归给出概率，再用阈值、混淆矩阵和代价把概率变成“送不送审”的决定；随后用决策树与随机森林换一种假设空间，在同一套评估规则下比较。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/L2_p22.png}
+\caption{一个模型、三个阈值：改阈值不需要重训模型，但会改变警报数量与审查负担。}
+\end{figure}
+\noindent{\footnotesize 幻灯片来源：L2 p.22；本讲 Zoom 回放只有摄像头流，视觉材料取自老师 PPT。}\par
+
+这张图最容易被误读成“调阈值就是调模型”。实际上模型只输出概率 $p$，阈值 $t$ 是决策规则：$p\ge t$ 就送审。阈值可以在验证集上单独选，不需要重新拟合参数；它应该由两类错误的代价和团队的审查容量决定，而不是由“0.5 看起来顺眼”决定。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/L2_p42.png}
+\caption{真实信用数据上的三条基线：全不违约 77.9\%/0\%，两特征逻辑回归 81.2\%/26.5\%，深度 4 决策树 82.3\%/35.0\%。}
+\end{figure}
+\noindent{\footnotesize 幻灯片来源：L2 p.42；数字与 notebook 输出一致（6,000 个测试账户）。}\par
+
+\begin{importantbox}{这一讲必须带走的三件事}
+\begin{itemize}[leftmargin=1.3em]
+  \item 概率不是决定：阈值把 $p$ 变成动作，改阈值不重训模型。
+  \item 类别不平衡时准确率会骗人：全不违约已有 77.9\%，要看召回率、精确率和代价。
+  \item 82.3\% 对 81.2\% 不能读成“树比逻辑回归好”：树用了 23 个特征，逻辑回归只用 2 个。
+\end{itemize}
+\end{importantbox}
+
+\begin{warningbox}{老师反复提醒的坑}
+在测试集上选阈值或选树深，会让报告的性能偏乐观；notebook 里树深是在验证集上选的，测试集只开一次。另一个坑是把“新设备”当成欺诈证据：它只是特征，不是结论。
+\end{warningbox}
+
+\subsection{本章小结}
+本讲把“分类”从算法名词变成了一个完整的决策链：特征 → 概率 → 阈值 → 审查 → 代价。逻辑回归和决策树只是两种假设空间；真正决定模型有没有用的是数据切分、评价指标和代价假设。
+
+\section{第3讲 金融预测：信息集就是生命线}
+
+本讲回放 2 小时 11 分 23 秒，开头就说“欢迎来到第三讲”。老师先用电力需求的日历节律对比 S\&P 500 收益的噪声，然后把预测问题定义得很窄：在交易日 $t$ 收盘后，用当时已知的信息预测未来五个共同交易日的收益；接着讲特征泄漏、时序切分、ridge、波动率与 walk-forward。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l3_leak.png}
+\caption{\texttt{rolling(5, center=True)} 的课堂反例：第 $t$ 行用到 $t+2$ 的价格，而预测时 $t+2$ 还没发生。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：00:31:00--00:31:06（Zoom1 / Lecture 3）。}\par
+
+老师在约 31 分钟处用“喝醉后加 rolling mean”的玩笑讲这个例子：只要窗口以 $t$ 为中心，特征就包含了未来。修复方式不是换模型，而是把窗口改成以 $t$ 结束，并确保标准化、缺失值填补等所有预处理都只在训练段拟合。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/L3_p4.png}
+\caption{价格水平与收益的对比：价格带着趋势，收益才是有交易含义的目标。}
+\end{figure}
+\noindent{\footnotesize 幻灯片来源：L3 p.4；本讲回放中该段画面是白板，视觉材料取自 PPT。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l3_scale.png}
+\caption{标准化的课堂讨论：均值与标准差只能来自训练段，再原样应用到验证/测试。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：00:48:00--00:48:06（Zoom1 / Lecture 3）。}\par
+
+\begin{importantbox}{这一讲必须带走的三件事}
+\begin{itemize}[leftmargin=1.3em]
+  \item 标签是 $y_t=100(P_{t+5}/P_t-1)$，只能用第 5 个后续交易日的收盘；末端 5 行没有标签。
+  \item 特征是否合法取决于“预测时点”，不取决于它看起来多自然；$t$ 收盘后不能知道 $t+1$ 的价格。
+  \item 五日收益几乎不可预测：ridge 把测试 RMSE 从 2.070 降到 2.044 pp，只有 0.026 pp；波动率的改善大得多（0.605→0.459）。
+\end{itemize}
+\end{importantbox}
+
+\begin{warningbox}{三个泄漏点}
+\texttt{center=True}、全样本标准化、在测试期上选 $\alpha$/阈值。三者都会让验证和测试误差偏乐观，而且偏乐观的幅度无法从结果本身看出来。另一个常被忽略的点是 label 重叠：相邻起点的五日标签共享四天，行数不等于独立样本数。
+\end{warningbox}
+
+\subsection{本章小结}
+预测的第一步不是选模型，而是写清楚“在什么时点、知道什么、预测什么”。时间切分、purge、训练段标准化和 walk-forward 都是同一件事的不同侧面：保证信息集干净。
+
+\section{第4讲 回测：从信号到账户}
+
+本讲回放 1 小时 55 分 46 秒，是那周的最后一讲。老师先把第 3 讲的模型冻结，再用一个固定门槛把预测变成 0/1 头寸：预测高于 0.206852\% 就满仓指数，否则空仓；收盘决策、次日开盘成交、每次变动 5 bp。然后把回测拆成执行、成本、复利、回撤、Sharpe 与偏差检查。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l4_thresh.png}
+\caption{为什么不用 0 当门槛：2017–2022 约 98.8\% 的 ridge 预测为正，0 门槛几乎等于永远满仓。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：00:16:25--00:16:31（Zoom2 / Lecture 4）。}\par
+
+门槛用训练标签均值 0.206852\%，是为了让规则真的在“投资/现金”之间切换；但门槛本身也是一个需要选择、需要交代来源的参数。老师在这一段刻意不优化门槛，留到后面讲“在测试期调门槛”的反面教材。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l4_dd.png}
+\caption{成本前后：毛财富 1.195、净财富 1.141；94 次变动、每次 5 bp，把毛收益 +19.54\% 削到净收益 +14.05\%。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：01:12:25--01:12:31（Zoom2 / Lecture 4）。}\par
+
+\begin{importantbox}{这一讲必须带走的三件事}
+\begin{itemize}[leftmargin=1.3em]
+  \item 预测和头寸是两个对象：预测用 RMSE 评价，头寸用账户增长、回撤、Sharpe 评价。
+  \item 执行时点决定收益：$t$ 收盘决策，$t+1$ 开盘成交；用收盘到收盘的收益冒充可成交收益，就是前视偏差。
+  \item 成本专门惩罚高换手：规则 94 次变动，基准只有 2 次；零成本下的结论不等于可交易结论。
+\end{itemize}
+\end{importantbox}
+
+\begin{warningbox}{最危险的一行数字}
+在 2024–2025 上直接挑门槛，净收益可以做到 +51.10\%，但它只跳过了唯一一个 $-3.46\%$ 的区间、其余 496 个区间全部持有。这不是择时能力，是数据窥探；测试集只能用一次。
+\end{warningbox}
+
+\subsection{本章小结}
+回测不是“把策略跑一遍”，而是把执行假设、成本、风险和选择过程全部写清楚。收益、回撤、Sharpe、暴露时间要一起报告；任何只在零成本或测试期调参下成立的结论，都不能当作策略。
+
+\section{第5讲 组合：协方差决定一切}
+
+本讲回放 2 小时 20 分 38 秒，从两只股票的 50/50 例子讲到四只股票、最小方差、均值-方差、有效前沿、估计误差、换手与成本。核心公式只有一个：$\sigma_p^2=w^\top\Sigma w$；但真正的难点在输入——协方差从哪里来、窗口多长、估计误差怎么处理。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l5_cov.png}
+\caption{共同变动决定分散化：同涨同跌时，持有再多资产也提供不了保护。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：00:29:15--00:29:21（Zoom4 / Lecture 5）。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l5_corr.png}
+\caption{相关系数把协方差标准化到 $[-1,1]$；$\rho$ 只影响交叉项，低相关比“资产多”更重要。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：00:36:45--00:36:51（Zoom4 / Lecture 5）。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l5_frontier.png}
+\caption{估计的有效前沿：给定风险上限，前沿上的组合提供最高的估计均值；但“估计”二字说明它不保证未来。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：01:48:05--01:48:11（Zoom4 / Lecture 5）。}\par
+
+\begin{importantbox}{这一讲必须带走的三件事}
+\begin{itemize}[leftmargin=1.3em]
+  \item 组合收益是权重的线性组合，组合方差是二次型；分散化来自交叉项，而不是资产数量。
+  \item 最小方差只用协方差，不需要收益预测；均值-方差/最大 Sharpe 才需要 $\mu$，也因此更容易被估计误差放大。
+  \item 同一套规则换一个估计窗口，权重就会大变：63 天与 504 天给出完全不同的组合。
+\end{itemize}
+\end{importantbox}
+
+\begin{warningbox}{三个容易犯的错}
+等资金不等于等风险（25\% 资金的 MSFT 可能贡献 29.2\% 的方差）；相关性在危机中会跳升（2020 年 3 月 MSFT–XOM 到 0.85）；60\% 上限不一定 binding，不要把它当成“必然生效”的约束。
+\end{warningbox}
+
+\subsection{本章小结}
+组合构建的公式很短，难的是估计与交易：协方差怎么估、窗口多长、多久再平衡、成本多少。最小方差、等权、最大 Sharpe 没有绝对的优劣，取决于区间、基准和成本。
+
+\section{第6讲 神经网络基础：录音里的直觉}
+
+第 6 讲没有完整录像，只有一份 67 分钟的课堂录音（第一节课，在嘉宾讲座之前）。这一讲从逻辑回归出发，讲为什么需要非线性、两个 ReLU 单元如何表示 XOR、前向传播如何变成矩阵乘法、反向传播如何用链式法则。视觉材料取自 PPT。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/L6_p3.png}
+\caption{XOR 是线性不可分的：任何一条直线都无法把两个 1 和两个 0 分开。}
+\end{figure}
+\noindent{\footnotesize 幻灯片来源：L6 p.3；本讲只有课堂录音，没有视频。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/L6_p31.png}
+\caption{反向传播从损失往回走：先算 $\partial L/\partial p$，再乘 $\mathrm dp/\mathrm dz$，得到 $\partial L/\partial z=p-y$。}
+\end{figure}
+\noindent{\footnotesize 幻灯片来源：L6 p.31；本讲只有课堂录音，没有视频。}\par
+
+\begin{importantbox}{这一讲必须带走的三件事}
+\begin{itemize}[leftmargin=1.3em]
+  \item 没有非线性激活，多层网络仍然等价于一个仿射变换；非线性要放在仿射层之后。
+  \item 两个 ReLU 单元就能表示 XOR：$h_1=\mathrm{ReLU}(x_1-x_2)$、$h_2=\mathrm{ReLU}(x_2-x_1)$，$z=h_1+h_2$，阈值 0.5。
+  \item 反向传播就是链式法则加动态规划；$\delta=p-y$ 是整个网络梯度的起点。
+\end{itemize}
+\end{importantbox}
+
+\begin{warningbox}{录音里强调的优化问题}
+梯度无界会让固定步长来回振荡；平坦区域会让参数卡住；ReLU 负半轴可能“死亡”。所以实践中要随机初始化、选学习率、用 Leaky ReLU/BatchNorm/早停等手段。另一个常见误解是“层数越多越好”：能表示不等于能训练、能泛化。
+\end{warningbox}
+
+\subsection{本章小结}
+第 6 讲把“神经网络”拆成三个可计算的对象：前向传播、损失、反向传播。只要能手算一遍 2-2-1 网络，后面的 PyTorch 训练和 LSTM 都只是把这套计算扩展到更多层、更多时间步。
+
+\section{第7讲 神经预测：训练与序列}
+
+本讲回放 2 小时 21 分 16 秒，开头回顾第 6 讲，然后把神经网络用到波动率预测：目标、输出头、损失、缩放、学习率、早停、L2、BatchNorm、死神经元，最后引入 RNN/LSTM 与订单簿案例。老师明确说“今天不预测收益，因为那几乎是无望的”，所以主实验放在波动率上。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l7_lr.png}
+\caption{小批量训练循环：前向预测、算损失、反向传播、更新参数；Adam 只是更新规则的变体。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：00:36:35--00:36:41（Zoom5 / Lecture 7）。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l7_bn.png}
+\caption{BatchNorm：在隐藏层线性输出之后、ReLU 之前归一化，稳定训练分布。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：01:40:00--01:40:06（Zoom5 / Lecture 7）。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l7_early.png}
+\caption{损失收敛与早停：验证 RMSE 在第 8 轮最低，训练在第 28 轮停止，测试前恢复到第 8 轮。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：00:44:20--00:44:26（Zoom5 / Lecture 7）。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/l7_lstm.png}
+\caption{RNN 在 20 个时间步上展开：同一组 $U,W$ 反复使用，最后一步 $h_t$ 进入输出头。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：02:08:10--02:08:16（Zoom5 / Lecture 7）。}\par
+
+\begin{importantbox}{这一讲必须带走的三件事}
+\begin{itemize}[leftmargin=1.3em]
+  \item 目标决定输出与损失：概率用 sigmoid+BCE，符号收益用线性+MSE，波动率用 softplus+MSE。
+  \item 训练配置：Adam 学习率 0.01、批大小 64、L2 0.001、早停耐心 20、轮数上限 160；标准化只用训练集统计量。
+  \item 序列模型不是自动更好：选定 LSTM 测试 RMSE 0.4775，选定 MLP 0.4914，只低约 2.8\%；Ridge+VIX 仍有 0.4596。
+\end{itemize}
+\end{importantbox}
+
+\begin{warningbox}{训练神经网络的四个坑}
+在切分之前做标准化/填补；用测试集调超参数；早停后忘记恢复最佳 checkpoint；把 RNN/LSTM 的验证优势直接当成测试优势。订单簿案例的 +18.06 个百分点还混杂了输入表示的不同，不能全归因于门控结构。
+\end{warningbox}
+
+\subsection{本章小结}
+神经网络不是“调包”：目标、输出、损失、缩放、学习率、早停、正则、初始化、BatchNorm 是一个整体。先把小网络训练稳，再谈 LSTM；先用简单基准（均值、Ridge、随机森林）把门槛立住，再判断深度模型有没有真的更好。
+
+\section{Tutorial 1 与期权讲座：从脏数据到无套利}
+
+这条回放 2 小时 18 分 58 秒，前 75 分钟是 Link Chen 的 Tutorial 1（欺诈检测），75 分钟起是 Zixuan Zhu 的期权嘉宾讲座。Tutorial 的主线是“把一份脏交易流水走完经典 ML 流程”；期权部分的主线是“用无套利复制给期权定价，再用 delta 对冲”。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/TUT_p9.png}
+\caption{Tutorial 的缺失值处理：原始文件用冒号表示缺失，必须显式声明 \texttt{na\_values=':'}。}
+\end{figure}
+\noindent{\footnotesize 幻灯片来源：Tutorial 1 p.9；视频中该段为 Jupyter 演示，视觉材料取自 PPT。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/OPT_p8.png}
+\caption{二叉复制：0.5 股股票 + 借 40 元，复制行权价 100 的看涨期权，成本 10。}
+\end{figure}
+\noindent{\footnotesize 幻灯片来源：Options p.8；视频中该段先讲学习目标，视觉材料取自 PPT。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/opt_delta.png}
+\caption{Delta：期权价格对股价的一阶敏感度，也是复制一份期权需要的股票份数。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：01:29:40--01:29:46（Zoom3 / 期权讲座）。}\par
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth,height=0.36\textheight,keepaspectratio]{figs/opt_bs.png}
+\caption{Black--Scholes 看涨公式：$C=S\Phi(d_1)-Ke^{-r\tau}\Phi(d_2)$，$\Delta=\Phi(d_1)$。}
+\end{figure}
+\noindent{\footnotesize 视频画面时间区间：01:43:20--01:43:26（Zoom3 / 期权讲座）。}\par
+
+\begin{importantbox}{这一讲必须带走的三件事}
+\begin{itemize}[leftmargin=1.3em]
+  \item Tutorial：\texttt{na\_values=':'} 后才能数出 176 个缺失值；删掉 TranNo 缺失的 44 行后剩 2,456 行；正例只占 13.1\%，不能只看准确率。
+  \item 期权：复制组合成本就是公平价格；0.5 股 + 借 40 = 10；市场报 12 时，卖出期权、买入复制组合可锁定 2。
+  \item 考试提示：嘉宾在约 1:15:00 明确说，前半段（合约、复制、Black–Scholes、delta 对冲）在考纲内，可能出现在作业或考试；后半段 Seven Sins 是扩展内容。
+\end{itemize}
+\end{importantbox}
+
+\begin{warningbox}{两个概念性错误}
+第一，卖方收了 10 的权利金，同时花 10 买复制组合，净投入为 0，所以无摩擦下利润是 0，不是 10；10 是复制成本。第二，Tutorial 里标准化器只能 fit 训练集；对测试集重新 fit 会把测试分布泄漏进模型。
+\end{warningbox}
+
+\subsection{本章小结}
+Tutorial 是“数据清洗 → 编码 → 筛选 → 缩放 → 训练 → 交叉验证”的完整流水线；期权是“复制 → 定价 → 对冲”的完整逻辑。两条线看似无关，但都在问同一个问题：你用的信息，在决策时点真的可得吗？
+
+\section{总结与延伸}
+
+\subsection{六场回放的考点地图}
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{2.3cm}p{2.6cm}p{6.2cm}p{2.3cm}@{}}
+\toprule
+讲次 & 回放时长 & 最该带走的考点 & 主讲义章节 \\
+\midrule
+L2 & 2:19:40 & 阈值$\neq$模型；准确率陷阱；82.3\%/35.0\% 不能归因于树 & 第2讲 \\
+L3 & 2:11:23 & 五日标签；信息集；\texttt{center=True} 泄漏；purge；波动率更可预测 & 第3讲 \\
+L4 & 1:55:46 & 预测$\neq$头寸；next-open；94 次换手/5 bp；回撤/Sharpe；测试期调参 & 第4讲 \\
+L5 & 2:20:38 & $w^\top\Sigma w$；分散化；最小方差；估计窗口；等资金$\neq$等风险 & 第5讲 \\
+L7 & 2:21:16 & softplus；25 参数；Adam 0.01/64/0.001/patience 20；LSTM 只低 2.8\% & 第7讲 \\
+Tut+Opt & 2:18:58 & 冒号缺失；13.1\% 不平衡；复制 0.5+40=10；BS；前半段考纲内 & Tutorial/第8章 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{十条压缩结论}
+
+\begin{enumerate}[leftmargin=1.6em]
+  \item 先定义预测时点，再谈特征；所有泄漏都是“当时不知道”。
+  \item 概率不是决定；阈值由代价和审查容量决定。
+  \item 不平衡数据上，准确率主要反映多数类；看 precision/recall/F1 和代价。
+  \item 金融收益几乎不可预测；波动率有持续性，是更好的第一个目标。
+  \item 回测要同时报告收益、回撤、Sharpe、暴露和成本；零成本结论不算结论。
+  \item 组合风险由协方差决定；等资金不等于等风险，相关性会在危机中跳升。
+  \item 神经网络的输出与损失必须匹配目标；没有非线性，多层仍是线性。
+  \item 训练神经网络的关键是缩放、学习率、早停、正则和初始化，不是堆层数。
+  \item LSTM 不是万能药；先用均值、Ridge、随机森林立基准。
+  \item 期权定价是复制，不是预测；卖方对冲是机械的 delta 调整，不是观点。
+\end{enumerate}
+
+\subsection{还能补什么}
+
+目前缺少 L1、强化学习（11 月 2–3 日）、Tutorial 2/3（11 月 5 日）和聚类（11 月 6 日）的回放。若后续拿到链接，可以按同样的六步流程补成新的章节：抓字幕 → 找时间戳 → 下短片 → 抽帧 → 视觉筛选 → 与 PPT 对照。
+
+\begin{knowledgebox}{和主讲义怎么配合}
+主讲义是“教材”，本册是“课堂现场”。复习时先看主讲义的公式与例子，再用本册的时间戳回看老师原话；如果两者冲突，以老师 PPT 和官方材料为准。自动字幕只用来定位，不用来背结论。
+\end{knowledgebox}
+
+\end{document}

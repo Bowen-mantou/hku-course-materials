@@ -1,0 +1,17 @@
+hop 00 tx=2bd8a68e78a33da1890c32c140907e97545fcdb968222c2962619457de8827e3 blk=869117 2024-11-06 13:12 n_in=1 n_out=2
+    big_out 5.82765171 -> bc1q2j39u08ruz7f393zlsxlvuxyk7tfh59xals2n7
+    peel 0.13473284 -> bc1qw3n353fnanhsncq5kqcfxjn2xrczdsdkd0wl0r
+    spent_by=16a00c26cb491fddb515022d7f56943ec2acebb3ecc3804abbe2535ef13d0f8b val=5.82765171
+hop 01 tx=16a00c26cb491fddb515022d7f56943ec2acebb3ecc3804abbe2535ef13d0f8b blk=873912 2024-12-09 07:42 n_in=1 n_out=2
+    big_out 5.82759449 -> bc1q06449ql3vtuaq78kw6w4rkw96ryyehtmu35kay
+    peel 0.00005017 -> bc1qnm78q7rcafucr9mhw9wnce9qzx6qdhxuupzl28
+    spent_by=86e37b877d068160739e59c90d485e23079b0cdec8decf6d9e744294a434fbbd val=5.82759449
+hop 02 tx=86e37b877d068160739e59c90d485e23079b0cdec8decf6d9e744294a434fbbd blk=873986 2024-12-09 18:41 n_in=1 n_out=2
+    big_out 5.82245048 -> bc1q2k26gtse6udgj7qm06498q4lrg8fdz2dkmpjgw
+    peel 0.00512991 -> bc1qq8mvf7h3gqqv8gs467tvpslxtv7adwa7vv3sg8
+    spent_by=62455fd15be9207df09e037d2e63ef54c96c06925282e26b172a3ef00cd1c5c4 val=5.82245048
+hop 03 tx=62455fd15be9207df09e037d2e63ef54c96c06925282e26b172a3ef00cd1c5c4 blk=874025 2024-12-10 00:00 n_in=1 n_out=2
+    big_out 5.71982210 -> bc1qp7kevwrp5dyxy3vvfu454lk5rn8ckmkgp59r9h
+    peel 0.10261992 -> bc1qg36j9mmvfqw78a66jaq9tlwxujezcq24czmn86
+    spent_by=None val=?
+STOP: no spending tx found (chain end)

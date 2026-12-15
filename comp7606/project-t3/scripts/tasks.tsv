@@ -1,0 +1,9 @@
+# 6 任务配置表（tab 分隔）· 2026-09-22 定稿 v2
+# max_episode_steps = 2× 官方参照步长均值（wristcam MP demo，见 data/official_reference 分析），本地 MP 生成后复测校准
+# env_id	control_mode	max_episode_steps	total_iters	备注（官方参照：50 eps / 步长均值 / 成功率 100%）
+PickCube-v1	pd_ee_delta_pos	150	30000	MP: pick_cube；官方参照步长 75.2
+PushCube-v1	pd_ee_delta_pos	150	30000	MP: push_cube；官方参照步长 68.5
+PullCube-v1	pd_ee_delta_pos	150	30000	MP: pull_cube；官方参照步长 73.9
+StackCube-v1	pd_ee_delta_pos	220	30000	MP: stack_cube；官方参照步长 107.4
+PegInsertionSide-v1	pd_ee_delta_pose	300	100000	MP: peg_insertion_side；官方参照步长 147.4
+PlugCharger-v1	pd_ee_delta_pose	400	100000	MP: plug_charger；官方参照步长 183.5

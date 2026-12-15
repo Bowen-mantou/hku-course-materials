@@ -1,0 +1,46 @@
+{
+  "tx1": {
+    "txid": "2bd8a68e78a33da1890c32c140907e97545fcdb968222c2962619457de8827e3",
+    "vin": [
+      {
+        "addr": "bc1qmlq6247dvavumnm2pe9476x4acnrl0hfppra8u",
+        "value": 596239019,
+        "type": "v0_p2wpkh"
+      }
+    ],
+    "vout": [
+      {
+        "addr": "bc1q2j39u08ruz7f393zlsxlvuxyk7tfh59xals2n7",
+        "value": 582765171,
+        "type": "v0_p2wpkh"
+      },
+      {
+        "addr": "bc1qw3n353fnanhsncq5kqcfxjn2xrczdsdkd0wl0r",
+        "value": 13473284,
+        "type": "v0_p2wpkh"
+      }
+    ]
+  },
+  "tx2": {
+    "txid": "ea292928d27bdfbfd8dfd088f83ecca2ab8215ad699b0593179824597282d693",
+    "vin": [
+      {
+        "addr": "bc1qh54yshsneme4flanxhfgvd3e9vg0q4qnfuwad0",
+        "value": 1437426,
+        "type": "v0_p2wpkh"
+      }
+    ],
+    "vout": [
+      {
+        "addr": "bc1qcwmg3kkpw4wps26vn25klu7xs7vnha8fqs9dfu",
+        "value": 4343,
+        "type": "v0_p2wpkh"
+      },
+      {
+        "addr": "3LkPqgJUPnBxwr3p2X1u41q9eS6R4bpSDH",
+        "value": 1432515,
+        "type": "p2sh"
+      }
+    ]
+  }
+}

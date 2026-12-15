@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>COMP7610 Lab 3 Report</title>
+<style>
+  @page { size: A4; margin: 12mm 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10px; color: #1a1a1a; line-height: 1.35; margin: 0; }
+  h1 { font-size: 15px; margin: 0 0 2px 0; }
+  .meta { font-size: 9.5px; color: #444; margin-bottom: 6px; }
+  h2 { font-size: 12px; margin: 8px 0 3px 0; padding-bottom: 1px; border-bottom: 1.5px solid #2b4a8b; color: #2b4a8b; }
+  h3 { font-size: 10px; margin: 4px 0 1px 0; }
+  p, li { margin: 1.5px 0; }
+  ol, ul { margin: 2px 0 2px 16px; padding: 0; }
+  code { background: #f2f4f8; padding: 0 2px; border-radius: 2px; font-size: 9px; font-family: Consolas, monospace; }
+  table { border-collapse: collapse; width: 100%; margin: 3px 0; font-size: 9px; }
+  th, td { border: 1px solid #b9c4d8; padding: 2px 5px; text-align: left; vertical-align: top; }
+  th { background: #e8edf6; }
+  .shotrow { display: flex; gap: 5px; margin: 3px 0; }
+  .shot { flex: 1; text-align: center; }
+  .shot img { width: 100%; max-height: 115px; object-fit: contain; border: 1px solid #ccc; background: #fafafa; }
+  .shot .cap { font-size: 8px; color: #555; margin-top: 1px; }
+  .pagebreak { page-break-before: always; }
+  .uri { word-break: break-all; }
+  .small { font-size: 8.5px; color: #444; }
+</style>
+</head>
+<body>
+
+<h1>COMP7610 Smart Contract Lab — Assignment 3 Report</h1>
+<div class="meta"><b>[redacted] (UID: [redacted])</b> · HKU Drone Club On-chain System: Club Token (CPT) + Campus-Memo NFT · Sepolia Testnet</div>
+
+<h2>1. System Design</h2>
+<p>Two contracts deployed on <b>Sepolia</b>: <code>ClubToken</code> (ERC-20, ticker CPT) and <code>CampusMemo</code> (ERC-721 limited-edition commemorative NFT), both built on OpenZeppelin v5 (<code>ERC20 + ERC20Burnable + Ownable</code>; <code>ERC721 + ERC721URIStorage + Ownable</code>).</p>
+<ul>
+  <li><b>ClubToken (CPT):</b> 1,000 CPT minted in one batch to the deployer at deployment; further points only via administrator-only <code>distribute()</code>.</li>
+  <li><b>Campus-Memo:</b> max supply 10; minting 1 NFT burns 100 CPT from the minter.</li>
+</ul>
+
+<h2>2. Custom Functions (My Design)</h2>
+<h3>2.1 Headline: <code>redeem(tokenId)</code> — voluntary exit by surrendering the NFT</h3>
+<p><b>Idea.</b> The example burns CPT to leave the club; I designed the <i>reverse</i> direction — a member leaving the club surrenders (burns) their own commemorative NFT and receives an <b>80% CPT refund</b>; the remaining 20 CPT stays burnt as the club's consumed cost.</p>
+<p><b>Why reasonable.</b> (1) It closes a two-way economic loop: CPT → NFT (mint) and NFT → CPT (redeem); (2) burning is provable on-chain, so the club needs no off-chain exit process; (3) the 20% haircut prevents mint-redeem cycling (every round trip loses 20 CPT); (4) burnt slots are never re-minted, keeping the commemorative scarce.</p>
+<p><b>Implementation.</b> <code>redeem</code> requires <code>msg.sender == ownerOf(tokenId)</code>, burns the NFT (URI cleared), then asks <code>ClubToken.mintRefund()</code> to re-mint 80 CPT — a <b>cross-contract mint</b> authorized beforehand via <code>setNftContract()</code> (the token accepts this call only from the registered NFT contract). A <code>MemoRedeemed</code> event records the refund.</p>
+<h3>2.2 Secondary: <code>adminMint(to, uri)</code> — free airdrop to competition winners</h3>
+<p><b>Idea.</b> Drone-race champions deserve a commemorative NFT but should not pay for it; the club administrator mints one free of charge (<code>onlyOwner</code>). The 10-supply cap still applies, keeping the limited edition credible.</p>
+
+<h2>3. Deployment (Remix + MetaMask → Sepolia)</h2>
+<ol>
+  <li>Created and compiled both contracts in Remix (Solidity 0.8.34).</li>
+  <li>Deployed <code>ClubToken</code> (no args); 1,000 CPT auto-minted to the deployer.</li>
+  <li>Deployed <code>CampusMemo</code> with the ClubToken address as constructor argument.</li>
+  <li>Called <code>setNftContract(campusMemoAddr)</code> to authorize the NFT contract as the only refund minter.</li>
+</ol>
+<div class="shotrow">
+  <div class="shot"><img src="screenshots/shot2_deploy.png"><div class="cap">Deployment transactions (ClubToken ×2, CampusMemo, setNftContract)</div></div>
+  <div class="shot"><img src="screenshots/shot3_setnft.png"><div class="cap">setNftContract authorization</div></div>
+</div>
+<div class="shotrow">
+  <div class="shot"><img src="screenshots/shot1_compile.png"><div class="cap">Compile (Solidity 0.8.34)</div></div>
+  <div class="shot"><img src="screenshots/shot4_supply.png"><div class="cap">1,000 CPT minted at deployment</div></div>
+</div>
+
+<div class="pagebreak"></div>
+
+<h2>4. Function Testing (all on Sepolia)</h2>
+<ol>
+  <li><b>Administrator distribution:</b> owner called <code>distribute(account2, 200 CPT)</code> → account2 balance = 200 CPT. [shot5]</li>
+  <li><b>Access control:</b> the same call signed by account2 (non-owner) reverted with <code>OwnableUnauthorizedAccount</code> (custom error 0x118cdaa7). [shot6]</li>
+  <li><b>Mint NFT:</b> account2 <code>approve(campusMemo, 100 CPT)</code> then <code>mintNFT(uri)</code> → received tokenId 0; CPT balance 200 → 100; 100 CPT burnt. [shot7, shot8, shot9, shot10]</li>
+  <li><b>adminMint:</b> owner airdropped a free NFT (tokenId 1) — no CPT consumed. [shot11]</li>
+  <li><b>redeem:</b> account2 redeemed tokenId 0 → NFT burnt, 80 CPT refunded (balance 100 → 180). [shot12, shot13]</li>
+  <li><b>Supply cap:</b> minting reverts beyond 10 (logic covered by the local test suite: the 11th mint reverts with "max supply reached").</li>
+</ol>
+<div class="shotrow">
+  <div class="shot"><img src="screenshots/shot5_distribute.png"><div class="cap">distribute 200 CPT (owner)</div></div>
+  <div class="shot"><img src="screenshots/shot6_revert.png"><div class="cap">non-owner distribute reverts</div></div>
+</div>
+<div class="shotrow">
+  <div class="shot"><img src="screenshots/shot7_approve.png"><div class="cap">approve 100 CPT to CampusMemo</div></div>
+  <div class="shot"><img src="screenshots/shot8_mint.png"><div class="cap">mintNFT tx confirmed</div></div>
+</div>
+<div class="shotrow">
+  <div class="shot"><img src="screenshots/shot9_owner.png"><div class="cap">ownerOf(0) = account2</div></div>
+  <div class="shot"><img src="screenshots/shot10_uri.png"><div class="cap">tokenURI(0)</div></div>
+</div>
+<div class="shotrow">
+  <div class="shot"><img src="screenshots/shot11_admin.png"><div class="cap">adminMint free airdrop</div></div>
+  <div class="shot"><img src="screenshots/shot12_redeem.png"><div class="cap">redeem(0) tx confirmed</div></div>
+</div>
+<div class="shotrow">
+  <div class="shot"><img src="screenshots/shot13_refund.png"><div class="cap">80 CPT refund received (180 CPT)</div></div>
+  <div class="shot"><img src="screenshots/shot14_txs.png"><div class="cap">Full on-chain tx list</div></div>
+</div>
+
+<h2>5. Final Contract Addresses &amp; NFT URI</h2>
+<table>
+  <tr><th style="width:28%">Item</th><th>Value</th></tr>
+  <tr><td>ClubToken (CPT)</td><td class="uri">0xe46D3323B61080A78b0e64d6368660753D1e491E</td></tr>
+  <tr><td>Campus-Memo (NFT)</td><td class="uri">0x14FfE92F6aBf3440E671c0225c45dF54e76C76C3</td></tr>
+  <tr><td>Deployer / club admin</td><td class="uri">0x9E4b498De7F4f8BC43c91E014a43c947C2F69D38</td></tr>
+  <tr><td>NFT URI</td><td class="uri">https://raw.githubusercontent.com/Bowen-mantou/hku-7610-assets/main/lab3/campus-memo.json</td></tr>
+  <tr><td>NFT artwork</td><td class="uri">https://raw.githubusercontent.com/Bowen-mantou/hku-7610-assets/main/lab3/campus-memo.png</td></tr>
+</table>
+<p class="small">All transactions are publicly viewable on Sepolia Etherscan. Every requirement is met: 1,000 CPT minted in one batch at deployment; only administrators mint/distribute points; NFT max supply 10; 1 NFT costs 100 CPT; plus two self-designed functions (redeem with 80% refund, adminMint airdrop). Contracts were also verified locally with a 19/19 passing Hardhat test suite before deployment.</p>
+
+</body>
+</html>
